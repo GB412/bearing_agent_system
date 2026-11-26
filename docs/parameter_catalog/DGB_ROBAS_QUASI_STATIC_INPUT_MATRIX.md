@@ -538,8 +538,8 @@
 
 |列|字段 / 对象|单位|主来源|C# 序列化；属性 / 默认 / 赋值依赖|数据库 / Python|案例值|确认 / 状态|
 |---:|---|---|---|---|---|---|---|
-|1|pocVis / Lubricant|BLOCKED: 原版无明确单位注释/需协议手册|REFERENCE_PROFILE_UNVERIFIED|Core/BallBearing/BallBearingAnalysis.cs:162；无 getter/setter：直接 public field；默认 Core/Lubricant/Lubricant.cs:121 = 0.01；SetAnalysisValue 未赋此字段|无已证实 DATA 数据库直连；参考 profile 保留；底层显式 override 能力见报告|0.01|用户确认数值/选择，或工程审核受信规则/profile；案例值不等于确认；BLOCKED|
-|2|gsVis / Lubricant|BLOCKED: 原版无明确单位注释/需协议手册|REFERENCE_PROFILE_UNVERIFIED|Core/BallBearing/BallBearingAnalysis.cs:162；无 getter/setter：直接 public field；默认 Core/Lubricant/Lubricant.cs:122 = 0.01；SetAnalysisValue 未赋此字段|无已证实 DATA 数据库直连；参考 profile 保留；底层显式 override 能力见报告|0.01|用户确认数值/选择，或工程审核受信规则/profile；案例值不等于确认；BLOCKED|
+|1|pocVis / Lubricant|Pa·s|工作温度油品动力黏度（兜孔）|BallBearingAnalysis.cs:162 序列化，Lubricant.cs:121–122 为原版默认，RoBAS 8.11 OUT 的 Cage Hydrodynamics 表打印 Arbitrary Pa.s|PR #11 仅在 rec 7.0.kPocHydro=2 时写入；见项目说明书 2026-11-26 验证|0.01|已在 DGB 准静态实测；其他选项继承 profile|
+|2|gsVis / Lubricant|Pa·s|工作温度油品动力黏度（保持架与套圈导向面）|BallBearingAnalysis.cs:162 序列化，Lubricant.cs:121–122 为原版默认，RoBAS 8.11 OUT 的 Cage Hydrodynamics 表打印 Arbitrary Pa.s|PR #11 仅在 rec 7.0.kGsHydro=2 时写入；见项目说明书 2026-11-26 验证|0.01|已在 DGB 准静态实测；其他选项继承 profile|
 
 ## 43. rec 11
 

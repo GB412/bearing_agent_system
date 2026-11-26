@@ -31,3 +31,16 @@
 - 参数受信写入、推荐采纳与约束来源保护继续保留；没有修改优化算法、RoBAS、Bearing_CAD或原始资源。
 
 相关文档：[总控](00_MASTER_PLAN.md)、[v2合同](agent/DGB_DESIGN_BRIEF_V2_FIELD_CONTRACT.md)、[架构](agent/CONVERSATION_AGENT_V1_ARCHITECTURE.md)、[变更记录](PROJECT_CHANGELOG.md)。
+
+## 2026-11-26 · GitHub PR #11 的 Windows 原版联调
+
+本节更新上表中有关 RoBAS 适配器的历史状态。分支 `feature/dgb-robas-data-builder-v1` 的实现提交为 `316d425a70bb2c53a78ce603ef83e8fb93146a49`。与 Bearing_CAD #99 的 `ed67cbee78ce8d43aead50ae5a644ea25ace233a` 配对验证。
+
+| 范围 | 当前证据等级 | 证据 |
+|---|---|---|
+| 39 行 DGB 内置寿命协议、草案生成与 EXE 通路 | REAL_ENV_VERIFIED | Windows x86 RoBAS 8.11 历史基准逐字节复现，65.33 h、3092 W、11 球。新草案识别 12 球。|
+| 工作温度动力黏度写入保持架 | REAL_ENV_VERIFIED | rec 7.0 对应界面选项为 2 时分别写 rec 10.6 两列，VG32 / VG46 同工况总功耗为 32.74 / 40.43 W。manifest 列出实际写入字段。|
+| 球/滚道 EHD 油品替换 | NOT_IMPLEMENTED | 此 profile 的 OUT 打印 MIL-L-7808，目录油品缺压力黏度与牵引模型标定数据。|
+| 新案例 IH 寿命的工程适用性 | 待核实 | 工作游隙 −0.1101 mm，IH 打印 9.999E+99 h。诊断副本仅将极限应力修正因子从 1 改到 0 后显示 6.015E+06 h。两项均未获得工程验收，收敛状态 UNKNOWN。|
+
+原始输入、输出与回执留在验收机 `D:\RotorStudio\robas_dgb_validation\runs\acceptance_report.md`。后续消费 manifest 时应检查 `lubricant_data_fields` 以识别实际界面。
