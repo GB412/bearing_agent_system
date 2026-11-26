@@ -179,7 +179,7 @@ def test_only_ball_count_and_plot_indices_change(source_files):
     assert changed == {("rec 3.2", "nRe"), ("rec 3.4", "kPltElemInd2")}
 
 
-def test_lubricant_change_does_not_invent_solver_model_input(source_files):
+def test_inactive_cage_options_preserve_template_on_oil_change(source_files):
     first = build(source_files)
     second_brief = brief()
     second_brief.engineering.lubrication.lubricant_id = fact("lubricant:VG46")
@@ -189,6 +189,33 @@ def test_lubricant_change_does_not_invent_solver_model_input(source_files):
     a = first.manifest["lubricant_properties_at_work_temperature"]
     b = second.manifest["lubricant_properties_at_work_temperature"]
     assert a["dynamic_viscosity_pa_s"] != b["dynamic_viscosity_pa_s"]
+
+
+@pytest.mark.parametrize(("pocket", "guide"), [(2, 2), (2, 0), (0, 2)])
+def test_catalog_viscosity_only_reaches_enabled_cage_interfaces(source_files, pocket, guide):
+    reference = source_files[0]
+    rows = list(csv.reader(io.StringIO(reference.read_text())))
+    row = next(row for row in rows if row[0] == "rec 7.0")
+    row[5:7] = [str(pocket), str(guide)]
+    with reference.open("w", newline="") as stream:
+        csv.writer(stream).writerows(rows)
+    data = []
+    for oil in ("VG32", "VG46"):
+        design = brief()
+        design.engineering.lubrication.lubricant_id = fact(f"lubricant:{oil}")
+        result = build(source_files, design)
+        props = result.manifest["lubricant_properties_at_work_temperature"]
+        fields = []
+        for option, field in ((pocket, "pocVis"), (guide, "gsVis")):
+            expected = 0.0
+            if option == 2:
+                expected = props["dynamic_viscosity_pa_s"]
+                fields.append(f"rec 10.6.{field}")
+            assert value(result.payload, "rec 10.6", field) == expected
+        assert result.manifest["lubricant_data_fields"] == fields
+        assert result.manifest["lubricant_properties_written_to_data"] is True
+        data.append(result.payload.splitlines())
+    assert [a.split(b",")[0] for a, b in zip(*data, strict=True) if a != b] == [b"rec 10.6"]
 
 
 def test_reference_sha_prevents_using_wrong_fixed_template(source_files):

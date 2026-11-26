@@ -445,8 +445,15 @@ def build_dgb_data(
     with Path(lubricant_csv).open(encoding="utf-8-sig", newline="") as stream:
         oil_row = next(row for row in csv.DictReader(stream) if row["oilName"] == oil)
     oil_properties = _lubricant_properties(oil_row, temp)
-    # The original C# does not wire oil properties into DATA rec 10.x.
-    # Do not guess a model-field mapping based on variable names.
+    # RoBAS 8.11 prints option 2 as "Arbitrary" viscosity (Pa.s) for
+    # each cage interface. The ball/race EHD lubricant is a separate model.
+    cage_row = _ROW_BY_LABEL["rec 7.0"]
+    oil_fields = []
+    for option, field in (("kPocHydro", "pocVis"), ("kGsHydro", "gsVis")):
+        if float(rows[cage_row][_FIELDS[cage_row, option]]) == 2:
+            set_field("rec 10.6", field, oil_properties["dynamic_viscosity_pa_s"],
+                      "catalog_oil_at_work_temperature")
+            oil_fields.append(f"rec 10.6.{field}")
 
     set_field("rec 3.3", "kLifeCons", 0, "robas_811_builtin_life")
     effective_rows = [
@@ -502,8 +509,10 @@ def build_dgb_data(
         ],
         "lubricant_catalog_record": oil,
         "lubricant_properties_at_work_temperature": oil_properties,
-        "lubricant_data_mode": "properties_derived_model_defaults_preserved",
-        "lubricant_properties_written_to_data": False,
+        "lubricant_data_mode": ("cage_interface_viscosity_at_work_temperature" if oil_fields
+                                else "properties_derived_model_defaults_preserved"),
+        "lubricant_properties_written_to_data": bool(oil_fields),
+        "lubricant_data_fields": oil_fields,
         "fixed_free_int_cls_m": 0,
         "geometry_clearance_mm": clear,
         "analysis_inner_race_outside_diameter_mm": inner_shoulder,
