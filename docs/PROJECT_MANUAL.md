@@ -2,7 +2,7 @@
 
 最近更新于 2026-11-28。Windows 计算入口与验收结果见本文末节。本文只记录本次核实的代码事实与验证范围；设计规范见总控和 v2 合同，不建立平行架构。
 
-当前分支为 `codex/dgb-independent-solve`，业务基线为 `c9576454f73c02c46c732472ca5ea57216d9057a`，当前实现未提交。固定原版 EXE 与 39 行 DATA 的 Windows 调用已达到 REAL_ENV_VERIFIED。会话直接启动计算的命令尚未实现。
+当前分支为 `feature/caculate`，独立计算实现提交为 `20f1b5c6af30d43769923797caacf037159973fe`，业务基线为 `c9576454f73c02c46c732472ca5ea57216d9057a`。固定原版 EXE 与 39 行 DATA 的 Windows 调用已达到 REAL_ENV_VERIFIED。会话直接启动计算的命令尚未实现。
 
 ## PR #7 历史基线与当时状态
 

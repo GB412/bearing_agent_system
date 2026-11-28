@@ -39,3 +39,9 @@
 2026-11-28 | 同上 | .gitignore、scripts/debug_pr03_embedding.py、src/bearing_agent_system.egg-info、README、PROJECT_MANUAL、00_MASTER_PLAN、PROJECT_CHANGELOG | 将原版二进制与目录数据留在本机，整理开发文件 | 屏蔽 local_resources、egg-info 和 build；取消跟踪已有打包元数据；手动诊断脚本移入 scripts | git check-ignore 核对 EXE 和两个 CSV，独立环境 wheel 重装成功 | 从 Git 安装后需在本机配置原版资源
 
 分支 `codex/dgb-independent-solve`。工作区外部验收脚本 `../runs/agent_only_acceptance/final/verify.py` 已按固定 EXE 路径及单层算例布局更新。原版资源文件内容按验收清单 SHA-256 核对。完整证据见项目说明书。
+
+## 2026-11-28 · 独立计算分支提交记录
+
+日期 | PR/Commit | 修改模块 | 修改原因 | 实际变化 | 测试结果 | 项目影响
+---|---|---|---|---|---|---
+2026-11-28 | 无新 PR，`20f1b5c6af30d43769923797caacf037159973fe` | 上述几何、DATA、执行、解析、测试、文档及打包清理 | 将已验收的本地工作登记到用户指定分支 | `feature/caculate` 收录上述两节标为未提交的改动，业务基线为 `c9576454f73c02c46c732472ca5ea57216d9057a` | 在实现提交上复跑离线 pytest，336 通过，5 项付费 live 未运行，Ruff 通过。Windows EXE 证据沿用前节记录 | 分支包含代码和测试，原版 EXE、物性库、运行结果保存在本机
