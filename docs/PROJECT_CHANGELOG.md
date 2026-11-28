@@ -22,3 +22,20 @@
 2026-11-26 | Bearing_CAD #99 / ed67cbee78ce8d43aead50ae5a644ea25ace233a | probe 与 OUT 解析 | 核实 39 行与结果数据来源 | 本仓库未更改该项目 | 指定测试 64 通过（含本机历史算例），原版基准 OUT 字节一致 | 收敛仍 UNKNOWN，极大打印寿命需单独辨识
 
 分支 `feature/dgb-robas-data-builder-v1`，代码业务基线 `7344a7072f5c6fe83479d98a125873e8561ffd1e`。实现文件 `src/bearing_agent_system/robas_dgb_input.py`、`tests/test_robas_dgb_input.py`。文档同步涉及 PROJECT_MANUAL、00_MASTER_PLAN、PROJECT_CHANGELOG、DGB_ROBAS_QUASI_STATIC_INPUT_MATRIX。
+
+## 2026-11-27 · Bearing Agent 独立执行与结果提取
+
+日期 | PR/Commit | 修改模块 | 修改原因 | 实际变化 | 测试结果 | 项目影响
+---|---|---|---|---|---|---
+2026-11-27 | 本地未提交，新 PR 尚未创建，业务基线 #11 / c9576454f73c02c46c732472ca5ea57216d9057a | DGB 几何、DATA 构造、Windows 执行、OUT 解析、候选结果 | 在同一项目完成真实计算，消除输入构造内的几何重复 | 从 CALC-01 和 CAD 提取已有实现，按单列 DGB 内置寿命协议连接。哈希绑定每次独立运行，逐格标记 IH 极大打印值 | 本分支离线 pytest 335 通过，5 项付费 live 未运行；Ruff 通过；独立 wheel 环境在 Windows 实跑基准、VG32、VG46、IH 部分命中和退出 408 的对照，五组 OUT 均与各自历史样本逐字节一致 | StateManager 和会话合同保持原有职责，候选计算可由 CLI/Python 调用。工程收敛判据与寿命模型适用性待核实
+
+分支 `codex/dgb-independent-solve`。移植来源分别为 Agent CALC-01 的 `05e540e7cd5a8509a2c07c071eae00b120682f59` 和 Bearing_CAD #99 的 `ed67cbee78ce8d43aead50ae5a644ea25ace233a`。本次代码位于 src/bearing_agent_system 的 dgb_geometry.py、robas_dgb_input.py、robas_solver.py、robas_results.py、robas_solve.py。测试文件为 tests/test_calc01_dgb_geometry.py、tests/test_robas_dgb_input.py、tests/test_robas_static_results.py。README、PROJECT_MANUAL、00_MASTER_PLAN、PROJECT_CHANGELOG 同步更新。真实计算证据位置见说明书。
+
+## 2026-11-28 · 本地固定 EXE 与算例目录
+
+日期 | PR/Commit | 修改模块 | 修改原因 | 实际变化 | 测试结果 | 项目影响
+---|---|---|---|---|---|---
+2026-11-28 | 无新 GitHub PR，未提交，业务基线 c9576454f73c02c46c732472ca5ea57216d9057a | robas_solver.py、robas_solve.py、test_robas_dgb_input.py | 每次候选重复复制 EXE 和 DATA | 从项目本地资源目录执行已验证 EXE，回执保留绝对路径和哈希。候选输入与计算结果在同一新目录；历史 DATA 支持隔离回放 | 本机 pytest 336 通过，5 项付费 live 未运行，Ruff 通过；五组 Windows EXE 实算复现，另验默认资源路径 VG32 32.74 W | 下游从 run_directory 读清单和结果。草案内容、几何和模型选项沿用原合同
+2026-11-28 | 同上 | .gitignore、scripts/debug_pr03_embedding.py、src/bearing_agent_system.egg-info、README、PROJECT_MANUAL、00_MASTER_PLAN、PROJECT_CHANGELOG | 将原版二进制与目录数据留在本机，整理开发文件 | 屏蔽 local_resources、egg-info 和 build；取消跟踪已有打包元数据；手动诊断脚本移入 scripts | git check-ignore 核对 EXE 和两个 CSV，独立环境 wheel 重装成功 | 从 Git 安装后需在本机配置原版资源
+
+分支 `codex/dgb-independent-solve`。工作区外部验收脚本 `../runs/agent_only_acceptance/final/verify.py` 已按固定 EXE 路径及单层算例布局更新。原版资源文件内容按验收清单 SHA-256 核对。完整证据见项目说明书。

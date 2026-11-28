@@ -1,8 +1,10 @@
 # 项目事实说明书
 
-更新日期：2026-11-25。本文只记录本次核实的代码事实与验证范围；设计规范见总控和 v2 合同，不建立平行架构。
+最近更新于 2026-11-28。Windows 计算入口与验收结果见本文末节。本文只记录本次核实的代码事实与验证范围；设计规范见总控和 v2 合同，不建立平行架构。
 
-## 基线与本次状态
+当前分支为 `codex/dgb-independent-solve`，业务基线为 `c9576454f73c02c46c732472ca5ea57216d9057a`，当前实现未提交。固定原版 EXE 与 39 行 DATA 的 Windows 调用已达到 REAL_ENV_VERIFIED。会话直接启动计算的命令尚未实现。
+
+## PR #7 历史基线与当时状态
 
 - 仓库：GB412/bearing_agent_system；分支：`feature/pr03-engineering-knowledge`。
 - 精确业务基线 SHA：`2ebc001ef9a42ad1926bef26cc58497f0c6fc39a`。
@@ -11,7 +13,7 @@
 - 保持架类型、游隙、配合已从模型、白名单、缺项和推荐入口删除；知识仍可解释这些概念。
 - 旧 v1/v2 会话不兼容、不迁移；使用新的数据库验证。未修改或清理旧 SQLite。
 
-## 项目进度与完成度
+## PR #7 当时的进度与完成度
 
 | 范围 | 完成度 | 证据与限制 |
 |---|---|---|
@@ -23,7 +25,7 @@
 
 使用 NOT_IMPLEMENTED、IMPLEMENTED、UNIT_TESTED、INTEGRATION_TESTED、REAL_ENV_VERIFIED、ENGINEERING_REVIEWED 描述具体范围；本次不宣称达到真实模型或工程验收。
 
-## 问题清单与后续影响
+## PR #7 当时的问题与后续影响
 
 - 保持架分析构型、freeIntCls、raceFit1/2由后续计算层配置，当前用户层删除不代表其工程适用性已验证。
 - 旧会话不在本次兼容范围；没有新增迁移流程。
@@ -44,3 +46,36 @@
 | 新案例 IH 寿命的工程适用性 | 待核实 | 工作游隙 −0.1101 mm，IH 打印 9.999E+99 h。诊断副本仅将极限应力修正因子从 1 改到 0 后显示 6.015E+06 h。两项均未获得工程验收，收敛状态 UNKNOWN。|
 
 原始输入、输出与回执留在验收机 `D:\RotorStudio\robas_dgb_validation\runs\acceptance_report.md`。后续消费 manifest 时应检查 `lubricant_data_fields` 以识别实际界面。
+
+## 独立计算入口
+
+2026-11-27，分支 `codex/dgb-independent-solve`。业务基线为 GitHub #11 本地提交 `c9576454f73c02c46c732472ca5ea57216d9057a`。本节记录本分支的 Windows 单列深沟球准静态计算。
+
+对话默认在启动目录的 `.bearing_agent/brief.sqlite3` 中按会话保存 DGBDesignBrief/v2。`/brief` 显示的预览中，`brief` 对象可单独保存为 CLI 所需的 JSON；Python 调用方也可直接传入 `service.get_brief(session_id)` 返回的草案对象。使用草案计算时，所用尺寸、工况、材料与油品牌号均须已经确认。候选文件示例为 `{"Dw_mm":15.0,"Z":12,"Dpw_mm":80.0,"fi":0.52,"fo":0.54}`。若草案锁定了某个变量或限定范围，候选必须满足它。执行一次计算需本地原版 RoBAS_Resources（exe 和物性 CSV）及经过哈希核验的 43 行源模板。生成的 39 行输入采用内置寿命模型。计算通过 CLI 或 Python 显式启动，对话状态的写入仍由 StateManager 管理。
+
+以下 PowerShell 命令在本次验收机上可直接复算。换机时安装本项目并将资源、模板、草案和输出位置指向本机文件。
+
+```powershell
+$validation = 'D:\RotorStudio\robas_dgb_validation'
+$runs = Join-Path $validation 'runs'
+Set-Location "$validation\agent"
+& "$validation\.venv-agent-only\Scripts\python.exe" -I -m bearing_agent_system.robas_solve `
+    --brief "$runs\brief_VG32.json" --candidate "$runs\candidate.json" `
+    --reference-data "$runs\agent_only_acceptance\final\reference43.txt" `
+    --out "$runs\manual_candidate"
+```
+
+Python 入口为 `bearing_agent_system.robas_solve.evaluate_dgb_candidate(brief=..., candidate=..., resources=..., reference_data=..., output_dir=...)`，其中 brief 为 DesignBrief 对象，其余路径使用 pathlib.Path。仅复算已有 39 行 DATA 时，使用 `--input DATA.txt --resources ... --out ...`。
+
+从项目根目录运行时默认使用 `local_resources/RoBAS_Resources/exe/RoBAS_v2.exe` 及同资源根目录 `Resource/` 的两个物性 CSV。该目录由 Git 忽略，命令也支持用 `--resources` 指定其他位置。每次调用记录固定 EXE 的路径和哈希。草案模式直接在新建的 `run-…` 中写入 brief.json、candidate.json、DATA.txt、input_manifest.json 与 field_diff.json。回放已有 DATA 时将外部输入复制一份至新目录，以保存本次输入。返回的 `run_directory` 指向真实执行目录，含实际 DATA.txt、OUT.txt（若生成）、solver_probe_report.json、evaluation.json，解析成功时另有 parsed_results.json。该目录的评价结果含总功耗（W）、内外圈峰值接触应力（MPa）、工作游隙（m）、分模型分部件基本寿命（h）、非有限值证据条数。解析结果提供逐球接触量与原始表格。后续消费应先检查运行状态，再逐个读取所需指标的状态及单位，寿命模型的工程适用性仍待评定。
+
+| 项目 | 完成度 | 证据或待解决问题 |
+|---|---|---|
+| 草案、材料和油品查库、五变量、39 行 DATA、原版 EXE、结果提取 | REAL_ENV_VERIFIED | 独立安装包环境运行，无法导入 bearing_cad。历史算例与新设计 VG32、VG46 的 DATA 和 OUT 哈希均与已有实算一致。总功耗分别为 3092、32.74、40.43 W。 |
+| CALC-01 几何复用 | UNIT_TESTED | DATA 构造器消费同一份几何，几何量在映射时转为 m。原单列内圈类先读取已舍入沟径再派生挡边。Dw=15.007、Dpw=80 时 .NET 复核内圈挡边为 70.99 mm。 |
+| IH 特殊值、失败回执 | REAL_ENV_VERIFIED | IH 基本寿命逐格保留原文，打印 9.999E+99 的格返回 IH_LIMIT_SPECIAL 和空数值。部分命中案例保留整套 8.073E+24 h。进程返回 408 时保留 OUT 和回执，metrics 为空。 |
+| 寿命或接触性能的工程验收 | 待核实 | 收敛仍为 UNKNOWN。VG32/VG46 的油品映射限于已验证的保持架界面。需按工况审查工作游隙、应力及各模型适用性，才能用于设计决策。 |
+
+五组复算的输入、输出、EXE 哈希、运行目录和命令位于验收机 `D:\RotorStudio\robas_dgb_validation\runs\agent_only_acceptance\final\acceptance-2a7f6c1252034ff684d2363d0655440e.json`。同目录 verify.py 可在独立安装环境中用 `python -I verify.py` 重跑五组对照，生成新的回执。
+
+2026-11-28 固定 EXE 验收达到 REAL_ENV_VERIFIED。离线 pytest 336 通过，5 项付费对话测试未运行，Ruff 通过。历史基准、VG32、VG46、IH 单项特殊值、退出 408 对照的五组实算 OUT 均与旧证据一致。新验收记录位于 `runs/agent_only_acceptance/final/acceptance-6bcd89f2fb0f432e95e2a699591c6b19.json`（相对联调工作区）。

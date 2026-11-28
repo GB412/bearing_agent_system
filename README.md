@@ -2,6 +2,12 @@
 
 面向滚动轴承工程设计的需求引导系统。当前已经实现规划文档、RoBAS 工程输入审计，以及**深沟球轴承（DGB）的结构化 DesignBrief 状态底座**；PR-01 和 PR-02 已先后合并到 main；PR-03 正在独立分支实现工程知识查询。
 
+## 用参数草案计算一组 DGB 候选
+
+在本机把原版 EXE 放入 `local_resources/RoBAS_Resources/exe/`，两个物性 CSV 放入同级 `Resource/`。从项目根目录启动即可使用这份固定资源。每个候选的 DATA、OUT 和评价 JSON 保存在同一个算例目录。
+
+本分支提供 Windows 命令 `python -m bearing_agent_system.robas_solve`。输入一份已确认所需字段的 DGBDesignBrief/v2 和含五个变量的候选 JSON，即可生成 39 行 DATA、调用本地 RoBAS 8.11 并得到带单位的结果。Python 调用方可直接使用 `evaluate_dgb_candidate`。输入格式、运行命令和结果位置见[项目说明书](docs/PROJECT_MANUAL.md#独立计算入口)。
+
 ## 当前设计
 
 **单一 Conversation Agent + 受约束的 ReAct 工具循环 + 当前已实现的 3 个工具。** 模型自主决定问什么、怎么问、是否查询或推荐；程序负责参数可信写入、客观缺项、知识来源和最终需求检查。
@@ -12,7 +18,7 @@
 | `get_design_status` | 仅返回已知、缺失、待确认、冲突及估计信息，不负责提问规划 |
 | `lookup_engineering_knowledge` | 查询可信工程知识与依据 |
 
-不设置独立 `confirm_recommendation`、`question_planner` 或 `check_solver_compatibility`。独立推荐工具与最终导出工具尚未实现；当前不运行优化、RoBAS EXE 或 CAD。
+不设置独立 `confirm_recommendation`、`question_planner` 或 `check_solver_compatibility`。独立推荐工具与最终导出工具尚未实现；对话工具处理草案，Windows 计算使用上面的独立入口。
 
 ## 文档入口
 
@@ -24,7 +30,7 @@
 
 ## 当前进度与工程边界
 
-GitHub PR #1（RoBAS 输入审计）和 PR #2（五工具 ReAct 架构）均已合并；工程适配状态仍为 **BLOCKED**。PR-01 的参数目录、DesignBrief、原子写入、内容 revision 与简洁状态检查已实现，PR-01（GitHub #3）已合并。PR-02（GitHub #4）也已合并到 main；PR-03 正在单独分支开发。PR-02 提供单会话串行 ReAct、多轮对话与只读草案预览；`operation_key` 仅在实际重复工具写入风险出现时再实现；PR-05 才正式完成版本绑定的整份接受与导出。
+GitHub PR #1（RoBAS 输入审计）和 PR #2（五工具 ReAct 架构）均已合并；当时的工程适配状态为 **BLOCKED**。本分支的单列 DGB 计算验收见上文。PR-01 的参数目录、DesignBrief、原子写入、内容 revision 与简洁状态检查已实现，PR-01（GitHub #3）已合并。PR-02（GitHub #4）也已合并到 main；PR-03 正在单独分支开发。PR-02 提供单会话串行 ReAct、多轮对话与只读草案预览；`operation_key` 仅在实际重复工具写入风险出现时再实现；PR-05 才正式完成版本绑定的整份接受与导出。
 
 DGB V1 固定外形尺寸 d/D/B，获取实际轴承载荷、套圈转速及假定工作温度，收集材料、保持架材料、润滑等配置与设计要求（包括硬约束、优化目标）；保持架类型、游隙和配合不在 DesignBrief 中；Dw、Z、Dpw、fi、fo 留给未来优化模块。
 

@@ -16,9 +16,9 @@ import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 
+from .dgb_geometry import DGBGeometryError, derive_dgb_geometry
 from .models import DesignBrief
 
 # Field order is the physical DATA contract, not alphabetical order.
@@ -95,12 +95,6 @@ def _number(value: object, name: str) -> float:
     return float(value)
 
 
-def _round_original(value: float, decimals: int) -> float:
-    """RoBAS public getter rounds with Math.Round (midpoint-to-even)."""
-    step = Decimal(1).scaleb(-decimals)
-    return float(Decimal(str(value)).quantize(step, rounding=ROUND_HALF_EVEN))
-
-
 def _confirmed(brief: DesignBrief, path: str, unit: str | None = None) -> object:
     obj: object = brief
     for segment in path.split("."):
@@ -112,16 +106,15 @@ def _confirmed(brief: DesignBrief, path: str, unit: str | None = None) -> object
     return obj.value  # type: ignore[attr-defined]
 
 
-def _read_reference(path: Path) -> tuple[list[list[str]], str]:
-    raw = path.read_bytes()
+def _parse_rows(raw: bytes, layout: tuple) -> list[list[str]]:
     try:
         parsed = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""),
                                  skipinitialspace=True))
     except (UnicodeError, csv.Error) as exc:
         raise RoBASInputError("Reference DATA is not valid UTF-8/CSV") from exc
-    if len(parsed) != len(LAYOUT):
-        raise RoBASInputError(f"Expected 43 records; got {len(parsed)}")
-    for i, ((label, keys), row) in enumerate(zip(LAYOUT, parsed, strict=True)):
+    if len(parsed) != len(layout):
+        raise RoBASInputError(f"Expected {len(layout)} records; got {len(parsed)}")
+    for i, ((label, keys), row) in enumerate(zip(layout, parsed, strict=True)):
         if not row or row[0].strip().strip("'\"") != label or len(row) != len(keys) + 1:
             raise RoBASInputError(f"DATA row {i+1} has incorrect label/field count")
         for raw_value in row[1:]:
@@ -139,7 +132,26 @@ def _read_reference(path: Path) -> tuple[list[list[str]], str]:
                     raise RoBASInputError(f"Non-finite/invalid number at row {i+1}") from exc
     if float(parsed[0][1]) != -1 or float(parsed[5][1]) != 1 or float(parsed[5][2]) != 1:
         raise RoBASInputError("Reference must be DGB, SI units, quasi-static Mode=-1")
-    return parsed, hashlib.sha256(raw).hexdigest()
+    return parsed
+
+
+def _read_reference(path: Path) -> tuple[list[list[str]], str]:
+    raw = path.read_bytes()
+    return _parse_rows(raw, LAYOUT), hashlib.sha256(raw).hexdigest()
+
+
+def builtin_ball_count(raw: bytes) -> int:
+    rows = _parse_rows(raw, BUILTIN_LAYOUT)
+    names = [value.strip("'") for value in rows[3][1:]]
+    if any(not name or not all(c.isascii() and (c.isalnum() or c in "_-") for c in name)
+           for name in names):
+        raise RoBASInputError("Expected local output names in rec 2.3")
+    if float(rows[6][-1]) != 0:
+        raise RoBASInputError("39-row builtin life DATA requires kLifeCons=0")
+    count = int(rows[5][3])
+    if count < 1:
+        raise RoBASInputError("Invalid ball count")
+    return count
 
 
 def _material_table(path: Path) -> dict[str, dict[str, str]]:
@@ -212,7 +224,7 @@ _MATERIAL_COLUMNS = {
 @dataclass(frozen=True)
 class DGBProfile:
     """Fixed working-case assumptions; profile is NOT an engineering approval."""
-    geometry_clearance_mm: float = 0.017
+    geometry_clearance_mm: float | None = None
     room_temperature_c: float = 25.0
     reference_sha256: str | None = None
     # Optional engineering profile choices. None means inherited reference values.
@@ -279,45 +291,20 @@ def build_dgb_data(
         raise RoBASInputError("Invalid basic dimensions or temperature")
     if radial < 0 or axial < 0:
         raise RoBASInputError("V1 loads are positive magnitudes with agreed +X/+Z mapping")
-    clear = _number(profile.geometry_clearance_mm, "geometry_clearance_mm")
     room = _number(profile.room_temperature_c, "room_temperature_c")
-    if clear < 0 or room <= -273.15:
-        raise RoBASInputError("Invalid fixed profile")
-
-    ball = _round_original(_number(candidate["Dw_mm"], "Dw_mm"), 3)
-    pitch = _round_original(_number(candidate["Dpw_mm"], "Dpw_mm"), 2)
-    Z_raw = candidate["Z"]
-    if type(Z_raw) is not int or Z_raw < 3:
-        raise RoBASInputError("Z must be an integer >= 3")
-    Z = Z_raw
-    fi, fo = (_number(candidate[k], k) for k in ("fi", "fo"))
-    if not (ball > 0 and pitch > 0 and fi > 0.5 and fo > 0.5):
-        raise RoBASInputError("Invalid ball geometry or groove curvature")
-    k = 0.35 if d <= 25 else 0.40
-    # Original parametric C# inner/outer race construction, in millimetres.
-    inner_shoulder = _round_original(pitch - (1 - k) * ball, 2)
-    outer_shoulder = _round_original(pitch + (1 - k) * ball + clear, 2)
-    if not (d < inner_shoulder < pitch < outer_shoulder < outside):
-        raise RoBASInputError("Shoulder diameters outside bearing envelope")
-    if pitch * math.sin(math.pi / Z) <= ball:
-        raise RoBASInputError("Adjacent balls intersect")
-    pocket = _round_original(1.004 * ball + 0.12, 1)
-    guide_gap = 0.6 * (pocket - ball)
-    cage_outer = _round_original(outer_shoulder - guide_gap, 2)
-    cage_inner = _round_original(cage_outer - 0.6 * ball, 2)
-    cage_width = width - (0.6 * ball + 0.5)
-    if cage_width - pocket < 2.5:
-        cage_width = pocket + 2.5
-    cage_width = _round_original(cage_width, 2)
-    if cage_width >= width or cage_width <= 0 or cage_inner <= inner_shoulder:
-        raise RoBASInputError("Derived cage is not compatible with design geometry")
-    cage_clear1 = outer_shoulder - cage_outer
-    cage_clear2 = cage_inner - inner_shoulder
-    pocket_clearance = (pocket - ball) / 2
-    guide_width = 0.22 * cage_width
-    guide_pos = 0.5 * cage_width
-    if pocket_clearance <= 0 or cage_clear1 < 0 or cage_clear2 < 0:
-        raise RoBASInputError("Negative cage or pocket clearance")
+    if room <= -273.15:
+        raise RoBASInputError("Invalid room temperature")
+    try:
+        geom = derive_dgb_geometry(
+            {"d_mm": d, "D_mm": outside, "B_mm": width}, candidate,
+            geometry_clearance_mm=profile.geometry_clearance_mm,
+        )
+    except DGBGeometryError as exc:
+        raise RoBASInputError(str(exc)) from exc
+    if geom.ball_count < 3 or geom.cage.width_mm >= geom.bearing_width_mm:
+        raise RoBASInputError("Candidate outside the supported DATA profile")
+    d, outside, width = geom.bore_d_mm, geom.outside_d_mm, geom.bearing_width_mm
+    cage = geom.cage
 
     reference = Path(reference_data)
     rows, reference_sha = _read_reference(reference)
@@ -351,11 +338,11 @@ def build_dgb_data(
     for (label, key), value in direct.items():
         set_field(label, key, value, "design_brief")
     cand_updates = {
-        ("rec 3.2", "nRe"): Z,
-        ("rec 5A", "bReDia"): ball / 1000,
-        ("rec 5A", "pitchDia"): pitch / 1000,
-        ("rec 5A", "raceCurFac1"): fo,
-        ("rec 5A", "raceCurFac2"): fi,
+        ("rec 3.2", "nRe"): geom.ball_count,
+        ("rec 5A", "bReDia"): geom.ball_diameter_mm / 1000,
+        ("rec 5A", "pitchDia"): geom.pitch_diameter_mm / 1000,
+        ("rec 5A", "raceCurFac1"): geom.fo,
+        ("rec 5A", "raceCurFac2"): geom.fi,
     }
     for (label, key), value in cand_updates.items():
         set_field(label, key, value, "candidate")
@@ -364,29 +351,29 @@ def build_dgb_data(
         ("rec 4", "shftID"): d / 5000,
         ("rec 4", "hsngOD"): outside * 1.14 / 1000,
         ("rec 5A", "freeConAngDeg"): 0,
-        ("rec 5A", "shoulderDia1"): outer_shoulder / 1000,
-        ("rec 5A", "shoulderDia2"): inner_shoulder / 1000,
+        ("rec 5A", "shoulderDia1"): geom.outer_shoulder_diameter_mm / 1000,
+        ("rec 5A", "shoulderDia2"): geom.inner_shoulder_diameter_mm / 1000,
         ("rec 7.0", "kPoctype"): 0,
-        ("rec 7.1", "cageDia1"): cage_outer / 1000,
-        ("rec 7.1", "cageDia2"): cage_inner / 1000,
-        ("rec 7.1", "cageWidth"): cage_width / 1000,
-        ("rec 7.1", "cageCls1"): cage_clear1 / 1000,
-        ("rec 7.1", "cageCls2"): cage_clear2 / 1000,
-        ("rec 7.1", "bPocCls1"): pocket_clearance / 1000,
+        ("rec 7.1", "cageDia1"): cage.outside_diameter_mm / 1000,
+        ("rec 7.1", "cageDia2"): cage.inside_diameter_mm / 1000,
+        ("rec 7.1", "cageWidth"): cage.width_mm / 1000,
+        ("rec 7.1", "cageCls1"): cage.outer_guide_clearance_mm / 1000,
+        ("rec 7.1", "cageCls2"): cage.inner_guide_clearance_mm / 1000,
+        ("rec 7.1", "bPocCls1"): cage.pocket_radial_clearance_mm / 1000,
         ("rec 9.2", "rpmRange21"): rpm_outer,
         ("rec 9.2", "rpmRange12"): rpm_inner,
     }
     for (label, key), value in derived.items():
         set_field(label, key, value, "original_derived")
-    for i, idx in enumerate((1, Z + 1, 0, 0, 0, 0), start=1):
+    for i, idx in enumerate(geom.plot_element_indices, start=1):
         set_field("rec 3.4", f"kPltElemInd{i}", idx, "original_derived")
     guide_records = [i for i, (label, _) in enumerate(LAYOUT) if label == "rec 7.2.x"]
     for record, suffix in zip(guide_records, ("1", "2"), strict=True):
         for key, val in (
-            (f"cageGsDia{suffix}", cage_inner / 1000),
-            (f"cageGsWidth{suffix}", guide_width / 1000),
-            (f"cageGsPos{suffix}", guide_pos / 1000),
-            (f"cageGsCls{suffix}", cage_clear2 / 1000),
+            (f"cageGsDia{suffix}", cage.inside_diameter_mm / 1000),
+            (f"cageGsWidth{suffix}", cage.guide_width_mm / 1000),
+            (f"cageGsPos{suffix}", cage.guide_position_mm / 1000),
+            (f"cageGsCls{suffix}", cage.inner_guide_clearance_mm / 1000),
         ):
             if (record, key) not in _FIELDS:
                 raise RoBASInputError(f"Missing original guide field {record}:{key}")
@@ -514,8 +501,8 @@ def build_dgb_data(
         "lubricant_properties_written_to_data": bool(oil_fields),
         "lubricant_data_fields": oil_fields,
         "fixed_free_int_cls_m": 0,
-        "geometry_clearance_mm": clear,
-        "analysis_inner_race_outside_diameter_mm": inner_shoulder,
+        "geometry_clearance_mm": geom.c0_geometry_clearance_mm,
+        "analysis_inner_race_outside_diameter_mm": geom.inner_shoulder_diameter_mm,
         "thermal_boundary_mode": "prescribed_uniform_solid_temperature_not_predicted",
         "engineer_validated": False,
     })

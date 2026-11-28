@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -224,9 +225,9 @@ def test_reference_sha_prevents_using_wrong_fixed_template(source_files):
 
 
 @pytest.mark.parametrize("mutation,message", [
-    ({"Dw_mm": 60.0}, "Shoulder diameters"),
+    ({"Dw_mm": 60.0}, "INVALID_SHOULDERS"),
     ({"Z": 24}, "Adjacent balls"),
-    ({"fi": 0.49}, "Invalid ball geometry"),
+    ({"fi": 0.49}, "INVALID_CURVATURE"),
     ({"Z": 12.0}, "integer"),
 ])
 def test_invalid_candidate_blocks_before_solver(source_files, mutation, message):
@@ -342,3 +343,47 @@ def test_optional_shaft_housing_material_profile(source_files):
     assert value(result.payload, "rec 8.3", "density") == 7800
     assert value(result.payload, "rec 8.4", "elasticModules") == 2e11
     assert result.manifest["inherited_material_records"] == []
+
+
+def test_builder_serializes_rounded_groove_before_shoulder(source_files):
+    choice = dict(candidate(), Dw_mm=15.007)
+    result = build(source_files, choice=choice)
+    assert value(result.payload, "rec 5A", "shoulderDia2") == pytest.approx(0.07099)
+    assert value(result.payload, "rec 5A", "shoulderDia1") == pytest.approx(0.08902)
+
+def test_candidates_use_one_fixed_exe_and_one_data_per_run(source_files, tmp_path, monkeypatch):
+    from bearing_agent_system import robas_solver
+    from bearing_agent_system.robas_solve import evaluate_dgb_candidate
+
+    reference, materials, lubricant = source_files
+    resources = tmp_path / "local_resources" / "RoBAS_Resources"
+    catalog = resources / "Resource"
+    catalog.mkdir(parents=True)
+    for item in (materials, lubricant):
+        item.rename(catalog / item.name)
+    exe = resources / "exe" / "RoBAS_v2.exe"
+    monkeypatch.setattr(robas_solver.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(robas_solver, "inspect_executable",
+                        lambda root: {"relative_path": "exe/RoBAS_v2.exe", "sha256": "test"})
+    launched = []
+    def launch(program, cwd, timeout):
+        assert program == exe and (cwd / "DATA.txt").is_file()
+        assert not (cwd / "RoBAS_v2.exe").exists()
+        launched.append(cwd)
+        return subprocess.CompletedProcess([program], 408)
+    monkeypatch.setattr(robas_solver, "_launch", launch)
+    output = tmp_path / "runs"
+    profile = DGBProfile(reference_sha256=hashlib.sha256(reference.read_bytes()).hexdigest())
+    for z in (11, 12):
+        result = evaluate_dgb_candidate(brief=brief(), candidate=dict(candidate(), Z=z),
+                                        resources=resources, reference_data=reference,
+                                        output_dir=output, profile=profile)
+        folder = Path(result["run_directory"])
+        assert folder.parent == output
+        assert json.loads((folder / "candidate.json").read_bytes())["Z"] == z
+        assert (folder / "input_manifest.json").is_file() and (folder / "brief.json").is_file()
+        receipt = json.loads((folder / "solver_probe_report.json").read_bytes())
+        assert receipt["exe"]["path"] == str(exe)
+        assert result["process_exit_code"] == 408 and result["metrics"] is None
+    assert len(set(launched)) == 2 and len(list(output.rglob("DATA.txt"))) == 2
+    assert (launched[0] / "DATA.txt").read_bytes() != (launched[1] / "DATA.txt").read_bytes()

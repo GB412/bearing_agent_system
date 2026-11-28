@@ -9,3 +9,7 @@ __pycache__/
 artifacts/pr02_live/
 
 artifacts/pr03_live/
+
+/local_resources/
+*.egg-info/
+/build/
