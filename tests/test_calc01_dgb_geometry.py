@@ -31,7 +31,7 @@ def test_reference_data_geometry_and_cage_match_csharp_source_trace():
         {"d_mm": 40, "D_mm": 68, "B_mm": 15},
         {"Dw_mm": 8.334, "Z": 11, "Dpw_mm": 54, "fi": 0.51, "fo": 0.53},
     )
-    assert result.rule_id == GEOMETRY_RULE_ID
+    assert result.rule_id == "robas-dgb-c0-source-v2"
     assert result.c0_geometry_clearance_mm == 0.013
     assert result.inner_shoulder_diameter_mm == 49
     assert result.outer_shoulder_diameter_mm == 59.02

@@ -12,7 +12,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-GEOMETRY_RULE_ID = "robas-dgb-c0-source-v1"
+GEOMETRY_RULE_ID = "robas-dgb-c0-source-v2"
 
 # RoBAS/DGBOptimizer.cs:566-604: integer midpoints in micrometres, returned
 # in millimetres. Do not silently accept the original zero fallback.

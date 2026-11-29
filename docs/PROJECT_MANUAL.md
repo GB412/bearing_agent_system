@@ -84,4 +84,4 @@ Python 入口为 `bearing_agent_system.robas_solve.evaluate_dgb_candidate(brief=
 
 | 范围 | 完成度 | 依据与工程限制 |
 |---|---|---|
-| StraightPocketCage 内径处兜孔桥厚 | UNIT_TESTED | 按原版 CalculatePocketThickness 求得 mm 数值，与节圆桥距分别返回。内径桥厚须为正，制造所需的最小壁厚和强度仍待工程校核。专项与全量离线结果见变更记录。 |
+| StraightPocketCage 内径处兜孔桥厚 | UNIT_TESTED | 规则 `robas-dgb-c0-source-v2` 分别校验两项指标：`adjacent_pocket_bridge_mm` 是节圆上相邻球心弦长扣除兜孔直径后的裕量；`inner_diameter_pocket_bridge_mm` 是原版 CalculatePocketThickness 在保持架内径处算得的桥厚。两者均为正仅通过名义几何检查，制造最小壁厚及强度仍须另行校核。专项与全量离线结果见变更记录。 |
