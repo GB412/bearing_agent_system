@@ -12,7 +12,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-GEOMETRY_RULE_ID = "robas-dgb-c0-source-v1"
+GEOMETRY_RULE_ID = "robas-dgb-c0-source-v2"
 
 # RoBAS/DGBOptimizer.cs:566-604: integer midpoints in micrometres, returned
 # in millimetres. Do not silently accept the original zero fallback.
@@ -51,6 +51,7 @@ class DerivedCageGeometry:
     guide_width_mm: float
     guide_position_mm: float
     adjacent_pocket_bridge_mm: float
+    inner_diameter_pocket_bridge_mm: float
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,21 @@ def _c0_clearance_mm(bore_d_mm: float) -> float:
         "C0_CLEARANCE_UNDEFINED",
         "Legacy RoBAS C0 geometry table only covers 10 <= d < 200 mm",
     )
+
+
+def _inner_diameter_pocket_bridge_mm(inside_mm: float, pocket_mm: float, z: int) -> float:
+    """StraightPocketCage.CalculatePocketThickness, before the display getter rounds it."""
+    if not (math.isfinite(inside_mm) and math.isfinite(pocket_mm) and 0 < pocket_mm <= inside_mm):
+        raise DGBGeometryError(
+            "SOURCE_POCKET_BRIDGE_DOMAIN",
+            "Require finite cage diameters with 0 < pocket diameter <= cage inside diameter",
+        )
+    thickness = inside_mm * math.sin(math.pi / z - math.asin(pocket_mm / inside_mm))
+    if not math.isfinite(thickness) or thickness <= 0:
+        raise DGBGeometryError(
+            "SOURCE_POCKET_BRIDGE_NONPOSITIVE", "Cage inner-diameter bridge must be finite and positive",
+        )
+    return thickness
 
 
 def derive_dgb_geometry(
@@ -213,6 +229,7 @@ def derive_dgb_geometry(
         guide_width_mm=0.22 * cage_width,
         guide_position_mm=0.5 * cage_width,
         adjacent_pocket_bridge_mm=pocket_bridge,
+        inner_diameter_pocket_bridge_mm=_inner_diameter_pocket_bridge_mm(cage_inner, pocket, z),
     )
     return DerivedDGBGeometry(
         rule_id=GEOMETRY_RULE_ID,
