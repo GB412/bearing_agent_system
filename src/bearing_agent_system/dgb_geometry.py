@@ -109,6 +109,15 @@ def _c0_clearance_mm(bore_d_mm: float) -> float:
     )
 
 
+def _pocket_and_width(ball: float, width: float) -> tuple[float, float]:
+    """StraightPocketCage getters, using source-rounded ball and bearing dimensions."""
+    pocket = _dotnet_round(1.004 * ball + 0.12, 1)
+    cage_width = width - (0.6 * ball + 0.5)
+    if cage_width - pocket < 2.5:
+        cage_width = pocket + 2.5
+    return pocket, _dotnet_round(cage_width, 2)
+
+
 def _inner_diameter_pocket_bridge_mm(inside_mm: float, pocket_mm: float, z: int) -> float:
     """StraightPocketCage.CalculatePocketThickness, before the display getter rounds it."""
     if not (math.isfinite(inside_mm) and math.isfinite(pocket_mm) and 0 < pocket_mm <= inside_mm):
@@ -195,14 +204,10 @@ def derive_dgb_geometry(
 
     # StraightPocketCage.cs:39-50,113-129; follow the original getter
     # rounding sequence, as in Bearing_CAD/robas_ball_input.py.
-    pocket = _dotnet_round(1.004 * ball + 0.12, 1)
+    pocket, cage_width = _pocket_and_width(ball, width)
     guide_gap = 0.6 * (pocket - ball)
     cage_outer = _dotnet_round(outer_shoulder - guide_gap, 2)
     cage_inner = _dotnet_round(cage_outer - 0.6 * ball, 2)
-    cage_width = width - (0.6 * ball + 0.5)
-    if cage_width - pocket < 2.5:
-        cage_width = pocket + 2.5
-    cage_width = _dotnet_round(cage_width, 2)
     pocket_radial_clearance = (pocket - ball) / 2
     pocket_bridge = spacing - pocket
     if not (

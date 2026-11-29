@@ -61,3 +61,19 @@
 2026-11-29 | #12 / `00f72e568c75fcd2a3fededd32cb8b7e7e0f1099` | dgb_geometry.py、test_calc01_dgb_geometry.py、PROJECT_MANUAL.md | 新增内径桥厚校验需要独立的规则标识 | 派生结果 rule_id 升为 robas-dgb-c0-source-v2；测试断言具体版本，说明书分别定义两个几何指标 | 专项 53 通过（含 Z=7/8/9），全量离线 347 通过、5 项 live 未运行；Ruff 和 diff 检查通过；VG32/VG46 两份 39 行 DATA 离线重建后逐字节匹配历史输入 | 下游可通过结果的 rule_id 识别该版本；制造壁厚与强度需另行校核
 
 分支 `feature/opt-01-dgb-geometry-prescreen`，目标 `feature/caculate`，修订前 HEAD 为 `c9d6bc177554a8e71e6748343c26e349dd269c8f`。本次未运行 RoBAS EXE。
+
+## 2026-11-29 · PR-OPT-02，GitHub #13
+
+日期 | PR/Commit | 修改模块 | 修改原因 | 实际变化 | 测试结果 | 项目影响
+---|---|---|---|---|---|---
+2026-11-29 | #13 / `a76c0bb77a8a71cc5b13e5c67a848cc42281afb3` | dgb_prescreen.py、dgb_prescreen_cli.py、robas_dgb_input.py、test_dgb_prescreen.py、PROJECT_MANUAL、00_MASTER_PLAN | 确认的外形和用户几何要求需要转换为后续单候选计算可用的候选集合 | 按条件区间生成五元组，复用 OPT-01 和 DATA 候选检查，保留原值、有效几何与首因统计，按几何覆盖压缩 | 专项 80 通过，离线全量 374 通过、5 项 live 未运行；Ruff 和 diff 检查通过；宽窗和窄窗入池共 1060 个均通过独立几何复查，每个池各一条配完整草案生成 39 行 DATA | 报告区分预筛、制造状态与性能约束；Agent、求解器和 DATA 数值映射保持原有接口
+
+分支 `feature/opt-02-dgb-prescreen-pool`，目标 `feature/caculate`。起点为 #12 合并提交 `c77f3acf3b95d8d885157c6de030dd04fa9d749e`；#12 合并前已核对 HEAD `68e9c5bbeaa517de5e715d47756841372b158bd8` 及 GitHub CI 成功。#13 的本机证据位于联调工作区 `runs/opt02_prescreen_20261129/{wide_final,narrow_final}`。本轮未执行 EXE、付费 API 或真实性能迭代。
+
+## 2026-11-29 · GitHub #13，OPT-02 目录球径与窄区间补点
+
+日期 | PR/Commit | 修改模块 | 修改原因 | 实际变化 | 测试结果 | 项目影响
+---|---|---|---|---|---|---
+2026-11-29 | #13 / `0bf644cff22020b8b67eadf83a09f9f5630169f2` | dgb_geometry.py、dgb_prescreen.py、dgb_prescreen_cli.py、test_dgb_prescreen.py、PROJECT_MANUAL、00_MASTER_PLAN | 用户确认首轮采用离散目录球径、条件网格和漏采补点 | 按同一保持架 getter 先排除超宽球径，独立枚举曲率和整数 Z，2 mm 节圆网格缺点时在 0.01 mm 可表示区间补点。记录已确认钢球材料、目录与宽度筛选、球距和完整几何首因 | 专项 88 通过，离线全量 382 通过、5 项 live 未运行，Ruff 和 diff 检查通过。真实目录的粗、细网格分别完整枚举 116620、357343 个五元组，各选出并逐一复核 1000 个候选，各用一个非整数目录球径候选离线构建 39 行 DATA；窄窗 16 组补点、176 个通过 | INTEGRATION_TESTED；Agent 状态、DATA 映射和几何规则版本沿用既有合同。材料对应规格的供货状态待核实，本轮未执行 EXE 或付费 API
+
+分支 `feature/opt-02-dgb-prescreen-pool`，基线 `239848eba13fad8e81c5b20ceb270ad4d6dddf9d`，PR 目标 `feature/caculate`。以上统计适用于 `dgb-prescreen-grid-v2`。前一条记录中的随机采样统计属于旧版本。可复现配置、两档网格和窄区间输出保存在联调工作区 `runs/opt02_grid_review_20261129/`。

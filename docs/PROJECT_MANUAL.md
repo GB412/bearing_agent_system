@@ -85,3 +85,43 @@ Python 入口为 `bearing_agent_system.robas_solve.evaluate_dgb_candidate(brief=
 | 范围 | 完成度 | 依据与工程限制 |
 |---|---|---|
 | StraightPocketCage 内径处兜孔桥厚 | UNIT_TESTED | 规则 `robas-dgb-c0-source-v2` 分别校验两项指标：`adjacent_pocket_bridge_mm` 是节圆上相邻球心弦长扣除兜孔直径后的裕量；`inner_diameter_pocket_bridge_mm` 是原版 CalculatePocketThickness 在保持架内径处算得的桥厚。两者均为正仅通过名义几何检查，制造最小壁厚及强度仍须另行校核。专项与全量离线结果见变更记录。 |
+
+## OPT-02 五变量离线候选池
+
+完成度为 **INTEGRATION_TESTED**。调用 `build_dgb_candidate_pool(brief, config, ball_catalog=None)` 返回候选列表和统计报告。输入只需已确认为精确值的 d/D/B（mm）。性能约束原样记入报告，制造状态为 `UNVERIFIED`。下游一次计算应传候选的 `raw_candidate`；`effective_geometry` 用于核对实际几何，`geometry_key` 仅标识同规则下的几何。
+
+安装本项目后，将下面的 JSON 保存为 `brief.json`。工作区中已有的完整 DGBDesignBrief/v2 也可直接使用。
+
+```json
+{"dimensions":{"d_mm":{"value":50,"unit":"mm","confirmed":true,"source":{"kind":"user"}},"D_mm":{"value":110,"unit":"mm","confirmed":true,"source":{"kind":"user"}},"B_mm":{"value":27,"unit":"mm","confirmed":true,"source":{"kind":"user"}}}}
+```
+
+### 目录与网格
+
+默认规则为 `dgb-prescreen-grid-v2`，几何规则沿用 `robas-dgb-c0-source-v2`。从项目目录运行 CLI 会优先使用显式的 `--ball-catalog`，否则查找本机 `local_resources/RoBAS_Resources/Resource/BallDB.csv`。Python 调用方通过第三个参数传入目录路径。目录及原版资源由本机提供。
+
+1. 球径探索窗为 `[(D−d)/6, 5(D−d)/12]`。在窗内枚举目录公称球径，按原有保持架 getter 舍入检查 `cage.width_mm < B`。已确认的锁定和边界优先，已知同尺寸完整参考组单独标记并复核。传入目录即使用其实际尺寸，空目录或无匹配不会触发连续采样。省略目录且本机未配置时可运行几何演示，取窗内含端点的九个等分布点，报告标为 `NO_CATALOG_EXPLORATION`。
+2. 内外圈曲率各自按默认窗 [0.52, 0.58] 枚举，默认步长 0.02，可配置 0.01。两轴独立，保留指定窗口的端点。对每组计算节圆的严格条件区间，与草案边界求交，只取零点对齐的 2 mm 网格。若有区间却漏采，取可表示的 0.01 mm 刻度中点之一。空交集和源精度下无取值分别报告 `EMPTY_DPW_INTERVAL` 和 `NO_REPRESENTABLE_DPW`。
+3. 枚举软件支持的整数球数，先按相邻球心距筛选，再复用完整几何、内径桥厚和 DATA 入口检查。每个完整五元组占用一次 `sampling_budget`。不同球径轮换访问，`seed` 固定遍历与代表选样顺序。默认预算 500000，最多 600000 次尝试，池上限 1000。仅 `SPACE_EXHAUSTED` 表示配置网格枚举完毕。按有效几何去重，按 Z 分层及连续参数分桶压缩；压缩数量单独统计。
+4. 候选与报告带已确认的草案球材料 ID。目录只证明公称尺寸，`material_size_availability` 和制造状态均为 `UNVERIFIED`。寿命等性能约束为 `NOT_EVALUATED`。
+
+### 离线复现与进度
+
+下面两套配置均使用 50×110×27 mm 外形及原版球径表。工作目录有默认目录文件时可省略 `--ball-catalog`。
+
+```powershell
+'{"seed":42,"curvature_step":0.02}' | Set-Content -Encoding utf8 coarse.json
+'{"seed":42,"curvature_step":0.01}' | Set-Content -Encoding utf8 fine.json
+python -m bearing_agent_system.dgb_prescreen_cli --brief brief.json --config coarse.json --ball-catalog BallDB.csv --out coarse_pool
+python -m bearing_agent_system.dgb_prescreen_cli --brief brief.json --config fine.json --ball-catalog BallDB.csv --out fine_pool
+```
+
+输出目录须为新目录。`prescreen_candidates.jsonl` 保留五个原始变量和有效几何。`prescreen_report.json` 分开记录球径窗、宽度排除的球径、已访问的节圆数、球距排除的组合数、补点组数、完整五元组首因、去重和压缩。预算提前终止时，只报告实际访问的范围。
+
+| 范围 | 完成度 | 实际证据 |
+|---|---|---|
+| 条件网格到代表池、原值交接 | INTEGRATION_TESTED | 两组均由 152 个目录尺寸得到窗内 42 档，宽度检查后 40 档。曲率步长 0.02 / 0.01 各检查 116620 / 357343 个五元组，通过 114272 / 350133 个，各保留 1000。逐一复核两个池，各取一组离线生成 39 行 DATA。 |
+| 窄节圆区间 | INTEGRATION_TESTED | 实测仅允许 19.05 mm 球、节圆窗 [80.4,81.2] 时，16 组曲率分别补入 80.80 mm，得到 176 个可行五元组。 |
+| 待核实的问题 | 待核实 | 对应材料的供货、制造及性能需要独立证据。本轮限于离线几何与 DATA 兼容性。 |
+
+修订前随机采样的历史验收数据见变更记录。
