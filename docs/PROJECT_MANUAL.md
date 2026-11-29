@@ -85,3 +85,39 @@ Python 入口为 `bearing_agent_system.robas_solve.evaluate_dgb_candidate(brief=
 | 范围 | 完成度 | 依据与工程限制 |
 |---|---|---|
 | StraightPocketCage 内径处兜孔桥厚 | UNIT_TESTED | 规则 `robas-dgb-c0-source-v2` 分别校验两项指标：`adjacent_pocket_bridge_mm` 是节圆上相邻球心弦长扣除兜孔直径后的裕量；`inner_diameter_pocket_bridge_mm` 是原版 CalculatePocketThickness 在保持架内径处算得的桥厚。两者均为正仅通过名义几何检查，制造最小壁厚及强度仍须另行校核。专项与全量离线结果见变更记录。 |
+
+## OPT-02 五变量离线候选池
+
+完成度为 **INTEGRATION_TESTED**。调用 `build_dgb_candidate_pool(brief, config, ball_catalog=None)` 返回候选列表和统计报告。输入只需已确认为精确值的 d/D/B（mm）。性能约束原样记入报告，制造状态为 `UNVERIFIED`。下游一次计算应传候选的 `raw_candidate`；`effective_geometry` 用于核对实际几何，`geometry_key` 仅标识同规则下的几何。
+
+安装本项目后，将下面的 JSON 保存为 `brief.json`。工作区中已有的完整 DGBDesignBrief/v2 也可直接使用。
+
+```json
+{"dimensions":{"d_mm":{"value":50,"unit":"mm","confirmed":true,"source":{"kind":"user"}},"D_mm":{"value":110,"unit":"mm","confirmed":true,"source":{"kind":"user"}},"B_mm":{"value":27,"unit":"mm","confirmed":true,"source":{"kind":"user"}}}}
+```
+
+宽窗示例 `wide.json`：
+
+```json
+{"seed":42,"sampling_budget":100000,"output_pool_max":1000,"max_attempts":200000,"dw_window_mm":[10,25]}
+```
+
+窄窗示例 `narrow.json`：
+
+```json
+{"seed":42,"sampling_budget":2000,"output_pool_max":60,"max_attempts":5000,"dw_window_mm":[17,19],"dpw_window_mm":[77,82],"fi_window":[0.52,0.54],"fo_window":[0.52,0.55]}
+```
+
+```powershell
+python -m bearing_agent_system.dgb_prescreen_cli --brief brief.json --config wide.json --out wide_pool
+python -m bearing_agent_system.dgb_prescreen_cli --brief brief.json --config narrow.json --ball-catalog BallDB.csv --out narrow_pool
+```
+
+输出目录须为新目录。窄窗复现使用原版 BallDB.csv 的 `diameter(mm)` 列；省略目录时同样可采样，标准球匹配标记为空。已确认的锁定或双侧范围优先于探索窗。默认球径窗为 `[(D−d)/6, 5(D−d)/12]`，fi、fo 分别在 [0.52,0.58] 探索，这些是采样设置。已知同尺寸参考优先纳入，并经过用户约束与同一几何检查。当前支持 d/D/B 与五变量的数值几何边界；无法解释的字段、单位、比较符和与源精度冲突的锁定值会报告明确错误。
+
+每个完整五元组占用一次 sampling_budget。条件区间为空单独计数，max_attempts 限制总尝试数。通过 `derive_dgb_geometry` 后再检查 DATA 入口的球数和保持架宽度，并按有效几何去重；超出池上限时按整数 Z 轮换、在归一化连续变量分桶内选样。入池顺序用于覆盖，不能用来解释性能优劣。
+
+- `prescreen_candidates.jsonl` 每行一组候选，含原始参数、有效几何、来源标记和几何键。
+- `prescreen_report.json` 含配置、规则版本、首个拒绝原因及示例、压缩前后 Z 分布和候选池摘要哈希。每次尝试只记录首先触发的检查，报告的多原因计数为空。
+
+两示例实测分别得到 93,469 / 1,967 个唯一可行几何，输出 1,000 / 60 个。所有入池候选均通过几何及 DATA 候选级条件复查。每组取一个候选配独立完整草案生成 39 行 DATA。该证据仅覆盖离线接口；装配、公差、强度以及工况下的寿命和功耗仍待评价。

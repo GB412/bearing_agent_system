@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from .dgb_geometry import DGBGeometryError, derive_dgb_geometry
+from .dgb_geometry import DerivedDGBGeometry, DGBGeometryError, derive_dgb_geometry
 from .models import DesignBrief
 
 # Field order is the physical DATA contract, not alphabetical order.
@@ -252,6 +252,11 @@ class PreparedData:
         return file
 
 
+def supports_dgb_data_geometry(geom: DerivedDGBGeometry) -> bool:
+    """Candidate-only limits of the current 39-row DATA profile."""
+    return geom.ball_count >= 3 and geom.cage.width_mm < geom.bearing_width_mm
+
+
 def build_dgb_data(
     *, brief: DesignBrief, candidate: Mapping[str, float | int],
     reference_data: str | Path, material_csv: str | Path,
@@ -301,7 +306,7 @@ def build_dgb_data(
         )
     except DGBGeometryError as exc:
         raise RoBASInputError(str(exc)) from exc
-    if geom.ball_count < 3 or geom.cage.width_mm >= geom.bearing_width_mm:
+    if not supports_dgb_data_geometry(geom):
         raise RoBASInputError("Candidate outside the supported DATA profile")
     d, outside, width = geom.bore_d_mm, geom.outside_d_mm, geom.bearing_width_mm
     cage = geom.cage
