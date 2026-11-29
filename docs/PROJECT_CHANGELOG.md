@@ -53,3 +53,11 @@
 2026-11-29 | #12 / `a78199a5ec6214b5d1dc1cfb935cc59d7097b837` | dgb_geometry.py、test_calc01_dgb_geometry.py | 节圆有余量时保持架内径处仍可能发生兜孔相交 | 按 StraightPocketCage.cs:257–260 增加内径桥厚及定义域、正值检查 | 几何及 DATA 专项 53 通过，全量离线 347 通过、5 项 live 未运行；Ruff、diff 检查通过，VG32/VG46 离线 DATA 哈希复现 | DATA 和对话接口沿用原合同。几何层可拒绝原先遗漏的非正桥厚，制造与性能仍待独立校核
 
 分支 `feature/opt-01-dgb-geometry-prescreen`，目标 `feature/caculate`，业务基线 `c872dc593bc73a19077801afd187f0d02ceed150`。本次未调用原版 EXE 或付费 API。说明书仅同步本项进度与工程限制。
+
+### PR #12 规则版本修订
+
+日期 | PR/Commit | 修改模块 | 修改原因 | 实际变化 | 测试结果 | 项目影响
+---|---|---|---|---|---|---
+2026-11-29 | #12 / `00f72e568c75fcd2a3fededd32cb8b7e7e0f1099` | dgb_geometry.py、test_calc01_dgb_geometry.py、PROJECT_MANUAL.md | 新增内径桥厚校验需要独立的规则标识 | 派生结果 rule_id 升为 robas-dgb-c0-source-v2；测试断言具体版本，说明书分别定义两个几何指标 | 专项 53 通过（含 Z=7/8/9），全量离线 347 通过、5 项 live 未运行；Ruff 和 diff 检查通过；VG32/VG46 两份 39 行 DATA 离线重建后逐字节匹配历史输入 | 下游可通过结果的 rule_id 识别该版本；制造壁厚与强度需另行校核
+
+分支 `feature/opt-01-dgb-geometry-prescreen`，目标 `feature/caculate`，修订前 HEAD 为 `c9d6bc177554a8e71e6748343c26e349dd269c8f`。本次未运行 RoBAS EXE。
