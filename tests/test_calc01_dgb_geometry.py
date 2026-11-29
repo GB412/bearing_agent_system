@@ -9,6 +9,7 @@ import pytest
 from bearing_agent_system.dgb_geometry import (
     GEOMETRY_RULE_ID,
     DGBGeometryError,
+    _inner_diameter_pocket_bridge_mm,
     derive_dgb_geometry,
 )
 
@@ -41,6 +42,8 @@ def test_reference_data_geometry_and_cage_match_csharp_source_trace():
     assert result.cage.guide_gap_mm == pytest.approx(0.0996)
     assert result.cage.outside_diameter_mm == 58.92
     assert result.cage.inside_diameter_mm == 53.92
+    assert result.cage.adjacent_pocket_bridge_mm == pytest.approx(6.7135580694, abs=1e-9)
+    assert result.cage.inner_diameter_pocket_bridge_mm == pytest.approx(6.8453882274, abs=1e-9)
     assert result.cage.width_mm == 11
     assert result.cage.pocket_radial_clearance_mm == pytest.approx(0.083)
     assert result.cage.inner_guide_clearance_mm == pytest.approx(4.92)
@@ -93,6 +96,8 @@ def test_independent_variables_update_only_expected_derived_fields():
     assert ball.cage.pocket_diameter_mm != baseline.cage.pocket_diameter_mm
 
     count = derive(candidate={**CANDIDATE, "Z": 12})
+    assert ball.cage.inner_diameter_pocket_bridge_mm > baseline.cage.inner_diameter_pocket_bridge_mm
+    assert count.cage.inner_diameter_pocket_bridge_mm < baseline.cage.inner_diameter_pocket_bridge_mm
     assert count.plot_element_indices == (1, 13, 0, 0, 0, 0)
     assert count.cage.adjacent_pocket_bridge_mm != baseline.cage.adjacent_pocket_bridge_mm
     assert count.inner_shoulder_diameter_mm == baseline.inner_shoulder_diameter_mm
@@ -148,3 +153,35 @@ def test_no_hidden_dependent_source_override():
     r = derive(candidate={**CANDIDATE, "Dpw_mm": 81})
     assert r.pitch_diameter_mm == 81
     assert r.plot_element_indices[1] == CANDIDATE["Z"] + 1
+
+@pytest.mark.parametrize(("z", "inner_bridge"), [
+    (7, 17.3583263150), (8, 12.9579913874), (9, 9.5066075869),
+])
+def test_positive_source_bridge_across_ball_counts(z, inner_bridge):
+    # These counts span both sides of the historical filling-angle search window.
+    cage = derive(candidate={**CANDIDATE, "Dw_mm": 18, "Z": z, "fo": 0.53}).cage
+    assert cage.inner_diameter_pocket_bridge_mm == pytest.approx(inner_bridge, abs=1e-9)
+    if z == 8:
+        assert cage.adjacent_pocket_bridge_mm == pytest.approx(12.4146745892, abs=1e-9)
+
+
+def test_positive_pitch_bridge_can_have_nonpositive_inner_bridge():
+    # At Z=16 the 15.2 mm pockets clear on the 77.95 mm pitch, but overlap at the cage ID.
+    with pytest.raises(DGBGeometryError) as exc:
+        derive(candidate={**CANDIDATE, "Dpw_mm": 77.95, "Z": 16})
+    assert exc.value.code == "SOURCE_POCKET_BRIDGE_NONPOSITIVE"
+
+
+@pytest.mark.parametrize(("inside", "pocket", "z", "code"), [
+    (10, 11, 3, "SOURCE_POCKET_BRIDGE_DOMAIN"),
+    (0, 1, 3, "SOURCE_POCKET_BRIDGE_DOMAIN"),
+    (10, 0, 3, "SOURCE_POCKET_BRIDGE_DOMAIN"),
+    (float("inf"), 1, 3, "SOURCE_POCKET_BRIDGE_DOMAIN"),
+    (10, float("nan"), 3, "SOURCE_POCKET_BRIDGE_DOMAIN"),
+    (10, 10, 2, "SOURCE_POCKET_BRIDGE_NONPOSITIVE"),  # asin(1) is defined; bridge is zero.
+    (10, 6, 6, "SOURCE_POCKET_BRIDGE_NONPOSITIVE"),
+])
+def test_source_bridge_domain_and_zero_boundary(inside, pocket, z, code):
+    with pytest.raises(DGBGeometryError) as exc:
+        _inner_diameter_pocket_bridge_mm(inside, pocket, z)
+    assert exc.value.code == code
