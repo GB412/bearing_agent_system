@@ -1,8 +1,8 @@
 # 项目事实说明书
 
-最近更新于 2026-11-28。Windows 计算入口与验收结果见本文末节。本文只记录本次核实的代码事实与验证范围；设计规范见总控和 v2 合同，不建立平行架构。
+最近更新于 2026-11-29。Windows 计算入口与验收结果见本文末节。本文只记录本次核实的代码事实与验证范围；设计规范见总控和 v2 合同，不建立平行架构。
 
-当前分支为 `feature/caculate`，独立计算实现提交为 `20f1b5c6af30d43769923797caacf037159973fe`，业务基线为 `c9576454f73c02c46c732472ca5ea57216d9057a`。固定原版 EXE 与 39 行 DATA 的 Windows 调用已达到 REAL_ENV_VERIFIED。会话直接启动计算的命令尚未实现。
+独立计算基线分支为 `feature/caculate`，独立计算实现提交为 `20f1b5c6af30d43769923797caacf037159973fe`，业务基线为 `c9576454f73c02c46c732472ca5ea57216d9057a`。固定原版 EXE 与 39 行 DATA 的 Windows 调用已达到 REAL_ENV_VERIFIED。会话直接启动计算的命令尚未实现。
 
 ## PR #7 历史基线与当时状态
 
@@ -79,3 +79,9 @@ Python 入口为 `bearing_agent_system.robas_solve.evaluate_dgb_candidate(brief=
 五组复算的输入、输出、EXE 哈希、运行目录和命令位于验收机 `D:\RotorStudio\robas_dgb_validation\runs\agent_only_acceptance\final\acceptance-2a7f6c1252034ff684d2363d0655440e.json`。同目录 verify.py 可在独立安装环境中用 `python -I verify.py` 重跑五组对照，生成新的回执。
 
 2026-11-28 固定 EXE 验收达到 REAL_ENV_VERIFIED。离线 pytest 336 通过，5 项付费对话测试未运行，Ruff 通过。历史基准、VG32、VG46、IH 单项特殊值、退出 408 对照的五组实算 OUT 均与旧证据一致。新验收记录位于 `runs/agent_only_acceptance/final/acceptance-6bcd89f2fb0f432e95e2a699591c6b19.json`（相对联调工作区）。
+
+## PR-OPT-01 保持架几何（GitHub #12）
+
+| 范围 | 完成度 | 依据与工程限制 |
+|---|---|---|
+| StraightPocketCage 内径处兜孔桥厚 | UNIT_TESTED | 按原版 CalculatePocketThickness 求得 mm 数值，与节圆桥距分别返回。内径桥厚须为正，制造所需的最小壁厚和强度仍待工程校核。专项与全量离线结果见变更记录。 |
