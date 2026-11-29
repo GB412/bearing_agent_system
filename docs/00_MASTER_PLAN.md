@@ -337,3 +337,5 @@ GitHub PR #11 已在 Windows 验证 39 行内置寿命输入和两处保持架�
 ## 21. OPT-02 离线预筛
 
 GitHub #12 已合并到 `feature/caculate`。OPT-02 复用该版本几何与 DATA 候选入口，仅生成、去重和压缩候选池；测试覆盖离线 DATA 交接。验收入口与示例见[项目说明书](PROJECT_MANUAL.md#opt-02-五变量离线候选池)。真实求解迭代另行评审。
+
+OPT-02 当前采用目录球径与条件网格，窄节圆区间按源精度补点。进度为 INTEGRATION_TESTED，离线候选池及 DATA 交接已复核，待用户审阅 #13。

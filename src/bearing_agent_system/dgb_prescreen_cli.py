@@ -29,7 +29,11 @@ def main(argv=None):
             if args.config
             else PrescreenConfig()
         )
-        records, report = build_dgb_candidate_pool(brief, config, args.ball_catalog)
+        catalog = args.ball_catalog
+        local_catalog = Path("local_resources/RoBAS_Resources/Resource/BallDB.csv")
+        if catalog is None and local_catalog.is_file():
+            catalog = local_catalog
+        records, report = build_dgb_candidate_pool(brief, config, catalog)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=args.out.parent) as staging:
             folder = Path(staging) / "pool"
@@ -45,6 +49,8 @@ def main(argv=None):
             folder.rename(args.out)
     except (OSError, ValueError) as exc:
         parser.exit(2, f"{exc}\n")
+    if report["diameter_source"] == "NO_CATALOG_EXPLORATION":
+        print("BallDB.csv not supplied or installed: using exploratory diameters.")
     print(f"Selected {report['selected']} of {report['generated']} proposals: {args.out}")
     return 0
 

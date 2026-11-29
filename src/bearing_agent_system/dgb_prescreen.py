@@ -10,7 +10,7 @@ import random
 from collections import Counter, defaultdict, deque
 from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -19,6 +19,7 @@ from .dgb_geometry import (
     DGBGeometryError,
     _c0_clearance_mm,
     _dotnet_round,
+    _pocket_and_width,
     derive_dgb_geometry,
 )
 from .models import DesignBrief
@@ -40,9 +41,10 @@ Window = tuple[FiniteNumber, FiniteNumber]
 class PrescreenConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
     seed: Annotated[int, Field(strict=True)] = 0
-    sampling_budget: PositiveInt = 1000
-    output_pool_max: PositiveInt = 100
-    max_attempts: PositiveInt = 10000
+    sampling_budget: PositiveInt = 500_000
+    output_pool_max: PositiveInt = 1000
+    max_attempts: PositiveInt = 600_000
+    curvature_step: Literal[0.01, 0.02] = 0.02
     dw_window_mm: Window | None = None
     dpw_window_mm: Window | None = None
     fi_window: Window | None = None
@@ -196,9 +198,44 @@ def _search_space(brief, config, dimensions):
     return windows, hard
 
 
-def _draw(rng, interval):
-    lo, hi = interval
-    return lo if lo == hi else rng.uniform(lo, hi)
+def _ticks(lo, hi, scale):
+    """Inclusive integer ticks, comparing in original units at both endpoints."""
+    first, last = math.floor(lo * scale), math.ceil(hi * scale)
+    return first + (first / scale < lo), last - (last / scale > hi)
+
+
+def _pitch_grid(lo, hi):
+    """2 mm lattice; if missed, use one interior source-representable 0.01 mm tick."""
+    first, last = _ticks(lo, hi, 100)
+    if first > last:
+        return (), False
+    grid = range(-(-first // 200) * 200, last + 1, 200)
+    if grid:
+        return grid, False
+    return ((first + last) // 2,), True
+
+
+def _rotated(values, rng):
+    if values:
+        start = rng.randrange(len(values))
+        for i in range(len(values)):
+            yield values[(start + i) % len(values)]
+
+
+def _curvatures(bounds, step, rng):
+    lo, hi = bounds
+    if lo == hi:
+        yield lo
+        return
+    first, last = _ticks(lo, hi, 100)
+    stride = round(100 * step)
+    ticks = range(-(-first // stride) * stride, last + 1, stride)
+    if not ticks or ticks[0] / 100 != lo:
+        yield lo
+    for tick in _rotated(ticks, rng):
+        yield tick / 100
+    if not ticks or ticks[-1] / 100 != hi:
+        yield hi
 
 
 def _checked_effective_parameters(raw, dimensions, hard):
@@ -322,71 +359,87 @@ def build_dgb_candidate_pool(brief: DesignBrief, config: PrescreenConfig, ball_c
         else:
             reference_status = "OUTSIDE_REQUESTED_BOUNDS"
 
-    fixed_shape = all(windows[k][0] == windows[k][1] for k in CONTINUOUS)
-    fixed_counts = None
-    stop = "SAMPLING_BUDGET"
-    while generated < config.sampling_budget:
-        if attempts >= config.max_attempts:
-            stop = "MAX_ATTEMPTS"
-            break
-        attempts += 1
-        dw = _draw(rng, windows["Dw_mm"])
-        if eligible_sizes and attempts % 2 == 0:
-            dw = eligible_sizes[(attempts // 2 - 1) % len(eligible_sizes)]
-        fi, fo = _draw(rng, windows["fi"]), _draw(rng, windows["fo"])
-        ball = _dotnet_round(dw, 3)
-        low = max(d + 2 * fi * ball, d + 0.6 * ball)
-        high = min(outside - 2 * fo * ball, outside - 0.6 * ball - clearance)
-        a = max(windows["Dpw_mm"][0], math.nextafter(low, math.inf))
-        b = min(windows["Dpw_mm"][1], math.nextafter(high, -math.inf))
-        if a > b:
-            empty += 1
-            reject(
-                "EMPTY_DPW_INTERVAL",
-                "No pitch diameter in the conditional interval and requested bounds",
-                {"Dw_mm": dw, "fi": fi, "fo": fo},
-            )
-            if all(windows[k][0] == windows[k][1] for k in ("Dw_mm", "fi", "fo")):
-                stop = "SPACE_EXHAUSTED"
-                break
-            continue
-        pitch = _draw(rng, (a, b))
-        effective_pitch = _dotnet_round(pitch, 2)
-        if fixed_counts is None:
-            counts = [
-                z
-                for z in range(windows["Z"][0], windows["Z"][1] + 1)
-                if effective_pitch * math.sin(math.pi / z) > ball
-            ]
-            if fixed_shape:
-                if reference is not None and reference[1] in counts:
-                    counts.remove(reference[1])
-                    if not counts:
-                        attempts -= 1  # The only complete tuple was already tested.
-                        stop = "SPACE_EXHAUSTED"
-                        break
-                rng.shuffle(counts)
-                fixed_counts = counts
+    dw_lo, dw_hi = windows["Dw_mm"]
+    if dw_lo == dw_hi:
+        sizes, size_source = [dw_lo], "FIXED"
+    elif ball_catalog is not None:
+        sizes, size_source = eligible_sizes, "CATALOG"
+    else:
+        # A dimensions-only caller can still explore. No catalogue match is implied.
+        sizes = [dw_lo + (dw_hi - dw_lo) * i / 8 for i in range(8)] + [dw_hi]
+        size_source = "NO_CATALOG_EXPLORATION"
+    eligible = []
+    width_rejected = []
+    for dw in sizes:
+        _, cage_width = _pocket_and_width(_dotnet_round(dw, 3), width)
+        if cage_width >= width:
+            width_rejected.append(dw)
         else:
-            counts = fixed_counts
-        if not counts:
-            empty += 1
-            reject(
-                "NO_VALID_Z",
-                "No requested integer Z satisfies both the DATA range and ball spacing",
-                {"Dw_mm": dw, "fi": fi, "fo": fo, "Dpw_mm": pitch},
-            )
-            if fixed_shape:
-                stop = "SPACE_EXHAUSTED"
-                break
-            continue
-        z = counts.pop() if fixed_shape else rng.choice(counts)
-        consider({"Dw_mm": dw, "Z": z, "Dpw_mm": pitch, "fi": fi, "fo": fo})
-        if fixed_shape and not counts:
-            stop = "SPACE_EXHAUSTED"
+            eligible.append(dw)
+
+    funnel = Counter(pitch_count=0, spacing_rejected=0, midpoint_count=0)
+    z_range = range(windows["Z"][0], windows["Z"][1] + 1)
+    sines = {z: math.sin(math.pi / z) for z in z_range}
+
+    def proposals(dw):
+        ball = _dotnet_round(dw, 3)
+        for fi in _curvatures(windows["fi"], config.curvature_step, rng):
+            for fo in _curvatures(windows["fo"], config.curvature_step, rng):
+                shape = {"Dw_mm": dw, "fi": fi, "fo": fo}
+                low = max(d + 2 * fi * ball, d + 0.6 * ball)
+                high = min(outside - 2 * fo * ball, outside - 0.6 * ball - clearance)
+                a = max(windows["Dpw_mm"][0], math.nextafter(low, math.inf))
+                b = min(windows["Dpw_mm"][1], math.nextafter(high, -math.inf))
+                if a > b:
+                    yield shape, "EMPTY_DPW_INTERVAL"
+                    continue
+                ticks, supplemental = _pitch_grid(a, b)
+                if not ticks:
+                    yield shape, "NO_REPRESENTABLE_DPW"
+                    continue
+                funnel["midpoint_count"] += int(supplemental and a != b)
+                for tick in _rotated(ticks, rng):
+                    pitch = tick / 100
+                    base = {**shape, "Dpw_mm": pitch}
+                    counts = [z for z in z_range if pitch * sines[z] > ball]
+                    funnel["pitch_count"] += 1
+                    funnel["spacing_rejected"] += len(z_range) - len(counts)
+                    if not counts:
+                        yield base, "NO_VALID_Z"
+                    rng.shuffle(counts)
+                    for z in counts:
+                        raw = {**base, "Z": z}
+                        if reference is None or raw != unique[reference]:
+                            yield raw, None
+
+    messages = {
+        "EMPTY_DPW_INTERVAL": "Conditional pitch interval and requested bounds do not intersect",
+        "NO_REPRESENTABLE_DPW": "Pitch interval contains no source-representable 0.01 mm value",
+        "NO_VALID_Z": "No requested integer ball count satisfies the pitch spacing",
+    }
+    # Rotate across diameters so a capped run does not consume its budget on one ball size.
+    streams = deque(proposals(dw) for dw in eligible)
+    stop = "SPACE_EXHAUSTED"
+    while streams:
+        if generated >= config.sampling_budget or attempts >= config.max_attempts:
+            stop = "SAMPLING_BUDGET" if generated >= config.sampling_budget else "MAX_ATTEMPTS"
             break
+        stream = streams.popleft()
+        item = next(stream, None)
+        if item is None:
+            continue
+        streams.append(stream)
+        attempts += 1
+        raw, error = item
+        if error:
+            empty += 1
+            reject(error, messages[error], raw)
+        else:
+            consider(raw)
 
     selected = _select(unique, windows, config.output_pool_max, reference, rng)
+    material = brief.engineering.materials.ball_id
+    material_id = material.value if material and material.confirmed else None
     records = []
     for key in selected:
         raw = unique[key]
@@ -404,11 +457,12 @@ def build_dgb_candidate_pool(brief: DesignBrief, config: PrescreenConfig, ball_c
                 if ball_catalog is not None
                 else None,
                 "reference": key == reference,
+                "ball_material_id": material_id,
                 "manufacturing_status": "UNVERIFIED",
             }
         )
     report = {
-        "prescreen_rule_id": "dgb-prescreen-v1",
+        "prescreen_rule_id": "dgb-prescreen-grid-v2",
         "geometry_rule_id": GEOMETRY_RULE_ID,
         "seed": config.seed,
         "config": config.model_dump(mode="json"),
@@ -419,6 +473,14 @@ def build_dgb_candidate_pool(brief: DesignBrief, config: PrescreenConfig, ball_c
         ],
         "search_windows": windows,
         "default_dw_window_source": "search_heuristic",
+        "diameter_source": size_source,
+        "ball_material_id": material_id,
+        "material_size_availability": "UNVERIFIED",
+        "diameters_in_window_mm": sizes,
+        "diameters_after_width_mm": eligible,
+        "width_rejected_mm": width_rejected,
+        "width_rejection_reason": "DATA requires source-rounded cage width < B",
+        "grid": dict(funnel),
         "catalog_size": len(catalog),
         "catalog_sha256_normalized_sizes": _digest(catalog) if ball_catalog else None,
         "reference_status": reference_status,
@@ -438,7 +500,7 @@ def build_dgb_candidate_pool(brief: DesignBrief, config: PrescreenConfig, ball_c
         "primary_rejections": dict(reasons),
         "first_reason_examples": explanations,
         "multi_reason_counts": None,
-        "reason_collection": "First failing check only, including conditional empty draws",
+        "reason_collection": "First failing check per conditional group or complete tuple; width exclusions listed separately",
         "manufacturing_status": "UNVERIFIED",
         "performance_status": "NOT_EVALUATED",
         "deferred_constraints": [r.model_dump(mode="json") for r in brief.requirements.constraints],

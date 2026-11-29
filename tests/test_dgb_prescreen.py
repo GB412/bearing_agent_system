@@ -154,7 +154,6 @@ def test_dimensions_must_be_confirmed_and_finite():
             {**FIXED, "Dpw_mm": 77.95, "Dw_mm": 15.0, "Z": 16},
             "SOURCE_POCKET_BRIDGE_NONPOSITIVE",
         ),
-        ({**DIMS, "B_mm": 20.7}, {**FIXED, "Z": 8}, "DATA_ENTRY_FAILED"),
     ],
 )
 def test_rejection_reports_first_real_failure(dims, choice, code):
@@ -163,7 +162,7 @@ def test_rejection_reports_first_real_failure(dims, choice, code):
     assert report["first_reason_examples"][code] and report["multi_reason_counts"] is None
 
 
-def test_catalog_is_optional_and_allows_nonstandard_diameters(tmp_path):
+def test_catalog_enumerates_nominal_diameters_and_keeps_separate_reference(tmp_path):
     catalog = tmp_path / "BallDB.csv"
     catalog.write_text("diameter(mm)\n14.2\n16\n", encoding="utf-8-sig")
     cfg = PrescreenConfig(dw_window_mm=(14, 17), sampling_budget=80, output_pool_max=100)
@@ -177,7 +176,7 @@ def test_quantized_duplicates_and_raw_bounds_are_preserved():
     brief = design(Z=8, Dpw_mm=80.0, fi=0.52, fo=0.53)
     brief.optimization_slots.Dw_mm = OptimizationSlot(mode="bounded", bounds=(17.9999, 18.0001))
     records, report = pool(brief, sampling_budget=15)
-    assert len(records) == 1 and report["duplicates"] == 14
+    assert len(records) == 1 and report["duplicates"] == report["generated"] - 1 == 8
     assert records[0]["effective_geometry"]["ball_diameter_mm"] == 18
     assert records[0]["raw_candidate"]["Dw_mm"] != 18
     brief.optimization_slots.Dw_mm = OptimizationSlot(mode="bounded", bounds=(18.0001, 18.0002))
@@ -266,3 +265,71 @@ def test_search_covers_off_center_pitch_and_independent_curvatures():
         g = r["effective_geometry"]
         assert g["pitch_diameter_mm"] > g["bore_d_mm"] + 2 * g["fi"] * g["ball_diameter_mm"]
         assert g["pitch_diameter_mm"] < g["outside_d_mm"] - 2 * g["fo"] * g["ball_diameter_mm"]
+
+
+@pytest.mark.parametrize(
+    ("bounds", "expected"),
+    [
+        ((80.4, 81.2), [80.8]),
+        ((80.403, 80.411), [80.41]),
+        ((80.001, 80.009), []),
+        ((79.5, 82.0), [80.0, 82.0]),
+    ],
+)
+def test_pitch_grid_uses_source_precision_only_when_regular_lattice_misses(bounds, expected):
+    brief = design(Dw_mm=18, fi=0.52, fo=0.53, Z=8)
+    brief.optimization_slots.Dpw_mm = OptimizationSlot(mode="bounded", bounds=bounds)
+    rows, report = pool(brief)
+    assert sorted(r["raw_candidate"]["Dpw_mm"] for r in rows) == expected
+    assert report["grid"]["midpoint_count"] == int(len(expected) == 1)
+    assert report["primary_rejections"] == ({} if expected else {"NO_REPRESENTABLE_DPW": 1})
+
+
+def test_pitch_fallback_respects_strict_user_bound():
+    brief = design(Dw_mm=18, fi=0.52, fo=0.53, Z=8)
+    brief.requirements.geometric_bounds = [
+        bound("Dpw_mm", ">", 80.80, "mm"), bound("Dpw_mm", "<", 80.82, "mm")
+    ]
+    rows, _ = pool(brief)
+    assert [r["raw_candidate"]["Dpw_mm"] for r in rows] == [80.81]
+
+
+@pytest.mark.parametrize(("step", "levels"), [(0.02, 4), (0.01, 7)])
+def test_catalog_grid_exhaustive_curvatures_width_and_material(tmp_path, step, levels):
+    brief = design(Dpw_mm=80, Z=8)
+    brief.engineering.materials.ball_id = fact("material:GCr15", None)
+    catalog = tmp_path / "balls.csv"
+    catalog.write_text("diameter(mm)\n9\n17.4625\n19.05\n24.60625\n25\n")
+    cfg = PrescreenConfig(curvature_step=step, output_pool_max=200)
+    rows, report = build_dgb_candidate_pool(brief, cfg, catalog)
+    assert report["diameters_in_window_mm"] == [17.4625, 19.05, 24.60625, 25]
+    assert report["width_rejected_mm"] == [24.60625, 25]
+    assert report["diameters_after_width_mm"] == [17.4625, 19.05]
+    assert report["generated"] == report["selected"] == 2 * levels**2
+    assert report["stop_reason"] == "SPACE_EXHAUSTED"
+    assert all(r["standard_ball_match"] and r["ball_material_id"] == "material:GCr15" for r in rows)
+    assert {r["raw_candidate"]["Dw_mm"] for r in rows} == {17.4625, 19.05}
+    assert report["material_size_availability"] == "UNVERIFIED"
+    assert report["geometry_rule_id"] == GEOMETRY_RULE_ID
+    assert report["prescreen_rule_id"] == "dgb-prescreen-grid-v2"
+
+
+def test_width_equal_to_b_prevents_proposing_the_entire_diameter():
+    rows, report = pool(design({**DIMS, "B_mm": 20.7}, **FIXED, Z=8))
+    assert not rows and report["generated"] == 0
+    assert report["width_rejected_mm"] == [18] and report["diameters_after_width_mm"] == []
+
+
+def test_cli_finds_local_catalog_and_does_not_substitute_when_window_has_no_match(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    catalog = tmp_path / "local_resources/RoBAS_Resources/Resource/BallDB.csv"
+    catalog.parent.mkdir(parents=True)
+    catalog.write_text("diameter(mm)\n30\n")
+    brief = tmp_path / "brief.json"
+    brief.write_text(design(Z=8).model_dump_json())
+    assert main(["--brief", str(brief), "--out", "run"]) == 0
+    report = json.loads((tmp_path / "run/prescreen_report.json").read_text())
+    assert report["diameter_source"] == "CATALOG"
+    assert not report["diameters_in_window_mm"] and report["generated"] == 0
