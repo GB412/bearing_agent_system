@@ -119,7 +119,9 @@ def test_full_workflow_stores_brief_plans_solver_results_and_verified_choices(
     result = json.loads((root / "result.json").read_bytes())
     assert result["global_center"] == result["global_far"] == 2
     assert result["calls"] == len(calls) == len(set(calls)) <= 24
-    assert 0 < len(choices) <= 3 and all(r["possible"] == r["passed"] > 0 for r in choices)
+    assert 0 < len(choices) <= 3 and all(
+        r["possible"] > 0 and 5 * r["passed"] >= 4 * r["possible"] for r in choices
+    )
     assert all(r["temperature_status"] == "UNKNOWN_PRESCRIBED" for r in choices)
     assert json.loads((root / "brief.json").read_bytes()) == brief.model_dump(mode="json")
     assert len((root / "evaluations.jsonl").read_bytes().splitlines()) == len(calls)
@@ -156,3 +158,49 @@ def test_final_selection_enforces_diversity_and_explains_unknown_temperature():
     assert not search.summary(ev, 7, limits)["usable"]
     ev["metrics"]["peak_contact_stress_mpa"]["outer"] = None
     assert not search.summary(ev, 8, limits)["two_pass"]
+
+
+@pytest.mark.parametrize(
+    ("n", "passed", "failed", "eligible", "can_reach"),
+    [
+        (7, 2, 0, False, True),
+        (7, 6, 0, True, True),
+        (7, 5, 2, False, False),
+        (7, 6, 1, True, True),
+        (5, 4, 1, True, True),
+        (0, 0, 0, False, False),
+    ],
+)
+def test_support_uses_entire_feasible_neighborhood(n, passed, failed, eligible, can_reach):
+    center = row(20, 0.54, 8, 74)
+    neighbors = [
+        row(20, 0.54, 7, 74),
+        row(20, 0.54, 9, 74),
+        row(20, 0.54, 8, 72),
+        row(20, 0.54, 8, 76),
+        row(20, 0.52, 8, 74),
+        row(20, 0.56, 8, 74),
+        row(22, 0.54, 8, 74),
+    ][:n]
+    grid = search.Grid([center, *neighbors], 0.02)
+    cid = center["candidate_id"]
+    seen = {cid: observation(cid)}
+    for i, r in enumerate(neighbors[: passed + failed]):
+        k = r["candidate_id"]
+        seen[k] = observation(k, passed=i < passed)
+    audit = next(r for r in search.review(grid, seen) if r["candidate_id"] == cid)
+    assert (audit["possible"], audit["passed"], audit["supported"]) == (n, passed, eligible)
+    assert bool(n and passed + len(audit["missing"]) >= audit["required"]) == can_reach
+    assert len(audit["neighbor_exceptions"]) == failed
+    assert not audit["all_passed"]
+
+
+def test_last_slot_can_show_distinct_fully_supported_alternative():
+    points = [row(20, 0.52, 8, pitch) for pitch in (70, 74, 78)]
+    grid = search.Grid(points, 0.02)
+    seen = {k: observation(k, p) for k, p in zip(grid.points, [22, 23, 28], strict=True)}
+    audit = [
+        dict(candidate_id=k, supported=True, all_passed=i == 2) for i, k in enumerate(grid.points)
+    ]
+    selected = search.shortlist(grid, seen, audit, 2)
+    assert [r["power_W"] for r in selected] == [22, 28]

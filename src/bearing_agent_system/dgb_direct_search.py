@@ -168,9 +168,27 @@ def review(grid, seen):
         neighbors = set(grid.neighbors(cid))
         observed = neighbors & seen.keys()
         passed = sum(seen[n]["two_pass"] for n in observed)
+        required = (4 * len(neighbors) + 4) // 5  # ceil(80% of the entire feasible neighborhood)
+        unsuccessful = sorted(n for n in observed if not seen[n]["two_pass"])
         rows.append(
             dict(
                 candidate_id=cid,
+                required=required,
+                all_passed=bool(neighbors) and passed == len(neighbors),
+                neighbor_exceptions=[
+                    {
+                        k: seen[n].get(k)
+                        for k in (
+                            "candidate_id",
+                            "usable",
+                            "power_W",
+                            "stress_MPa",
+                            "power_margin_W",
+                            "stress_margin_MPa",
+                        )
+                    }
+                    for n in unsuccessful
+                ],
                 possible=len(neighbors),
                 checked=len(observed),
                 passed=passed,
@@ -179,7 +197,7 @@ def review(grid, seen):
                     [obs["power_W"]] + [seen[n]["power_W"] for n in observed if seen[n]["usable"]]
                 ),
                 missing=sorted(neighbors - observed),
-                supported=bool(neighbors) and passed == len(neighbors),
+                supported=bool(neighbors) and passed >= required,
             )
         )
     return rows
@@ -187,16 +205,22 @@ def review(grid, seen):
 
 def shortlist(grid, seen, reviews, limit):
     choices, excluded = [], set()
-    for r in sorted(
+    ranked = sorted(
         (r for r in reviews if r["supported"]),
         key=lambda r: (seen[r["candidate_id"]]["power_W"], r["candidate_id"]),
-    ):
-        cid = r["candidate_id"]
-        if cid not in excluded:
-            choices.append({**seen[cid], **r, "selection": "all_in_pool_one_step_neighbors_pass"})
-            excluded.update(grid.neighbors(cid))
-        if len(choices) == limit:
+    )
+    for index in range(limit):
+        available = [r for r in ranked if r["candidate_id"] not in excluded]
+        if not available:
             break
+        pick = available[0]
+        if index == limit - 1 and choices and not any(r["all_passed"] for r in choices):
+            pick = next((r for r in available if r["all_passed"]), pick)
+        cid = pick["candidate_id"]
+        choices.append({**seen[cid], **pick, "selection": "at_least_80_percent_of_all_neighbors"})
+        excluded.add(cid)
+        excluded.update(grid.neighbors(cid))
+    choices.sort(key=lambda r: (r["power_W"], r["candidate_id"]))
     return choices
 
 
@@ -344,48 +368,49 @@ def optimize(brief, config, *, resources, reference_data, output_dir):
 
     batch("global_center", first)
     batch("global_far", second)
-    reserve = min(config.budget - len(seen), max(1, config.budget // 10))
-    search_end = min(config.budget - reserve, len(grid.points))
     stale = 0
-    while len(seen) < search_end and stale < 2:
-        old = rounds[-1]["best_W"] if rounds else None
-        plan = local_plan(grid, seen, min(config.batch_size, search_end - len(seen)), len(rounds))
-        if not plan:
-            break
-        batch(f"local_{len(rounds)}", plan)
-        new = rounds[-1]["best_W"]
-        stale = stale + 1 if old is not None and old == new else 0
-
-    # Spend remaining calls checking missing neighbors of well-supported low-power points.
     iteration = 0
-    while len(seen) < config.budget:
-        viable = [r for r in review(grid, seen) if r["possible"] and r["checked"] == r["passed"]]
-        recommended = shortlist(grid, seen, viable, config.shortlist_size)
-        if len(recommended) == config.shortlist_size:
-            break
-        # Finish the most promising neighborhood before allocating another batch.
-        # Re-rank with its measured results, including newly disqualified centers.
-        excluded = {n for row in recommended for n in grid.neighbors(row["candidate_id"])}
-        pending = [r for r in viable if r["missing"] and r["candidate_id"] not in excluded]
-        pending.sort(
-            key=lambda r: (
-                len(r["missing"]),
-                r["max_observed_power_W"],
-                seen[r["candidate_id"]]["power_W"],
-                r["candidate_id"],
-            )
-        )
-        cap = config.budget - len(seen)
-        candidate = next((r for r in pending if len(r["missing"]) <= cap), None)
-        plan = (
-            {n: (candidate["candidate_id"], "verify_neighbor") for n in candidate["missing"]}
-            if candidate
-            else {}
-        )
+    while len(seen) < min(config.budget, len(grid.points)):
+        iteration += 1
+        reviews = review(grid, seen)
+        choices = shortlist(grid, seen, reviews, config.shortlist_size)
+        previous = [r["candidate_id"] for r in choices]
+        pending = []
+        for row in reviews:
+            need = row["required"] - row["passed"]
+            if not (0 < need <= len(row["missing"])):
+                continue
+            if need > 2 and (stale < 2 or len(choices) == config.shortlist_size):
+                continue
+            cid = row["candidate_id"]
+            if (
+                len(choices) == config.shortlist_size
+                and seen[cid]["power_W"] >= choices[-1]["power_W"]
+            ):
+                continue
+            pending.append((need, row["max_observed_power_W"], seen[cid]["power_W"], cid, row))
+        limit = min(config.batch_size, config.budget - len(seen))
+        plan = {}
+        # Probe one missing point per promising center, then use feedback from this batch.
+        for _, _, _, cid, row in sorted(pending):
+            if len(plan) >= max(1, limit // 5):
+                break
+            n = next((n for n in row["missing"] if n not in plan), None)
+            if n:
+                plan[n] = (cid, "verify_neighbor")
+        if len(plan) < limit:
+            local = local_plan(grid, seen, limit - len(plan), iteration)
+            for n, source in local.items():
+                if len(plan) == limit:
+                    break
+                plan.setdefault(n, source)
         if not plan:
             break
-        iteration += 1
-        batch(f"verify_{iteration}", plan)
+        batch(f"adaptive_{iteration}", plan)
+        current = shortlist(grid, seen, review(grid, seen), config.shortlist_size)
+        stale = stale + 1 if previous == [r["candidate_id"] for r in current] else 0
+        if len(current) == config.shortlist_size and stale >= 2:
+            break
 
     reviews = review(grid, seen)
     write_json(root / "neighbor_review.json", reviews)
@@ -403,7 +428,8 @@ def optimize(brief, config, *, resources, reference_data, output_dir):
             grid_size=len(grid.points),
             two_pass=sum(r["two_pass"] for r in seen.values()),
             shortlisted=len(choices),
-            local_stop_stale_rounds=stale,
+            unchanged_shortlist_rounds=stale,
+            neighbor_rule="80_percent_of_all_feasible_single_steps",
         ),
     )
     return choices
