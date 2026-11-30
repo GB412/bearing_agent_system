@@ -292,8 +292,10 @@ def _select(unique, windows, limit, reference, rng):
     return selected
 
 
-def build_dgb_candidate_pool(brief: DesignBrief, config: PrescreenConfig, ball_catalog=None):
-    """Return (selected records, report); requires confirmed dimensions only."""
+def build_dgb_candidate_pool(
+    brief: DesignBrief, config: PrescreenConfig, ball_catalog=None, *, full_grid=False
+):
+    """Return records and audit report. full_grid retains IDs and raw inputs before compression."""
     dimensions = _dimensions(brief)
     windows, hard = _search_space(brief, config, dimensions)
     d, outside, width = (_dotnet_round(v, 2) for v in dimensions.values())
@@ -437,16 +439,21 @@ def build_dgb_candidate_pool(brief: DesignBrief, config: PrescreenConfig, ball_c
         else:
             consider(raw)
 
-    selected = _select(unique, windows, config.output_pool_max, reference, rng)
+    selected = (
+        list(unique) if full_grid else _select(unique, windows, config.output_pool_max, reference, rng)
+    )
     material = brief.engineering.materials.ball_id
     material_id = material.value if material and material.confirmed else None
     records = []
     for key in selected:
         raw = unique[key]
-        geo = derive_dgb_geometry(dimensions, raw)
         # Within one rule version, effective dimensions and the five effective inputs
         # determine the entire derived geometry. This digest is not a DATA hash.
         geometry_key = _digest([GEOMETRY_RULE_ID, d, outside, width, *key])
+        if full_grid:
+            records.append({"candidate_id": geometry_key, "raw_candidate": raw})
+            continue
+        geo = derive_dgb_geometry(dimensions, raw)
         records.append(
             {
                 "candidate_id": geometry_key,

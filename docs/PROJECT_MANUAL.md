@@ -125,3 +125,26 @@ python -m bearing_agent_system.dgb_prescreen_cli --brief brief.json --config fin
 | 待核实的问题 | 待核实 | 对应材料的供货、制造及性能需要独立证据。本轮限于离线几何与 DATA 兼容性。 |
 
 修订前随机采样的历史验收数据见变更记录。
+
+## 草案驱动的真实计算与候选推荐
+
+入口为 `bearing_agent_system.dgb_direct_search`。Python 调用方可将 `service.get_brief(session_id)[0]` 直接传给 `optimize`；命令行接受同一份 DGBDesignBrief/v2 JSON。每次使用新输出目录，先保存草案、实际限值、预算、EXE/目录/模板哈希，再生成候选和实算回执。对话及 SQLite 仍由原有入口管理。
+
+- 粗筛以已确认的 d/D/B 起步，同时尊重草案锁定值、几何边界和球径目录。优化读取去重后的完整网格。若粗筛本身被预算截断，显式提示增加网格枚举预算。
+- 按实际存在的 (Dw, fi, fo) 分组，每组在归一化 (Z, Dpw) 上选最近均值的真实点，有第二个不同点时再选最远点。首批总数等于非空组数加至少有两个候选的组数。仅当四乘四个曲率组合均存在、每组至少两点时，它才等于 32 乘球径档数。预算不足覆盖这两批时报告所需次数。
+- 硬条件来自草案或显式配置。两边同时给门槛时取较严格者。当前评价功耗和接触应力的上限，目标为最小化功耗。其他未支持的硬约束或目标会报错。指定部件体温上限时记录 UNKNOWN_PRESCRIBED，保留设定温度工况下的比较结果。
+- 按实算约束超额和功耗选不同的中心，优先探索池内单变量及双变量邻点，约两成名额用于低覆盖区域补点。相同候选在单次运行中只计算一次。两轮没有更低的可用功耗或达到搜索预算时转入邻点复核。
+- 默认留约总预算 10% 用于验证，搜索提前结束时剩余次数也可用于复核。优先补齐缺点较少且已测邻点功耗较低的一组。候选自身和全部池内单步可行邻点都须通过功耗与应力检查；无邻点、存在失败或未测邻点时不进清单。通过者按自身功耗排序，相邻结构跳过重复推荐。默认选至多 5 个，可设置为 1～9 个；证据不足可以返回空清单。此验证只覆盖离散设计变化，制造公差、热平衡及收敛仍需单独评价。
+
+在 Windows 联调仓库中，以下命令重建本例；使用新输出目录。材料库版本会改变实算，本例采用原历史资源。
+
+```powershell
+'{"power_limit_w":40,"stress_limit_mpa":790.3,"temperature_limit_c":100,"workers":6,"budget":2000,"shortlist_size":5}' | Set-Content -Encoding utf8 direct-config.json
+python -m bearing_agent_system.dgb_direct_search --brief ../runs/brief_VG32.json --config direct-config.json --resources D:/RotorStudio/ui_rotorstudio-9857bcc7afce658be15dfd2b559a55cb12b55bbd/NetLib/RoBAS_Resources --reference-data ../runs/agent_only_acceptance/final/reference43.txt --out ../runs/my_direct_search
+```
+
+`candidates.csv`、`plan_*.json`、`evaluations.jsonl`、`evaluations.csv` 和 `rounds.json` 可用于回溯及画图。每个结果带父中心、选点原因、真实运行目录和功耗及应力裕量。`neighbor_review.json` 给出池内邻点 ID、已测及通过数。`shortlist.json` 是给用户的候选清单，同时保留邻点观测到的最高功耗。本版可保留中断前的回执，未实现断点续算。
+
+| 范围 | 完成度 | 证据与问题 |
+|---|---|---|
+| 草案→全网格→真实直接搜索→邻域复核 | REAL_ENV_VERIFIED | 原版资源的 50×110×27 mm 案例产生 114272 个唯一候选，640+640 个首批点。1917 次调用后有 345 个两项达标，5 个方案自身及全部池内单步邻点通过。首选 28.14 W、741.2 MPa，7/7 个邻点通过。实算目录为联调工作区 `runs/direct_search_release_20261130/focused/`。当前温度边界只能用于指定温度下的比较，工程验收待核实。 |
