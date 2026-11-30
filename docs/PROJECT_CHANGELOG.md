@@ -77,3 +77,11 @@
 2026-11-29 | #13 / `0bf644cff22020b8b67eadf83a09f9f5630169f2` | dgb_geometry.py、dgb_prescreen.py、dgb_prescreen_cli.py、test_dgb_prescreen.py、PROJECT_MANUAL、00_MASTER_PLAN | 用户确认首轮采用离散目录球径、条件网格和漏采补点 | 按同一保持架 getter 先排除超宽球径，独立枚举曲率和整数 Z，2 mm 节圆网格缺点时在 0.01 mm 可表示区间补点。记录已确认钢球材料、目录与宽度筛选、球距和完整几何首因 | 专项 88 通过，离线全量 382 通过、5 项 live 未运行，Ruff 和 diff 检查通过。真实目录的粗、细网格分别完整枚举 116620、357343 个五元组，各选出并逐一复核 1000 个候选，各用一个非整数目录球径候选离线构建 39 行 DATA；窄窗 16 组补点、176 个通过 | INTEGRATION_TESTED；Agent 状态、DATA 映射和几何规则版本沿用既有合同。材料对应规格的供货状态待核实，本轮未执行 EXE 或付费 API
 
 分支 `feature/opt-02-dgb-prescreen-pool`，基线 `239848eba13fad8e81c5b20ceb270ad4d6dddf9d`，PR 目标 `feature/caculate`。以上统计适用于 `dgb-prescreen-grid-v2`。前一条记录中的随机采样统计属于旧版本。可复现配置、两档网格和窄区间输出保存在联调工作区 `runs/opt02_grid_review_20261129/`。
+
+## 2026-11-30 · 草案驱动的 DGB 直接搜索与推荐
+
+日期 | PR/Commit | 修改模块 | 修改原因 | 实际变化 | 测试结果 | 项目影响
+---|---|---|---|---|---|---
+2026-11-30 | 独立本地分支，尚未创建 GitHub PR / `ce9df9a60578c10d015098b26adcc6fa6d919bf0` | dgb_direct_search.py、dgb_prescreen.py、test_dgb_direct_search.py、PROJECT_MANUAL、00_MASTER_PLAN | 固化全网格实算与少于十个方案的选取依据 | 保存草案、资源指纹和逐次回执；按实际结构组取两点，局部搜索结合全局补点，再针对有希望的候选补齐单步邻点 | 专项 94 通过，全量离线 388 通过、5 项 live 未运行；Ruff 与 diff 检查通过。真实原版资源下 1917 次调用、345 个两项达标、5 项推荐，逐一核对推荐及邻点的输入和输出哈希 | 复用既有草案、几何算法与单候选求解。新输出目录保留审查证据，部件体温待热验证。
+
+分支 `codex/dgb-direct-search`，业务基线 `9bfbe566eb3ddd6580a7ab18ac5a2d2196d81b72`（GitHub #13 的头提交）。先前试验在 2000 次预算内有 389 个两项达标，但按大批次分配验证后无完整合格邻域。现版以单个邻域为单位完成补算后重新分配预算，实算见 `runs/direct_search_release_20261130/focused`。不同实算不合并计数，仍无全局最优或制造合格结论。
