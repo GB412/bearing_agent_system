@@ -101,3 +101,4 @@
 2026-12-06 | 无 GitHub PR，未提交，业务基线 674d7341fba48f431ff59885750abdd89b1ddba1 | robas_dgb_input.py、robas_dgb_cli.py、robas_solve.py、dgb_direct_search.py、test_robas_dgb_input.py、PROJECT_MANUAL.md、PROJECT_CHANGELOG.md | 重复读油库、相同搜索结果重复评审、求解层反向依赖 CLI | 材料和油品共用目录读取；模板哈希归属 DATA 模块；每批复用最新评审与清单 | 本地 Windows，397 项离线 pytest 通过、5 项 live 未运行，Ruff 通过。比对 5 份真实案例 DATA 字节，回放 2,000 次历史结果，全部批次计划、统计、邻点及推荐一致（耗时字段除外）。本轮未重新运行 EXE | 单候选和批量调用沿用相同的数据协议，公开命令行入口保留，未修改对话状态写入。 |
 
 分支 `codex/dgb-direct-search`。本次完成度 INTEGRATION_TESTED。
+上述本地清理已提交为 `022ea48a20afcac943951b0351e71bbc3a04f2de`。
