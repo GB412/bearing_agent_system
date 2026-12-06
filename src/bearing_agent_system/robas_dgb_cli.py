@@ -10,10 +10,7 @@ import json
 from pathlib import Path
 
 from .models import DesignBrief
-from .robas_dgb_input import DGBProfile, RoBASInputError, build_dgb_data
-
-# Identical to the uploaded original d=40/D=68/B=15 DGB case.
-ORIGINAL_DGB_SHA256 = "b6610d150b0b8b05f0d024fe0c6fb90c1d4b270d5ef20f95398d48a6aa165a0f"
+from .robas_dgb_input import ORIGINAL_DGB_SHA256, DGBProfile, RoBASInputError, build_dgb_data
 
 
 def main(argv: list[str] | None = None) -> int:

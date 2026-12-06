@@ -8,8 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .models import DesignBrief
-from .robas_dgb_cli import ORIGINAL_DGB_SHA256
-from .robas_dgb_input import DGBProfile, build_dgb_data
+from .robas_dgb_input import ORIGINAL_DGB_SHA256, DGBProfile, build_dgb_data
 from .robas_results import ResultParseError, parse_static_results
 from .robas_solver import _execute_run, create_run_directory, run_probe
 

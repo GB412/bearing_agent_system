@@ -110,6 +110,15 @@ def value(payload, record, key):
     return float(rows[i][BUILTIN_LAYOUT[i][1].index(key) + 1])
 
 
+@pytest.mark.parametrize("bad_record", ["VG46", ""])
+def test_oil_lookup_rejects_invalid_records_after_selected_oil(source_files, bad_record):
+    oil_file = source_files[2]
+    with oil_file.open("a", encoding="utf-8", newline="") as stream:
+        csv.writer(stream).writerow([bad_record])
+    with pytest.raises(RoBASInputError, match="Invalid lubricant CSV"):
+        build(source_files)
+
+
 def test_layout_contract_and_reference_roundtrip(source_files):
     assert len(LAYOUT) == 43
     assert sum(len(fields) for _, fields in LAYOUT) == 324

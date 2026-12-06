@@ -93,3 +93,11 @@
 2026-11-30 | 无独立 GitHub PR / `a4b24455ef59e2f63239c69f7c693b0425442342` | dgb_direct_search、对应 pytest、PROJECT_MANUAL、00_MASTER_PLAN | 允许部分单步变化超限，并按证据触发复核 | 分母使用完整可行邻域，采用整数上取整的 80% 门槛，单列全通过及缺失/超限，搜索中补点，按清单变化或预算停止 | 专项 13 通过，全量离线 395 通过、5 项 live 未运行，Ruff、diff 通过；正式 Windows 原版 2000 次调用产生 5 个推荐，已核对清单及测得邻点的 DATA/OUT 哈希 | 对话、几何和求解器调用契约沿用之前实现，历史 100% 验收仍保留。离散邻域通过比例不能用于制造可靠度判定。
 
 分支 `codex/dgb-direct-search`，修改前 `06e55ad33b329d06551f4a4f86f815f3b0b99bd5`。新版本实算目录 `runs/direct_search_release_20261130/ratio80_final`；历史调用回放及开发期试跑与正式验收分别统计。
+
+## 2026-12-06 · 本地冗余清理
+
+日期 | PR/Commit | 修改模块 | 修改原因 | 实际变化 | 测试结果 | 项目影响
+---|---|---|---|---|---|---
+2026-12-06 | 无 GitHub PR，未提交，业务基线 674d7341fba48f431ff59885750abdd89b1ddba1 | robas_dgb_input.py、robas_dgb_cli.py、robas_solve.py、dgb_direct_search.py、test_robas_dgb_input.py、PROJECT_MANUAL.md、PROJECT_CHANGELOG.md | 重复读油库、相同搜索结果重复评审、求解层反向依赖 CLI | 材料和油品共用目录读取；模板哈希归属 DATA 模块；每批复用最新评审与清单 | 本地 Windows，397 项离线 pytest 通过、5 项 live 未运行，Ruff 通过。比对 5 份真实案例 DATA 字节，回放 2,000 次历史结果，全部批次计划、统计、邻点及推荐一致（耗时字段除外）。本轮未重新运行 EXE | 单候选和批量调用沿用相同的数据协议，公开命令行入口保留，未修改对话状态写入。 |
+
+分支 `codex/dgb-direct-search`。本次完成度 INTEGRATION_TESTED。

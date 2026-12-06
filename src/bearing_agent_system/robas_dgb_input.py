@@ -21,6 +21,9 @@ from pathlib import Path
 from .dgb_geometry import DerivedDGBGeometry, DGBGeometryError, derive_dgb_geometry
 from .models import DesignBrief
 
+# Original d=40/D=68/B=15 DATA template.
+ORIGINAL_DGB_SHA256 = "b6610d150b0b8b05f0d024fe0c6fb90c1d4b270d5ef20f95398d48a6aa165a0f"
+
 # Field order is the physical DATA contract, not alphabetical order.
 # Repeated 'rec 7.2.x' lines have different fields and unique row indices.
 _LAYOUT_TEXT = """
@@ -154,25 +157,16 @@ def builtin_ball_count(raw: bytes) -> int:
     return count
 
 
-def _material_table(path: Path) -> dict[str, dict[str, str]]:
+def _catalog_rows(path: Path, name_column: str, invalid: str) -> dict[str, dict[str, str]]:
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
         records: dict[str, dict[str, str]] = {}
         for row in reader:
-            name = row.get("materialName", "")
+            name = row.get(name_column, "")
             if not name or name in records:
-                raise RoBASInputError("Missing/duplicate material record")
+                raise RoBASInputError(invalid)
             records[name] = row
     return records
-
-
-def _lubricant_names(path: Path) -> set[str]:
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    names = [row.get("oilName", "") for row in rows]
-    if not names or any(not n for n in names) or len(names) != len(set(names)):
-        raise RoBASInputError("Invalid lubricant CSV")
-    return set(names)
 
 
 def _lubricant_properties(row: Mapping[str, str], temperature_c: float) -> dict[str, float]:
@@ -392,7 +386,7 @@ def build_dgb_data(
     for key in ("hsngTemp", "shftTemp", "raceTemp1", "raceTemp2", "reTemp", "cageTemp"):
         set_field("rec 9.1.3", key, temp + 273.15, "work_temperature_assumption")
 
-    materials = _material_table(Path(material_csv))
+    materials = _catalog_rows(Path(material_csv), "materialName", "Missing/duplicate material record")
     material_specs = (
         ("engineering.materials.ball_id", "rec 8.1"),
         ("engineering.materials.outer_ring_id", "rec 8.2.1"),
@@ -432,11 +426,12 @@ def build_dgb_data(
         raise RoBASInputError("V1 original profile supports oil lubrication only")
     oil = _material_name(_confirmed(brief, "engineering.lubrication.lubricant_id"),
                          "lubricant:")
-    if oil not in _lubricant_names(Path(lubricant_csv)):
+    oils = _catalog_rows(Path(lubricant_csv), "oilName", "Invalid lubricant CSV")
+    if not oils:
+        raise RoBASInputError("Invalid lubricant CSV")
+    if oil not in oils:
         raise RoBASInputError(f"Unknown lubricant in original CSV: {oil}")
-    with Path(lubricant_csv).open(encoding="utf-8-sig", newline="") as stream:
-        oil_row = next(row for row in csv.DictReader(stream) if row["oilName"] == oil)
-    oil_properties = _lubricant_properties(oil_row, temp)
+    oil_properties = _lubricant_properties(oils[oil], temp)
     # RoBAS 8.11 prints option 2 as "Arbitrary" viscosity (Pa.s) for
     # each cage interface. The ball/race EHD lubricant is a separate model.
     cage_row = _ROW_BY_LABEL["rec 7.0"]

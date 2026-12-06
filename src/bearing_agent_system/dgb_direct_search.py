@@ -370,10 +370,10 @@ def optimize(brief, config, *, resources, reference_data, output_dir):
     batch("global_far", second)
     stale = 0
     iteration = 0
+    reviews = review(grid, seen)
+    choices = shortlist(grid, seen, reviews, config.shortlist_size)
     while len(seen) < min(config.budget, len(grid.points)):
         iteration += 1
-        reviews = review(grid, seen)
-        choices = shortlist(grid, seen, reviews, config.shortlist_size)
         previous = [r["candidate_id"] for r in choices]
         pending = []
         for row in reviews:
@@ -407,14 +407,13 @@ def optimize(brief, config, *, resources, reference_data, output_dir):
         if not plan:
             break
         batch(f"adaptive_{iteration}", plan)
-        current = shortlist(grid, seen, review(grid, seen), config.shortlist_size)
-        stale = stale + 1 if previous == [r["candidate_id"] for r in current] else 0
-        if len(current) == config.shortlist_size and stale >= 2:
+        reviews = review(grid, seen)
+        choices = shortlist(grid, seen, reviews, config.shortlist_size)
+        stale = stale + 1 if previous == [r["candidate_id"] for r in choices] else 0
+        if len(choices) == config.shortlist_size and stale >= 2:
             break
 
-    reviews = review(grid, seen)
     write_json(root / "neighbor_review.json", reviews)
-    choices = shortlist(grid, seen, reviews, config.shortlist_size)
     write_json(root / "shortlist.json", choices)
     if seen:
         write_csv(root / "evaluations.csv", seen.values(), list(next(iter(seen.values()))))
