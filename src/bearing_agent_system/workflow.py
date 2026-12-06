@@ -1,0 +1,93 @@
+"""Small serial LangGraph coordinator. No solver call exists in the conversation tool."""
+from pathlib import Path
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from .checks import get_design_status
+from .dgb_direct_search import SearchConfig, limits_for
+from .robas_dgb_input import ORIGINAL_DGB_SHA256, _read_reference
+from .supervisor import SupervisorDecision
+
+
+class WorkflowState(TypedDict, total=False):
+    session_id: str
+    user_message: str
+    turn: Any
+    brief: Any
+    revision: int
+    stage: str
+    decision: dict
+    question: str
+    issues: list[str]
+
+
+def admission_issues(brief, config, resources, reference_data):
+    status = get_design_status(brief)
+    issues = status.missing + status.pending_confirmation + status.conflicts
+    if issues:
+        return issues
+    if config is None:
+        return ["SearchConfig is required; supply explicit power/stress ceilings"]
+    try:
+        limits_for(brief, config)
+        if resources is None or reference_data is None:
+            return ["RoBAS resources and reference DATA are required"]
+        root = Path(resources)
+        for relative in ("Resource/BallDB.csv", "Resource/materialDB.csv",
+                         "Resource/lubricantDB.csv", "exe/RoBAS_v2.exe"):
+            if not (root / relative).is_file():
+                issues.append(f"Missing resource: {root / relative}")
+        _, digest = _read_reference(Path(reference_data))
+        if digest != ORIGINAL_DGB_SHA256:
+            issues.append("Reference DATA hash differs from audited original")
+    except (ValueError, OSError) as exc:
+        issues.append(str(exc))
+    return issues
+
+
+class DesignWorkflow:
+    def __init__(self, conversation, supervisor, *, config: SearchConfig | None = None,
+                 resources=None, reference_data=None):
+        self.conversation, self.supervisor = conversation, supervisor
+        self.config, self.resources, self.reference_data = config, resources, reference_data
+        graph = StateGraph(WorkflowState)
+        graph.add_node("conversation", self._conversation)
+        graph.add_node("supervisor", self._supervise)
+        graph.add_edge(START, "conversation")
+        graph.add_edge("conversation", "supervisor")
+        graph.add_edge("supervisor", END)
+        self.graph = graph.compile()
+
+    def respond(self, session_id, user_message):
+        return self.graph.invoke({"session_id": session_id, "user_message": user_message})
+
+    def _conversation(self, state):
+        turn = self.conversation.respond(state["session_id"], state["user_message"])
+        brief, revision = self.conversation.service.get_brief(state["session_id"])
+        return dict(turn=turn, brief=brief, revision=revision, stage="conversation")
+
+    def _supervise(self, state):
+        turn = state["turn"]
+        requested = any(t["name"] == "request_design_run" and t.get("ok")
+                        and t.get("requested_revision") == state["revision"]
+                        for t in turn.tool_trace)
+        if not requested or turn.error_type:
+            return {"stage": "conversation"}
+        issues = admission_issues(state["brief"], self.config,
+                                  self.resources, self.reference_data)
+        if issues:
+            return dict(stage="needs_input", issues=issues,
+                        question="请补充或确认以下运行条件：" + "; ".join(issues),
+                        decision=SupervisorDecision(action="ASK_USER",
+                                                    reason="Admission blocked").model_dump())
+        try:
+            decision = self.supervisor.decide({"phase": "launch",
+                                              "user_message": state["user_message"],
+                                              "revision": state["revision"],
+                                              "admission": "passed"})
+        except Exception as exc:
+            return dict(stage="paused", issues=[f"Supervisor: {type(exc).__name__}"],
+                        decision={"action": "PAUSE", "reason": "Supervisor unavailable"})
+        return dict(stage="design_ready" if decision.action == "RUN_DESIGN" else "needs_input",
+                    decision=decision.model_dump(), question=decision.question or decision.reason)

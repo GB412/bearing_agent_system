@@ -1,3 +1,5 @@
+> Current MVP decisions: [Master Plan section 22](docs/00_MASTER_PLAN.md#22-mvp-multi-agent-workflow-2026-12-07-current-decisions). Historical single-agent scope below is superseded for PR-15 to PR-18.
+
 # Bearing Agent System
 
 面向滚动轴承工程设计的需求引导系统。当前已经实现规划文档、RoBAS 工程输入审计，以及**深沟球轴承（DGB）的结构化 DesignBrief 状态底座**；PR-01 和 PR-02 已先后合并到 main；PR-03 正在独立分支实现工程知识查询。

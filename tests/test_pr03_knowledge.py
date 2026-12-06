@@ -104,7 +104,8 @@ def test_tool_keeps_brief_revision_unchanged_and_old_tools_available(tmp_path):
         service=service, session_id="s", message_id="turn", user_message="6206尺寸",
     ).tools()
     assert [x.name for x in tools] == [
-        "update_design_brief", "get_design_status", "lookup_engineering_knowledge"
+        "update_design_brief", "get_design_status", "lookup_engineering_knowledge",
+        "request_design_run"
     ]
     before = service.get_brief("s")
     answer = tools[2].invoke({"query": "6206尺寸"})

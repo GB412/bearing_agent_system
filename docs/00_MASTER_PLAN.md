@@ -348,98 +348,52 @@ OPT-02 当前采用目录球径与条件网格，窄节圆区间按源精度补�
 本轮更新推荐准入为可行单步邻点中的至少 80% 有真实达标证据，复核与搜索交替进行；全通过方案单独标记。进度及验证见项目说明书和变更记录。
 
 
-## 22. 2026-12-07：MVP 多 Agent 工作流（当前有效）
+## 22. MVP multi-agent workflow (2026-12-07, current decisions)
 
-### 22.1 当前代码基线（已核对）
+This section supersedes historical single-agent restrictions. The ONLY integration branch is
+`feature/mvp-multi-agent-workflow`. Each code PR starts from its latest commit and targets it.
+Never merge to main or codex/dgb-direct-search. Preserve existing branches and uncommitted work.
+Do not merge architecture Draft #14 into the old computation branch.
 
-- 仓库：`GB412/bearing_agent_system`。
-- 集成基线：`codex/dgb-direct-search`，HEAD 为 `ad6629e1127beeda0e913463b4d7246ec1b7ba6f`；该分支比 `main` 超前 39 个提交。集成开发从此分支派生，不从 `main` 重建。
-- 需求对话：`conversation.py` 的 `ConversationAgent` 已有 LangChain/LangGraph ReAct 循环；`TurnTools` 通过 `DesignBriefService` 和 SQLite 管理受信参数。
-- 几何候选：`dgb_prescreen.py` 的 `build_dgb_candidate_pool` 已生成并筛选五参数候选。
-- 计算搜索：`dgb_direct_search.py` 的 `optimize` 已包含完整候选网格生成、RoBAS 调用、批次调度、约束评价、邻域复核和 shortlist。
-- 求解链：`robas_solve.py` 构造 DATA、调用本机 RoBAS；`robas_results.py` 解析结果。
-- 当前 `chat_cli.py` 只启动需求对话 Agent，没有把用户会话接到直接搜索入口。
-- 当前 `optimize` 内部已经调用 `build_dgb_candidate_pool(..., full_grid=True)`。总控不得在调用 `optimize` 前再独立生成一次候选池，否则会重复做完整预筛。
+### Roles and workflow
 
-### 22.2 MVP 角色与职责
+Exactly five agents: Conversation (existing LLM tool loop and 14 mandatory fields),
+Supervisor (LLM decisions + LangGraph), Design (deterministic prescreen),
+Optimization (existing Direct Search/RoBAS), Validation (deterministic evidence + LLM analysis).
+Supervisor has its own prompt and finite structured actions; normal transitions are deterministic.
+Use its LLM for explicit launch intent, exceptions and engineering decisions, not every node.
+Conversation emits request_design_run only for an explicit current-user computation request;
+it cannot confirm missing fields or launch RoBAS. Missing requirements return to conversation.
+Design generates the full pool once; optimize accepts it through an optional argument and keeps
+legacy calls/CLI compatible. Empty/truncated spaces and exceptions stop; never expand ranges.
+Validation consumes summaries/history references without recomputing candidates or constraints.
+It reports feasible counts/ratio, limiting constraints, improvement, exceptions, final evidence and
+unverified items. It cannot change parameters, limits or algorithms.
 
-| 角色 | 实现方式 | 唯一职责 |
-|---|---|---|
-| Supervisor | LangGraph 条件路由节点，不额外调用 LLM | 判断本轮是否明确请求实际设计计算；检查准入条件；决定是否进入下游 |
-| Requirement Agent | 复用现有 `ConversationAgent`，由 LLM 驱动 | 与用户沟通、提取/修改 DesignBrief、解释需求；不直接执行 RoBAS |
-| Design Agent | 确定性 Python 节点，复用 `build_dgb_candidate_pool` | 根据已确认外形和优化槽生成一次完整可行候选池 |
-| Optimization Agent | 确定性 Python 节点，复用 `dgb_direct_search.optimize` 与 `evaluate_dgb_candidate` | 在候选池上执行既有搜索和 RoBAS 计算，不重新设计优化算法 |
-| Validation Agent | 确定性结果节点，复用搜索评价/邻域证据 | 检查输出证据并标注未验证项；不生成工程规则、不把解析成功等同于收敛或工程合格 |
+User -> Conversation -> Supervisor -> Design -> Optimization -> Validation -> Supervisor -> user.
+Ordinary discussion never starts computation. At least one final validation follows optimization,
+including budget exhaustion. A generic summary interface permits later stage validation without
+binding to Direct Search rounds. No automatic redesign, recovery loops or parameter changes.
+State contains session, stage, Brief/pool references, run directory, summary, feedback and decision.
+Full histories remain in existing local files/SQLite. No registry, queues, buses, agent base classes,
+new history databases or independent memories.
 
-**MVP 不要求每个角色都调用 LLM。** 只有需求理解与自然语言沟通需要 LLM；几何、数值搜索和结果门禁应由现有确定性代码完成。Supervisor 只做流程路由，不另建一个“总控大模型”。
+### Computation limits
 
-### 22.3 最小工作流
+Reuse limits_for: power/contact-stress ceilings and minimum-power preference. Temperature ceilings
+remain UNKNOWN_PRESCRIBED, not verified thermal constraints. Reject unsupported goals/constraints.
+Parsed/usable/two_pass and 80% grid-neighbor evidence do not prove convergence, manufacturing or
+engineering approval. Disclose UNKNOWN convergence, UNVERIFIED availability/manufacturing and
+engineering_approved=false. Do not invent engineering thresholds, resources or confirmed values.
 
-```text
-START
-  ↓
-Requirement Agent（现有对话与 DesignBrief 写入）
-  ↓
-Supervisor
-  ├─ 没有明确的实际计算请求 ─────────────→ END（继续普通对话）
-  └─ 明确请求实际设计/优化
-          ↓
-      准入检查（Brief、搜索配置、本地资源）
-          ├─ 缺项/冲突/不支持的约束 ─────→ END（说明原因，不运行求解器）
-          └─ 通过
-                ↓
-          Design Agent（候选池只生成一次）
-                ↓
-          Optimization Agent（RoBAS 搜索）
-                ↓
-          Validation Agent（证据状态与限制）
-                ↓
-               END
-```
+### Separate PR gates
 
-- 通过一个明确的 `request_design_run` 工具信号表达“用户要求本轮实际运行”，不依赖模糊关键词硬路由。该工具只发出请求信号，不写 DesignBrief、不直接启动 EXE。
-- 用户只是讨论设计、询问原理或补充参数时，只运行 Requirement Agent；只有明确要求开始实际计算/优化时才进入下游。
-- 每轮流程结束后由用户决定下一步；MVP 不做后台自动循环、自动改参数后反复求解或断点续算。
+- PR-15: documentation corrections, explicit run tool, Supervisor LLM, minimal graph/admission.
+- PR-16: independent Design entry, persisted pool handoff, optional optimize pool input.
+- PR-17: Optimization and Validation entries, summary evidence and LLM engineering report.
+- PR-18: chat CLI complete chain, presentation, normal/error E2E, real API and Windows EXE checks.
 
-### 22.4 节点间数据接口
-
-只传递现有对象，不建立新的通用消息协议：
-
-1. Requirement Agent → Supervisor：`session_id`、`ChatTurn`、DesignBrief 当前 revision 和客观状态。
-2. Supervisor → Design Agent：已确认的 `DesignBrief`、现有 `SearchConfig.grid`、BallDB 路径。
-3. Design Agent → Optimization Agent：`build_dgb_candidate_pool` 返回的 `records` 与 `report`。
-4. Optimization Agent → Validation Agent：既有搜索结果、shortlist 和运行目录。
-5. Validation Agent → 用户：候选结果、已评估约束、未评估指标和证据限制。
-
-为避免二次预筛，`optimize` 增加一个可选的预生成候选池输入；未提供时保留当前行为，因此现有 CLI 和历史调用不破坏。候选池只在一次图执行的内存中传递，不写入新的数据库表。
-
-### 22.5 当前计算边界（总控必须如实呈现）
-
-- 当前直接搜索只接受 `power_loss <=`、`max_contact_stress <=` 两类硬约束，并支持 `power_loss minimize` 偏好；其他硬约束/偏好会明确报错，不允许静默忽略。
-- `max_bearing_temperature_c` 目前只记录为 `UNKNOWN_PRESCRIBED`，不是已计算的温度校核。
-- 当前求解结果的 convergence 可能为 `UNKNOWN`。搜索中 `usable/two_pass` 表示结果解析和当前数值门槛/邻域证据达到程序条件，不代表已经证明数值收敛、制造可行或工程合格。
-- 材料供货、制造、公差和整体工程适用性仍有 `UNVERIFIED` / `engineering_approved=false` 等限制。Validation Agent 必须把这些限制呈现给用户，不可改写为“校核通过”。
-- 运行前必须具备用户层必要参数、可用的 SearchConfig（尤其当前算法要求的功耗与接触应力上限）、RoBAS 资源和经过哈希核验的参考 DATA。不得为凑齐条件擅自补默认工程阈值。
-
-### 22.6 MVP 实施范围与非目标
-
-**首个代码 PR：** 在本分支上增加最小 Supervisor/StateGraph；为现有对话 Agent 增加明确的实际运行请求信号；拆出 Design/Optimization/Validation 节点的薄封装；让预生成候选池能够传入现有 `optimize`；为 `chat_cli` 增加可选的搜索配置、资源、参考 DATA 和运行目录参数；补充离线单元/集成测试。
-
-**暂不做：**
-
-- 不为每个节点再创建独立 LLM、独立记忆或独立数据库。
-- 不增加 Agent 注册中心、通用任务队列、消息总线、分布式状态、跨会话并发和复杂 checkpoint/resume。
-- 不增加第二套参数模型、候选模型或结果模型；优先复用 `DesignBrief`、`SearchConfig` 和当前 JSON 产物。
-- 不重写几何、DATA 构建、RoBAS 求解、搜索算法和邻域评价。
-- 不在本 PR 扩展寿命、油膜、温升等尚未支持的计算指标，也不自动选择工程阈值。
-- 不自动修改用户参数并启动多轮求解；候选方案由用户审阅后再决定是否继续。
-
-**首个 PR 的验收：**
-
-1. 普通聊天和参数补充不会触发 RoBAS。
-2. 用户明确请求实际运行时，先检查 Brief、搜索配置和本地资源；条件不满足时明确停止。
-3. 候选池只生成一次，并由优化节点消费；原有直接搜索 CLI 行为保持兼容。
-4. 搜索完成后，结果明确区分“当前数值门槛/邻域证据”“收敛未知”“温度未评估”“工程未审核”。
-5. 离线测试覆盖普通对话不触发、显式触发、缺项阻断、配置/约束不支持、候选池不重复生成和结果限制说明；真实 API 与真实 EXE 验收单独记录。
-
-后续 PR 只有在首个 PR 审阅通过后再开始。
+Run baseline before each step; run related/full offline tests, Ruff and self review before committing.
+Under the current user authorization, accept and integrate each PR only into the integration branch
+before starting the next. Record real API and EXE evidence separately. Never store keys in files,
+logs, Git or PRs. Do not claim unexecuted checks passed.
