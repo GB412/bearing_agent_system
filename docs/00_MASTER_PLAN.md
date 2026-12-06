@@ -397,3 +397,11 @@ Run baseline before each step; run related/full offline tests, Ruff and self rev
 Under the current user authorization, accept and integrate each PR only into the integration branch
 before starting the next. Record real API and EXE evidence separately. Never store keys in files,
 logs, Git or PRs. Do not claim unexecuted checks passed.
+
+### 22.5 实现与实际验收
+
+PR-15/16/17分别实现调度准入、候选池交接、优化与LLM校核；PR-18接通原聊天入口和报告。
+每步独立自审后仅合并至集成分支。详细代码所有权和验收见[MVP使用与验收](MVP_ACCEPTANCE.md)。
+Windows真实三轮DeepSeek+RoBAS验证：配置空间3个候选全部实算，返回2项，首选23.23W、779.9MPa。
+收敛UNKNOWN、温度未验证、工程未批准。离线425项（提供原模板）及真实API5项通过。
+未建设通用多Agent平台、独立长期记忆或重新实现数值算法。

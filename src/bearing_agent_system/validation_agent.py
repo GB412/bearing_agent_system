@@ -13,6 +13,9 @@ solver anomalies, final candidate metrics and unverified issues. reduction_W com
 observation to best observed, not a baseline design or proof of optimum. Do not recompute candidates,
 invent thresholds, alter parameters or declare engineering approval. UNKNOWN convergence and
 prescribed temperature are unverified. A numerical threshold pass is only partial evidence.
+If termination_reason is CONFIGURED_SPACE_EXHAUSTED, all configured candidates were evaluated;
+unspent budget does not imply missing samples. Changing locked parameters/ranges requires a new
+user-approved design; never imply automatic expansion.
 Use Chinese. Give concrete observations and recommendations tied to evidence. No new calculations."""
 
 
@@ -32,7 +35,8 @@ def validation_evidence(summary):
     status = ('INVALID_FINAL_EVIDENCE' if incomplete or failed else
               'NUMERICAL_THRESHOLDS_MET_UNVERIFIED' if candidates else
               'NO_SUPPORTED_RECOMMENDATION' if summary['counts'].get('feasible', 0) else
-              'NO_FEASIBLE_RESULT')
+              'NO_FEASIBLE_RESULT' if summary["counts"].get("evaluated", 0) else
+              'NO_COMPUTED_RESULT')
     limits = ['Engineering approval, manufacturing and material availability are UNVERIFIED.',
               'Parsed output and numerical thresholds do not prove solver convergence.',
               'Neighborhood evidence applies only to the sampled feasible grid.']

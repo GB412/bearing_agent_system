@@ -57,7 +57,7 @@ def test_failed_llm_retains_deterministic_report(tmp_path):
 def test_empty_failed_optimization_can_be_validated(tmp_path):
     summary = summarize_run(tmp_path, limits={}, budget=5, error='solver unavailable')
     report = ValidationAgent(Model()).run(summary, output_dir=tmp_path / 'validation')
-    assert report['status'] == 'NO_FEASIBLE_RESULT'
+    assert report['status'] == 'NO_COMPUTED_RESULT'
 
 
 def test_invalid_final_metrics_cannot_be_promoted(tmp_path):
@@ -67,3 +67,17 @@ def test_invalid_final_metrics_cannot_be_promoted(tmp_path):
     evidence = validation_evidence(summary)
     assert evidence['status'] == 'INVALID_FINAL_EVIDENCE'
     assert evidence['incomplete_candidates']
+
+def test_all_infeasible_is_distinct_from_no_computation(tmp_path):
+    summary = summarize_run(tmp_path, limits={}, budget=3)
+    summary['counts']['evaluated'] = 3
+    summary['counts']['feasible'] = 0
+    from bearing_agent_system.validation_agent import validation_evidence
+    assert validation_evidence(summary)['status'] == 'NO_FEASIBLE_RESULT'
+
+
+def test_configured_grid_exhaustion_is_not_unused_budget_failure(tmp_path):
+    (tmp_path / 'result.json').write_text(json.dumps({'grid_size': 0}))
+    summary = summarize_run(tmp_path, limits={}, budget=8)
+    assert summary['termination_reason'] == 'CONFIGURED_SPACE_EXHAUSTED'
+    assert summary['candidate_space_size'] == 0
