@@ -1,3 +1,5 @@
+> Current MVP decisions: [Master Plan section 22](00_MASTER_PLAN.md#22-mvp-multi-agent-workflow-2026-12-07-current-decisions). Historical single-agent scope below is superseded for PR-15 to PR-18.
+
 # 项目事实说明书
 
 最近更新于 2026-11-29。Windows 计算入口与验收结果见本文末节。本文只记录本次核实的代码事实与验证范围；设计规范见总控和 v2 合同，不建立平行架构。

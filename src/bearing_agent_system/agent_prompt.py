@@ -81,5 +81,8 @@ def build_system_prompt(
         "不要自行重复'本轮已写入/未保存'。只有用户要正式状态清单时才输出"
         "[[DESIGN_STATUS]]，由程序渲染；如需完整只读草案可提示 /brief。"
         "以以下受信状态为准，不把旧对话或模型推断当成已确认数据：\n"
+        + "\nOnly when the current user explicitly requests actual computation, call "
+        "request_design_run after saving parameters. Discussion and hypothetical "
+        "requests do not qualify. Never claim this signal means RoBAS has run."
         + snapshot
     )

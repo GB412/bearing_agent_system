@@ -102,3 +102,15 @@
 
 分支 `codex/dgb-direct-search`。本次完成度 INTEGRATION_TESTED。
 上述本地清理已提交为 `022ea48a20afcac943951b0351e71bbc3a04f2de`。
+
+## 2026-12-07 PR-15: Supervisor and requirement handoff
+
+Baseline 75f0035: 396 passed, 1 skipped (optional installed-resource check), 5 live deselected;
+Ruff passed. Inspected Conversation/Brief/store/checks, prescreen, direct search, DATA/solver/parser,
+related tests and field/architecture documents. Reused all existing business/solver logic.
+Section 22 corrected: integration branch, LLM Supervisor, evidence + LLM Validation, four PR gates.
+Added only supervisor.py (finite decision schema/prompt) and workflow.py (serial graph/admission).
+Tool trace carries requested revision; stale signals and failed turns cannot start a run.
+No duplicate parameter model/database/agent hierarchy. No solver is called in PR-15.
+Verification: test_workflow plus full offline pytest, Ruff, git diff --check. See PR for exact results.
+Self review: numerical facts remain deterministic; LLM actions cannot bypass gate; exceptions stop.
