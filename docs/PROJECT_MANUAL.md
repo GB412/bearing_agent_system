@@ -163,3 +163,11 @@ python -m bearing_agent_system.dgb_direct_search --brief ../runs/brief_VG32.json
 | 搜索轮次及推荐 | INTEGRATION_TESTED | 初始覆盖后评审一次，每批新实算完成后更新一次，下一轮和最终输出沿用这份结果。离线回放原 2,000 次求解回执，逐轮计划、邻点评审、停止统计和五项推荐均一致。 |
 
 工程问题仍为最高部件体温待验证。本轮使用归档回执，新增变更的验证范围为离线集成。
+
+## MVP Design handoff (PR-16)
+
+`DesignAgent.run(brief, PrescreenConfig, ball_catalog=..., output_dir=...)` writes brief.json,
+prescreen.json and candidates.jsonl to a fresh directory. READY requires a nonempty, exhaustive
+full grid. EMPTY/TRUNCATED stops downstream work with the persisted report. The shared graph
+passes pool_directory rather than records. `load_candidate_pool` restores the existing records/report
+for `optimize(..., candidate_pool=(records, report))`. Legacy calls without that argument still work.

@@ -114,3 +114,15 @@ Tool trace carries requested revision; stale signals and failed turns cannot sta
 No duplicate parameter model/database/agent hierarchy. No solver is called in PR-15.
 Verification: test_workflow plus full offline pytest, Ruff, git diff --check. See PR for exact results.
 Self review: numerical facts remain deterministic; LLM actions cannot bypass gate; exceptions stop.
+
+## 2026-12-07 PR-16: Design Agent and candidate handoff
+
+New design_agent.py is needed to own the deterministic design stage and persist its full pool.
+It reuses build_dgb_candidate_pool(full_grid=True); graph state holds only directory/count/status.
+Existing dgb_direct_search.optimize accepts optional candidate_pool=(records, report), checks
+brief/grid identity once and retains default generation/CLI behavior. No search algorithm changed.
+workflow.py routes an admitted request to an explicitly supplied DesignAgent; empty/truncated/error
+spaces stop. Files: design_agent.py, workflow.py, dgb_direct_search.py, corresponding tests and docs.
+Baseline: 403 passed, 1 skipped, 5 live deselected. Targeted legacy/prebuilt regression passed;
+full offline, Ruff and diff checks required before merge. Self review: no duplicate pool generation,
+no automatic range expansion, no new data model/database. API/EXE are PR-18 acceptance work.

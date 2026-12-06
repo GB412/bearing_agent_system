@@ -281,7 +281,7 @@ def write_csv(path, rows, fields):
         writer.writerows(rows)
 
 
-def optimize(brief, config, *, resources, reference_data, output_dir):
+def optimize(brief, config, *, resources, reference_data, output_dir, candidate_pool=None):
     """Start a new experiment. Each run owns its immutable inputs and solver artifacts."""
     limits = limits_for(brief, config)
     root = Path(output_dir)
@@ -300,7 +300,19 @@ def optimize(brief, config, *, resources, reference_data, output_dir):
     root.mkdir(parents=True, exist_ok=False)
     write_json(root / "brief.json", brief.model_dump(mode="json"))
     write_json(root / "config.json", dict(config=config.model_dump(), limits=limits, sha256=hashes))
-    records, report = build_dgb_candidate_pool(brief, config.grid, catalog, full_grid=True)
+    if candidate_pool is None:
+        records, report = build_dgb_candidate_pool(brief, config.grid, catalog, full_grid=True)
+    else:
+        records, report = candidate_pool
+        dimensions = {k: getattr(brief.dimensions, k).value for k in ("d_mm", "D_mm", "B_mm")}
+        if (report["config"] != config.grid.model_dump(mode="json")
+                or report["dimensions_mm"] != dimensions
+                or report["slots"] != brief.optimization_slots.model_dump(mode="json")
+                or report["geometric_bounds"] != [
+                    r.model_dump(mode="json") for r in brief.requirements.geometric_bounds]):
+            raise ValueError("Candidate pool does not match brief/search grid")
+    if not records:
+        raise ValueError("No geometrically valid candidates; inspect prescreen report")
     write_json(root / "prescreen.json", report)
     if report["stop_reason"] != "SPACE_EXHAUSTED":
         raise ValueError("Prescreen enumeration truncated; increase grid budgets")

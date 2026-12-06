@@ -67,8 +67,9 @@ def test_unsupported_requirements_cannot_disappear():
         search.SearchConfig(shortlist_size=10)
 
 
+@pytest.mark.parametrize("prebuilt", [False, True])
 def test_full_workflow_stores_brief_plans_solver_results_and_verified_choices(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, prebuilt
 ):
     resources = tmp_path / "resources"
     for name in (
@@ -109,12 +110,21 @@ def test_full_workflow_stores_brief_plans_solver_results_and_verified_choices(
         grid=PrescreenConfig(dpw_window_mm=(72, 80)),
     )
     root = tmp_path / "results"
+    extra = {}
+    if prebuilt:
+        pool = search.build_dgb_candidate_pool(
+            brief, config.grid, resources / "Resource/BallDB.csv", full_grid=True)
+        extra["candidate_pool"] = pool
+        def forbidden(*a, **kw):
+            pytest.fail("prebuilt pool must not be regenerated")
+        monkeypatch.setattr(search, "build_dgb_candidate_pool", forbidden)
     choices = search.optimize(
         brief,
         config,
         resources=resources,
         reference_data=resources / "Reference.txt",
         output_dir=root,
+        **extra,
     )
     result = json.loads((root / "result.json").read_bytes())
     assert result["global_center"] == result["global_far"] == 2
