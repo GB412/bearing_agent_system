@@ -126,3 +126,18 @@ spaces stop. Files: design_agent.py, workflow.py, dgb_direct_search.py, correspo
 Baseline: 403 passed, 1 skipped, 5 live deselected. Targeted legacy/prebuilt regression passed;
 full offline, Ruff and diff checks required before merge. Self review: no duplicate pool generation,
 no automatic range expansion, no new data model/database. API/EXE are PR-18 acceptance work.
+
+## 2026-12-07 PR-17: Optimization and Validation Agents
+
+Baseline 407 passed, 1 skipped, 5 live deselected. Added optimization_agent.py to consume the
+persisted pool with unchanged optimize and summarize existing receipts. Summary is algorithm-neutral
+(phase/counts/limits/improvement/candidates/history references); it can be supplied to later stage
+validation without an internal-round protocol. Failure retains partial receipts and still permits
+final validation. No-feasible candidates are normal evidence, not an adapter exception.
+Added validation_agent.py: immutable deterministic evidence status plus structured LLM observations
+and recommendations, JSON/Markdown reports. Metrics completeness and existing two_pass receipts
+are checked without recomputing constraints. LLM failure retains deterministic evidence.
+workflow.py adds optimization/validation/final Supervisor nodes. Normal transitions avoid repeated
+LLM routing; exceptional outcomes permit only pause/ask/finish, never automatic redesign.
+Files: those three modules, test_validation_agent.py, test_workflow.py and project docs.
+Self review: no numerical algorithm, solver, parser or constraint evaluator rewritten; no new DB.

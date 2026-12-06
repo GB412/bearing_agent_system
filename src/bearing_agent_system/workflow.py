@@ -23,6 +23,9 @@ class WorkflowState(TypedDict, total=False):
     issues: list[str]
     design: dict
     run_directory: str
+    optimization: dict
+    validation: dict
+    final_answer: str
 
 
 def admission_issues(brief, config, resources, reference_data):
@@ -52,10 +55,11 @@ def admission_issues(brief, config, resources, reference_data):
 class DesignWorkflow:
     def __init__(self, conversation, supervisor, *, config: SearchConfig | None = None,
                  resources=None, reference_data=None, design_agent=None,
-                 output_dir=".bearing_agent/runs"):
+                 output_dir=".bearing_agent/runs", optimization_agent=None, validation_agent=None):
         self.conversation, self.supervisor = conversation, supervisor
         self.config, self.resources, self.reference_data = config, resources, reference_data
         self.design_agent, self.output_dir = design_agent, Path(output_dir)
+        self.optimization_agent, self.validation_agent = optimization_agent, validation_agent
         graph = StateGraph(WorkflowState)
         graph.add_node("conversation", self._conversation)
         graph.add_node("supervisor", self._supervise)
@@ -65,7 +69,18 @@ class DesignWorkflow:
         graph.add_conditional_edges("supervisor", lambda s: (
             "design" if s["stage"] == "design_ready" and self.design_agent is not None else "end"
         ), {"design": "design", "end": END})
-        graph.add_edge("design", END)
+        graph.add_node("optimization", self._optimization)
+        graph.add_node("validation", self._validation)
+        graph.add_node("finish", self._finish)
+        graph.add_conditional_edges("design", lambda s: (
+            "optimization" if s["stage"] == "optimization_ready"
+            and self.optimization_agent is not None else "finish"
+        ), {"optimization": "optimization", "finish": "finish"})
+        graph.add_conditional_edges("optimization", lambda s: (
+            "validation" if "optimization" in s and self.validation_agent is not None else "finish"
+        ), {"validation": "validation", "finish": "finish"})
+        graph.add_edge("validation", "finish")
+        graph.add_edge("finish", END)
         self.graph = graph.compile()
 
     def respond(self, session_id, user_message):
@@ -115,3 +130,52 @@ class DesignWorkflow:
                     run_directory=str(root.resolve()), design=design,
                     issues=[] if design["status"] == "READY" else [
                         f"Design space {design['status']}; inspect {design['report_path']}"])
+
+    def _optimization(self, state):
+        try:
+            result = self.optimization_agent.run(
+                state["brief"], self.config, pool_directory=state["design"]["pool_directory"],
+                resources=self.resources, reference_data=self.reference_data,
+                output_dir=Path(state["run_directory"]) / "optimization")
+            return dict(stage="validation_ready", optimization=result)
+        except Exception as exc:
+            return dict(stage="failed", issues=[f"Optimization: {type(exc).__name__}: {exc}"])
+
+    def _validation(self, state):
+        try:
+            result = self.validation_agent.run(
+                state["optimization"], output_dir=Path(state["run_directory"]) / "validation")
+            return dict(stage="validated", validation=result)
+        except Exception as exc:
+            return dict(stage="failed", issues=[f"Validation: {type(exc).__name__}: {exc}"])
+
+    def _finish(self, state):
+        validation = state.get("validation")
+        optimization = state.get("optimization", {})
+        exceptional = (state.get("issues") or optimization.get("error") or
+                       validation and (validation["analysis_status"] != "COMPLETED" or
+                       validation["status"] != "NUMERICAL_THRESHOLDS_MET_UNVERIFIED"))
+        decision = SupervisorDecision(action="FINISH", reason="Workflow stage completed")
+        if exceptional:
+            try:
+                decision = self.supervisor.decide({
+                    "phase": "exception", "stage": state["stage"],
+                    "issues": state.get("issues", []), "optimization_error": optimization.get("error"),
+                    "validation": validation,
+                })
+                if decision.action == "RUN_DESIGN":
+                    decision = SupervisorDecision(action="PAUSE", reason="Automatic redesign disabled")
+            except Exception as exc:
+                decision = SupervisorDecision(action="PAUSE",
+                                              reason=f"Supervisor unavailable: {type(exc).__name__}")
+        answer = decision.question or decision.reason
+        if validation:
+            answer += (f"\n校核证据状态：{validation['status']}"
+                       f"\n工程分析：{validation['analysis']['assessment']}"
+                       f"\n报告：{validation['markdown_path']}\n"
+                       + "\n".join(validation["limitations"]))
+        elif state.get("issues"):
+            answer += "\n" + "; ".join(state["issues"])
+        return dict(stage="finished" if validation else state["stage"],
+                    decision=decision.model_dump(), question=decision.question or "",
+                    final_answer=answer)

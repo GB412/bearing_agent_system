@@ -82,3 +82,51 @@ def test_supervisor_failure_pauses_without_execution(monkeypatch):
     result = workflow(trace=trace, supervisor=SimpleNamespace(decide=fail)).respond('s', '开始')
     assert result['stage'] == 'paused'
     assert result['decision']['action'] == 'PAUSE'
+
+def test_graph_design_optimization_validation_without_duplicate_solves(tmp_path, monkeypatch):
+    from test_dgb_prescreen import design
+    from test_validation_agent import Model
+
+    from bearing_agent_system import dgb_direct_search as search
+    from bearing_agent_system import workflow as module
+    from bearing_agent_system.design_agent import DesignAgent
+    from bearing_agent_system.dgb_prescreen import PrescreenConfig
+    from bearing_agent_system.optimization_agent import OptimizationAgent
+    from bearing_agent_system.validation_agent import ValidationAgent
+
+    monkeypatch.setattr(module, 'admission_issues', lambda *a: [])
+    resources = tmp_path / 'resources'
+    for name in ('Reference.txt', 'Resource/BallDB.csv', 'Resource/materialDB.csv',
+                 'Resource/lubricantDB.csv', 'exe/RoBAS_v2.exe'):
+        path = resources / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('diameter(mm)\n18\n19\n')
+    calls = []
+
+    def solver(*, candidate, **kw):
+        calls.append(tuple(candidate.items()))
+        return dict(status='PARSED', process_exit_code=0, run_directory='fixture',
+                    metrics=dict(total_power_loss={'value': 25},
+                                 peak_contact_stress_mpa={'inner': 700, 'outer': 690},
+                                 rolling_element_count=candidate['Z'], convergence='UNKNOWN'))
+
+    monkeypatch.setattr(search, 'evaluate_dgb_candidate', solver)
+    brief = design(fi=0.52, fo=0.54, Z=8)
+    trace = [dict(name='request_design_run', ok=True, requested_revision=0)]
+    chat = SimpleNamespace(respond=lambda *a: ChatTurn('s', 't', 'signal', 0, tool_trace=trace),
+                           service=SimpleNamespace(get_brief=lambda s: (brief, 0)))
+    supervisor = SimpleNamespace(decide=lambda context: SupervisorDecision(
+        action='RUN_DESIGN' if context['phase'] == 'launch' else 'FINISH', reason='accepted'))
+    config = search.SearchConfig(power_limit_w=40, stress_limit_mpa=790.3, budget=24,
+                                  grid=PrescreenConfig(dpw_window_mm=(72, 80)))
+    graph = DesignWorkflow(chat, supervisor, config=config, resources=resources,
+                           reference_data=resources / 'Reference.txt', output_dir=tmp_path / 'runs',
+                           design_agent=DesignAgent(), optimization_agent=OptimizationAgent(),
+                           validation_agent=ValidationAgent(Model()))
+    state = graph.respond('s', '开始计算')
+    assert state['stage'] == 'finished'
+    assert len(calls) == len(set(calls)) > 0
+    assert state['optimization']['counts']['evaluated'] == len(calls)
+    assert not state['validation']['engineering_approved']
+    assert 'UNVERIFIED' in state['final_answer']
+    assert 'records' not in state['design']

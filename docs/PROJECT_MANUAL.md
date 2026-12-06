@@ -171,3 +171,14 @@ prescreen.json and candidates.jsonl to a fresh directory. READY requires a nonem
 full grid. EMPTY/TRUNCATED stops downstream work with the persisted report. The shared graph
 passes pool_directory rather than records. `load_candidate_pool` restores the existing records/report
 for `optimize(..., candidate_pool=(records, report))`. Legacy calls without that argument still work.
+
+## MVP result analysis (PR-17)
+
+OptimizationAgent accepts the pool directory and returns OptimizationSummary/v1 with counts,
+feasible ratio, exceedance counts, first-feasible to best-observed power reduction, limits, selected
+candidates and original history paths. Exceedance counts overlap; improvement is not an optimum proof.
+ValidationAgent consumes that summary (including future phase summaries), creates validation.json
+and validation.md, and separates deterministic status from LLM engineering interpretation.
+UNKNOWN convergence, prescribed temperature and manufacturing/material availability remain explicit
+limitations. No shortlist is reported as NO_SUPPORTED_RECOMMENDATION or NO_FEASIBLE_RESULT;
+invalid selected metrics are INVALID_FINAL_EVIDENCE. No status grants engineering approval.
