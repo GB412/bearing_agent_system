@@ -10,7 +10,8 @@ from .dgb_direct_search import limits_for, optimize, write_json
 def summarize_run(directory, *, limits, budget, error=None):
     """Read existing receipts once; never evaluate a candidate or duplicate constraints."""
     root = Path(directory)
-    counts = Counter()
+    counts = Counter({key: 0 for key in ("evaluated", "usable", "feasible", "solver_anomalies",
+                                        "convergence_unknown", "power_exceeded", "stress_exceeded")})
     first = best = None
     receipts = root / 'evaluations.jsonl'
     if receipts.exists():
@@ -31,7 +32,14 @@ def summarize_run(directory, *, limits, budget, error=None):
                     best = row['power_W'] if best is None else min(best, row['power_W'])
     choices_path = root / 'shortlist.json'
     choices = json.loads(choices_path.read_text(encoding='utf-8')) if choices_path.exists() else []
+    result_path = root / 'result.json'
+    result = json.loads(result_path.read_text(encoding='utf-8')) if result_path.exists() else {}
+    size = result.get('grid_size')
+    termination = ('ERROR' if error else 'BUDGET_EXHAUSTED' if counts['evaluated'] >= budget else
+                   'CONFIGURED_SPACE_EXHAUSTED' if size is not None and counts['evaluated'] >= size
+                   else 'SEARCH_STOPPED')
     return dict(schema_version='OptimizationSummary/v1', phase='final',
+                candidate_space_size=size, termination_reason=termination,
                 run_directory=str(root.resolve()),
                 status='COMPLETED' if error is None else 'FAILED_WITH_EVIDENCE', error=error,
                 counts=dict(counts), feasible_ratio=counts['feasible'] / counts['evaluated']

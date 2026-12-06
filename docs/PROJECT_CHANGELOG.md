@@ -141,3 +141,33 @@ workflow.py adds optimization/validation/final Supervisor nodes. Normal transiti
 LLM routing; exceptional outcomes permit only pause/ask/finish, never automatic redesign.
 Files: those three modules, test_validation_agent.py, test_workflow.py and project docs.
 Self review: no numerical algorithm, solver, parser or constraint evaluator rewritten; no new DB.
+
+## 2026-12-07 PR-18: CLI complete workflow and real acceptance
+
+Baseline413 passed,1 skipped,5 live deselected. chat_cli now instantiates exactly five Agents,
+accepts search/resource/reference/catalog/run paths, renders candidates/metrics/limitations and
+supports /result. Final answers and result paths return to original ConversationStore.
+No new history database. Full pool remains on disk and optimize still uses its original evaluator.
+
+Real tests exposed missing slot tool examples, unsupported natural curvature synonyms, an old
+write-repair trigger on launch-only confirmation and Windows long output paths. Fixed only these
+observed issues: structured tool guidance, two synonyms, launch receipt repair exclusion,
+short workflow IDs and configurable short output directories. Rejected parameter paths persist in
+existing turn traces and block launch until valid correction, preventing unintended unconstrained runs.
+Summary now distinguishes zero computation from evaluated infeasibility and reports configured-space
+exhaustion, so LLM analysis does not mistake remaining budget for incomplete enumeration.
+
+Actual files: chat_cli.py, workflow.py, conversation_store.py, agent_prompt.py, agent_tools.py,
+parameter_catalog.py, reply_guard.py, optimization_agent.py, validation_agent.py, corresponding tests,
+examples/mvp_live_acceptance.py, examples/mvp_demo_search_config.json, scripts/start_mvp_chat.ps1,
+CI branch/help check, README, MASTER_PLAN, PROJECT_MANUAL and MVP_ACCEPTANCE.md.
+
+Final Windows real DeepSeek+RoBAS evidence: D:/RotorStudio/bearing_mvp_acceptance/live08,
+3/3 parsed/usable/numerically feasible,2 recommendations,23.23W/779.9MPa preferred,all convergence
+UNKNOWN and thermal constraint unverified. DATA hashes/OUT/unique calls independently asserted.
+This is a 3-candidate user-locked grid, not unrestricted global optimization or engineering approval.
+Full offline with original template425 passed,zero skipped,5 live deselected; paid API regression5 passed.
+Three additional real Supervisor refusal/hypothetical/update-only checks passed.
+Ruff and diff checks passed. Detailed commands, failure evidence, ownership and review in MVP_ACCEPTANCE.
+Self review accepted: no extra Agents, no numerical algorithm rewrite, no autonomous retry/redesign,
+no secrets/resources committed. All integration remains on feature/mvp-multi-agent-workflow.

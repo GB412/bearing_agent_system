@@ -6,7 +6,7 @@ from uuid import uuid4
 from langgraph.graph import END, START, StateGraph
 
 from .checks import get_design_status
-from .dgb_direct_search import SearchConfig, limits_for
+from .dgb_direct_search import SearchConfig, limits_for, write_json
 from .robas_dgb_input import ORIGINAL_DGB_SHA256, _read_reference
 from .supervisor import SupervisorDecision
 
@@ -21,6 +21,7 @@ class WorkflowState(TypedDict, total=False):
     decision: dict
     question: str
     issues: list[str]
+    unresolved_paths: list[str]
     design: dict
     run_directory: str
     optimization: dict
@@ -84,12 +85,42 @@ class DesignWorkflow:
         self.graph = graph.compile()
 
     def respond(self, session_id, user_message):
-        return self.graph.invoke({"session_id": session_id, "user_message": user_message})
+        state = self.graph.invoke({"session_id": session_id, "user_message": user_message})
+        if state.get("run_directory"):
+            root = Path(state["run_directory"])
+            root.mkdir(parents=True, exist_ok=True)
+            result_path = root / "workflow_result.json"
+            write_json(result_path, {k: v for k, v in state.items()
+                                     if k not in ("brief", "turn", "user_message")})
+            history = getattr(self.conversation, "history", None)
+            if history is not None:
+                history.record_workflow_result(session_id, state["turn"].turn_id,
+                                               state.get("final_answer", ""), str(result_path.resolve()))
+        elif state.get("question") and state.get("decision"):
+            history = getattr(self.conversation, "history", None)
+            if history is not None:
+                history.record_workflow_result(session_id, state["turn"].turn_id,
+                                               state["question"], None)
+        return state
 
     def _conversation(self, state):
+        history = getattr(self.conversation, "history", None)
+        previous = history.latest_trace(state["session_id"]) if history else []
+        unresolved = set()
+        for event in previous:
+            if event["name"] == "workflow_blockers":
+                unresolved = set(event["paths"])
         turn = self.conversation.respond(state["session_id"], state["user_message"])
+        for event in turn.tool_trace:
+            if event["name"] == "update_design_brief":
+                unresolved.difference_update(event.get("attempted_paths", []) if event.get("ok")
+                                             else event.get("applied_changes", []))
+                unresolved.update(item["path"] for item in event.get("rejected_changes", []))
+        if history and unresolved:
+            history.record_workflow_blockers(state["session_id"], turn.turn_id, sorted(unresolved))
         brief, revision = self.conversation.service.get_brief(state["session_id"])
-        return dict(turn=turn, brief=brief, revision=revision, stage="conversation")
+        return dict(turn=turn, brief=brief, revision=revision, stage="conversation",
+                    unresolved_paths=sorted(unresolved))
 
     def _supervise(self, state):
         turn = state["turn"]
@@ -98,7 +129,8 @@ class DesignWorkflow:
                         for t in turn.tool_trace)
         if not requested or turn.error_type:
             return {"stage": "conversation"}
-        issues = admission_issues(state["brief"], self.config,
+        issues = ["Unresolved rejected parameter: " + p for p in state["unresolved_paths"]]
+        issues += admission_issues(state["brief"], self.config,
                                   self.resources, self.reference_data)
         if issues:
             return dict(stage="needs_input", issues=issues,
@@ -117,7 +149,7 @@ class DesignWorkflow:
                     decision=decision.model_dump(), question=decision.question or decision.reason)
 
     def _design(self, state):
-        root = self.output_dir / f"workflow-{uuid4().hex}"
+        root = self.output_dir / f"wf-{uuid4().hex[:16]}"
         try:
             design = self.design_agent.run(
                 state["brief"], self.config.grid,
@@ -169,6 +201,17 @@ class DesignWorkflow:
                 decision = SupervisorDecision(action="PAUSE",
                                               reason=f"Supervisor unavailable: {type(exc).__name__}")
         answer = decision.question or decision.reason
+        if optimization:
+            counts = optimization["counts"]
+            answer += (f"\n计算 {counts.get('evaluated', 0)} 个候选；数值可行 "
+                       f"{counts.get('feasible', 0)} 个（{optimization['feasible_ratio']:.1%}）。"
+                       f"\n本次门槛：{optimization['limits']}"
+                       f"\n历史：{optimization['run_directory']}")
+            for index, candidate in enumerate(optimization["candidates"], 1):
+                parameters = {k: candidate[k] for k in ("Dw_mm", "Z", "Dpw_mm", "fi", "fo")}
+                answer += (f"\n方案 {index}：{parameters}；功耗 {candidate['power_W']} W；"
+                           f"峰值应力 {candidate['stress_MPa']} MPa；"
+                           f"邻点通过 {candidate['passed']}/{candidate['possible']}。")
         if validation:
             answer += (f"\n校核证据状态：{validation['status']}"
                        f"\n工程分析：{validation['analysis']['assessment']}"

@@ -315,6 +315,17 @@ class TurnTools:
             "\n以上 evidence_span 仅是示例；真实调用必须引用当前用户消息的原文。"
         )
 
+        update_design_brief.description += (
+            '\nOptimization slots require structured value, never a bare scalar: '
+            '{"path":"optimization_slots.Dw_mm","value":{"mode":"locked","value":22.5},'
+            '"unit":"mm","evidence_span":"USER EXACT TEXT"}. '
+            'Allowed modes: optimize (no value/bounds), locked (value), bounded (bounds:[lo,hi]). '
+            'For Z/fi/fo omit unit; for Dw_mm/Dpw_mm use mm. '
+            'Dpw ranges use optimization_slots.Dpw_mm with mode=bounded, not geometric_bounds. '
+            'Never claim the interface cannot save slots after a malformed tool call; correct '
+            'the structure using CURRENT user evidence, or ask the user to restate it.'
+        )
+
         @tool("get_design_status")
         def get_design_status() -> dict[str, Any]:
             """Read saved DGB values, requirement IDs, missing/pending/conflicting fields.

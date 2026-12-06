@@ -182,3 +182,9 @@ and validation.md, and separates deterministic status from LLM engineering inter
 UNKNOWN convergence, prescribed temperature and manufacturing/material availability remain explicit
 limitations. No shortlist is reported as NO_SUPPORTED_RECOMMENDATION or NO_FEASIBLE_RESULT;
 invalid selected metrics are INVALID_FINAL_EVIDENCE. No status grants engineering approval.
+
+## 2026-12-07 当前可用入口
+
+多 Agent CLI、启动方法、三轮演示、PR15–18数据流、实际文件清单与独立真实API/EXE证据，
+统一见 [MVP使用与验收](MVP_ACCEPTANCE.md)。当前聊天入口已能完成完整设计流程。
+真实验收只对明确锁定参数下的3候选空间作结论，不覆盖任意工况或工程批准。
