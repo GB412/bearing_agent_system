@@ -1,6 +1,7 @@
 """Small serial LangGraph coordinator. No solver call exists in the conversation tool."""
 from pathlib import Path
 from typing import Any, TypedDict
+from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 
@@ -20,6 +21,8 @@ class WorkflowState(TypedDict, total=False):
     decision: dict
     question: str
     issues: list[str]
+    design: dict
+    run_directory: str
 
 
 def admission_issues(brief, config, resources, reference_data):
@@ -48,15 +51,21 @@ def admission_issues(brief, config, resources, reference_data):
 
 class DesignWorkflow:
     def __init__(self, conversation, supervisor, *, config: SearchConfig | None = None,
-                 resources=None, reference_data=None):
+                 resources=None, reference_data=None, design_agent=None,
+                 output_dir=".bearing_agent/runs"):
         self.conversation, self.supervisor = conversation, supervisor
         self.config, self.resources, self.reference_data = config, resources, reference_data
+        self.design_agent, self.output_dir = design_agent, Path(output_dir)
         graph = StateGraph(WorkflowState)
         graph.add_node("conversation", self._conversation)
         graph.add_node("supervisor", self._supervise)
         graph.add_edge(START, "conversation")
         graph.add_edge("conversation", "supervisor")
-        graph.add_edge("supervisor", END)
+        graph.add_node("design", self._design)
+        graph.add_conditional_edges("supervisor", lambda s: (
+            "design" if s["stage"] == "design_ready" and self.design_agent is not None else "end"
+        ), {"design": "design", "end": END})
+        graph.add_edge("design", END)
         self.graph = graph.compile()
 
     def respond(self, session_id, user_message):
@@ -91,3 +100,18 @@ class DesignWorkflow:
                         decision={"action": "PAUSE", "reason": "Supervisor unavailable"})
         return dict(stage="design_ready" if decision.action == "RUN_DESIGN" else "needs_input",
                     decision=decision.model_dump(), question=decision.question or decision.reason)
+
+    def _design(self, state):
+        root = self.output_dir / f"workflow-{uuid4().hex}"
+        try:
+            design = self.design_agent.run(
+                state["brief"], self.config.grid,
+                ball_catalog=Path(self.resources) / "Resource/BallDB.csv",
+                output_dir=root / "design")
+        except Exception as exc:
+            return dict(stage="failed", run_directory=str(root.resolve()),
+                        issues=[f"Design: {type(exc).__name__}: {exc}"])
+        return dict(stage="optimization_ready" if design["status"] == "READY" else "stopped",
+                    run_directory=str(root.resolve()), design=design,
+                    issues=[] if design["status"] == "READY" else [
+                        f"Design space {design['status']}; inspect {design['report_path']}"])
