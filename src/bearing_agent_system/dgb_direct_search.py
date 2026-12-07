@@ -10,6 +10,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import mean
+from threading import Lock
 from time import perf_counter
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
@@ -17,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 from .dgb_prescreen import PrescreenConfig, build_dgb_candidate_pool
 from .models import DesignBrief
 from .parameter_catalog import EXTRA_QUANTITIES, _normalize_number
+from .progress import emit_progress
 from .robas_solve import evaluate_dgb_candidate
 
 AXES = ("Dw_mm", "fi", "fo", "Z", "Dpw_mm")
@@ -281,7 +283,7 @@ def write_csv(path, rows, fields):
         writer.writerows(rows)
 
 
-def optimize(brief, config, *, resources, reference_data, output_dir, candidate_pool=None):
+def optimize(brief, config, *, resources, reference_data, output_dir, candidate_pool=None, on_progress=None):
     """Start a new experiment. Each run owns its immutable inputs and solver artifacts."""
     limits = limits_for(brief, config)
     root = Path(output_dir)
@@ -329,13 +331,24 @@ def optimize(brief, config, *, resources, reference_data, output_dir, candidate_
             f"Two global batches need {len(first) + len(second)} calls; increase budget"
         )
     seen, rounds = {}, []
+    progress_lock = Lock()
+    progress_counts = dict(completed=0, feasible=0, infeasible=0, unusable=0, best_W=None)
+    emit_progress(on_progress, "message", **progress_counts, budget=config.budget, recorded=0, message=(
+        f"候选池 {len(grid.points)} 个；初始覆盖 {len(first) + len(second)} 次；"
+        f"预算上限 {config.budget} 次，并行上限 {config.workers}。"))
 
     def batch(tag, plan):
         if not plan:
             return
         write_json(root / f"plan_{tag}.json", plan)
+        batch_finished = 0
+        label = ("初始覆盖·中心点" if tag == "global_center" else
+                 "初始覆盖·远点" if tag == "global_far" else "局部搜索与邻点复核")
+        emit_progress(on_progress, "batch_started", label=label, batch_total=len(plan),
+                      batch_completed=0, budget=config.budget, recorded=len(seen))
 
         def run(cid):
+            nonlocal batch_finished
             started = perf_counter()
             ev = evaluate_dgb_candidate(
                 brief=brief,
@@ -345,7 +358,7 @@ def optimize(brief, config, *, resources, reference_data, output_dir, candidate_
                 output_dir=root / "raw" / cid,
             )
             row = summary(ev, grid.points[cid]["Z"], limits)
-            return dict(
+            result_row = dict(
                 candidate_id=cid,
                 **grid.points[cid],
                 batch=tag,
@@ -354,6 +367,18 @@ def optimize(brief, config, *, resources, reference_data, output_dir, candidate_
                 seconds=round(perf_counter() - started, 4),
                 **row,
             )
+            with progress_lock:
+                batch_finished += 1
+                progress_counts["completed"] += 1
+                progress_counts["feasible"] += bool(row["two_pass"])
+                progress_counts["infeasible"] += bool(row["usable"] and not row["two_pass"])
+                progress_counts["unusable"] += not row["usable"]
+                if row["two_pass"]:
+                    best = progress_counts["best_W"]
+                    progress_counts["best_W"] = row["power_W"] if best is None else min(best, row["power_W"])
+                emit_progress(on_progress, "evaluation_complete", **progress_counts,
+                              budget=config.budget, batch_completed=batch_finished)
+            return result_row
 
         with (
             ThreadPoolExecutor(config.workers) as ex,
@@ -364,6 +389,7 @@ def optimize(brief, config, *, resources, reference_data, output_dir, candidate_
                 seen[row["candidate_id"]] = row
                 log.write(json.dumps(row, allow_nan=False) + "\n")
                 log.flush()
+                emit_progress(on_progress, "receipt_saved", recorded=len(seen))
         good = [r for r in seen.values() if r["two_pass"]]
         rounds.append(
             dict(
@@ -378,12 +404,14 @@ def optimize(brief, config, *, resources, reference_data, output_dir, candidate_
         if not any(seen[c]["usable"] for c in plan):
             raise ValueError(f"No usable solver results in {tag}; inspect raw receipts")
 
+    stop_reason = "NO_NEW_CANDIDATES"
     batch("global_center", first)
     batch("global_far", second)
     stale = 0
     iteration = 0
     reviews = review(grid, seen)
     choices = shortlist(grid, seen, reviews, config.shortlist_size)
+    emit_progress(on_progress, "batch_completed", recommended=len(choices))
     while len(seen) < min(config.budget, len(grid.points)):
         iteration += 1
         previous = [r["candidate_id"] for r in choices]
@@ -421,10 +449,16 @@ def optimize(brief, config, *, resources, reference_data, output_dir, candidate_
         batch(f"adaptive_{iteration}", plan)
         reviews = review(grid, seen)
         choices = shortlist(grid, seen, reviews, config.shortlist_size)
+        emit_progress(on_progress, "batch_completed", recommended=len(choices))
         stale = stale + 1 if previous == [r["candidate_id"] for r in choices] else 0
         if len(choices) == config.shortlist_size and stale >= 2:
+            stop_reason = "STABLE_SHORTLIST"
             break
 
+    if len(seen) >= len(grid.points):
+        stop_reason = "CONFIGURED_SPACE_EXHAUSTED"
+    elif len(seen) >= config.budget:
+        stop_reason = "BUDGET_EXHAUSTED"
     write_json(root / "neighbor_review.json", reviews)
     write_json(root / "shortlist.json", choices)
     if seen:
@@ -432,6 +466,7 @@ def optimize(brief, config, *, resources, reference_data, output_dir, candidate_
     write_json(
         root / "result.json",
         dict(
+            stop_reason=stop_reason,
             calls=len(seen),
             families=len(grid.groups),
             global_center=len(first),
@@ -443,6 +478,7 @@ def optimize(brief, config, *, resources, reference_data, output_dir, candidate_
             neighbor_rule="80_percent_of_all_feasible_single_steps",
         ),
     )
+    emit_progress(on_progress, "search_finished", reason=stop_reason, recommended=len(choices))
     return choices
 
 

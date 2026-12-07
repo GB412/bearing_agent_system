@@ -15,6 +15,7 @@ from .design_agent import DesignAgent
 from .dgb_direct_search import SearchConfig
 from .llm_client import make_deepseek_model
 from .optimization_agent import OptimizationAgent
+from .progress import CLIProgress
 from .state_store import SQLiteDesignBriefStore
 from .supervisor import SupervisorAgent
 from .validation_agent import ValidationAgent
@@ -95,7 +96,10 @@ def main() -> None:
             print(json.dumps(results.get(session, {"message": "本次会话尚无运行结果；历史路径见 /trace"}),
                              ensure_ascii=False, indent=2))
             continue
-        state = workflow.respond(session, message)
+        with CLIProgress() as progress:
+            workflow.on_progress = progress
+            state = workflow.respond(session, message)
+        workflow.on_progress = None
         turn = state["turn"]
         print("\nAgent>", state.get("final_answer") or state.get("question") or turn.answer)
         if state.get("run_directory"):
@@ -104,7 +108,7 @@ def main() -> None:
                                 if k in state}
         print(f"[revision={turn.revision} tools={len(turn.tool_trace)} "
               f"tokens={turn.usage.get('total_tokens', 'NA')} "
-              f"elapsed={turn.elapsed_seconds:.2f}s]")
+              f"conversation_elapsed={turn.elapsed_seconds:.2f}s]")
         if turn.error_type:
             print(f"[注意：{turn.error_type}；请先 /status，不要自动重复提交]")
 

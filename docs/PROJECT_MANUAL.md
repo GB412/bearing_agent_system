@@ -188,3 +188,9 @@ invalid selected metrics are INVALID_FINAL_EVIDENCE. No status grants engineerin
 多 Agent CLI、启动方法、三轮演示、PR15–18数据流、实际文件清单与独立真实API/EXE证据，
 统一见 [MVP使用与验收](MVP_ACCEPTANCE.md)。当前聊天入口已能完成完整设计流程。
 真实验收只对明确锁定参数下的3候选空间作结论，不覆盖任意工况或工程批准。
+
+## CLI实时反馈
+
+当前MVP支持阶段提示、心跳、预算使用与真实求解结果统计。演示与本机启动配置上限5000，
+允许原算法提前结束；旧SearchConfig默认值与历史案例不变。重启原聊天命令即可使用。
+显示口径、真实进度联调证据和数值行为回归见[MVP使用与验收](MVP_ACCEPTANCE.md#实时进度回显2026-12-07)。

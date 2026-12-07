@@ -171,3 +171,21 @@ Three additional real Supervisor refusal/hypothetical/update-only checks passed.
 Ruff and diff checks passed. Detailed commands, failure evidence, ownership and review in MVP_ACCEPTANCE.
 Self review accepted: no extra Agents, no numerical algorithm rewrite, no autonomous retry/redesign,
 no secrets/resources committed. All integration remains on feature/mvp-multi-agent-workflow.
+
+## 2026-12-07 · CLI live progress
+
+Adds optional on_progress callbacks and one stdlib CLIProgress renderer. Shows stage start/end,
+model/resource/design waits, total/stage duration, completed vs ordered-saved receipts, budget use,
+feasible/infeasible/unusable counts, observed best power, supported recommendation count and exact
+stop reason. Terminal refresh1s, redirected summaries5s plus immediate milestones. No global percent
+or guessed ETA. Demo and local launch budget5000; legacy numerical defaults and search policy stay.
+Modified workflow/chat/design/optimization wrappers, direct-search observational hooks, one new
+progress.py, tests/test_progress.py, live acceptance example and docs. No new dependency/history DB.
+Baseline424 offline passed,1 optional reference skip,5 live deselected; Ruff passed.
+Final full offline with original DATA429 passed,5 live deselected; observer-vs-baseline delayed-worker
+comparison preserves ordered histories/numerical output excluding seconds. Other tests cover 5000
+notification throttling, no fake percent, no-feasible display, terminal cleanup and observer errors.
+Real DeepSeek+Windows EXE progress acceptance passed with budget5000 and configured space3:
+3 actual solves,2 recommendations,space exhaustion correctly reported. Evidence progress01.
+Self review: progress does not drive routing or selection, callbacks do not enter graph state,
+no automatic retry/redesign; existing user work and old branches preserved. Details in MVP_ACCEPTANCE.

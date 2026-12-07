@@ -119,10 +119,11 @@ def test_graph_design_optimization_validation_without_duplicate_solves(tmp_path,
         action='RUN_DESIGN' if context['phase'] == 'launch' else 'FINISH', reason='accepted'))
     config = search.SearchConfig(power_limit_w=40, stress_limit_mpa=790.3, budget=24,
                                   grid=PrescreenConfig(dpw_window_mm=(72, 80)))
+    events = []
     graph = DesignWorkflow(chat, supervisor, config=config, resources=resources,
                            reference_data=resources / 'Reference.txt', output_dir=tmp_path / 'runs',
                            design_agent=DesignAgent(), optimization_agent=OptimizationAgent(),
-                           validation_agent=ValidationAgent(Model()))
+                           validation_agent=ValidationAgent(Model()), on_progress=events.append)
     state = graph.respond('s', '开始计算')
     assert state['stage'] == 'finished'
     assert len(calls) == len(set(calls)) > 0
@@ -130,6 +131,10 @@ def test_graph_design_optimization_validation_without_duplicate_solves(tmp_path,
     assert not state['validation']['engineering_approved']
     assert 'UNVERIFIED' in state['final_answer']
     assert 'records' not in state['design']
+    assert [e['stage'] for e in events if e['event'] == 'stage'] == [
+        'conversation', 'admission', 'supervisor', 'design', 'optimization', 'validation', 'finish']
+    assert any(e['event'] == 'evaluation_complete' for e in events)
+    assert events[-1]['message'] == '本轮工作流已完成'
 
 def test_admission_rejects_unsupported_constraints_and_bad_template(tmp_path):
     from test_dgb_prescreen import bound
