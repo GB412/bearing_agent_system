@@ -1,3 +1,5 @@
+> Current MVP decisions: [Master Plan section 22](00_MASTER_PLAN.md#22-mvp-multi-agent-workflow-2026-12-07-current-decisions). Historical single-agent scope below is superseded for PR-15 to PR-18.
+
 # 项目事实说明书
 
 最近更新于 2026-11-29。Windows 计算入口与验收结果见本文末节。本文只记录本次核实的代码事实与验证范围；设计规范见总控和 v2 合同，不建立平行架构。
@@ -161,3 +163,34 @@ python -m bearing_agent_system.dgb_direct_search --brief ../runs/brief_VG32.json
 | 搜索轮次及推荐 | INTEGRATION_TESTED | 初始覆盖后评审一次，每批新实算完成后更新一次，下一轮和最终输出沿用这份结果。离线回放原 2,000 次求解回执，逐轮计划、邻点评审、停止统计和五项推荐均一致。 |
 
 工程问题仍为最高部件体温待验证。本轮使用归档回执，新增变更的验证范围为离线集成。
+
+## MVP Design handoff (PR-16)
+
+`DesignAgent.run(brief, PrescreenConfig, ball_catalog=..., output_dir=...)` writes brief.json,
+prescreen.json and candidates.jsonl to a fresh directory. READY requires a nonempty, exhaustive
+full grid. EMPTY/TRUNCATED stops downstream work with the persisted report. The shared graph
+passes pool_directory rather than records. `load_candidate_pool` restores the existing records/report
+for `optimize(..., candidate_pool=(records, report))`. Legacy calls without that argument still work.
+
+## MVP result analysis (PR-17)
+
+OptimizationAgent accepts the pool directory and returns OptimizationSummary/v1 with counts,
+feasible ratio, exceedance counts, first-feasible to best-observed power reduction, limits, selected
+candidates and original history paths. Exceedance counts overlap; improvement is not an optimum proof.
+ValidationAgent consumes that summary (including future phase summaries), creates validation.json
+and validation.md, and separates deterministic status from LLM engineering interpretation.
+UNKNOWN convergence, prescribed temperature and manufacturing/material availability remain explicit
+limitations. No shortlist is reported as NO_SUPPORTED_RECOMMENDATION or NO_FEASIBLE_RESULT;
+invalid selected metrics are INVALID_FINAL_EVIDENCE. No status grants engineering approval.
+
+## 2026-12-07 当前可用入口
+
+多 Agent CLI、启动方法、三轮演示、PR15–18数据流、实际文件清单与独立真实API/EXE证据，
+统一见 [MVP使用与验收](MVP_ACCEPTANCE.md)。当前聊天入口已能完成完整设计流程。
+真实验收只对明确锁定参数下的3候选空间作结论，不覆盖任意工况或工程批准。
+
+## CLI实时反馈
+
+当前MVP支持阶段提示、心跳、预算使用与真实求解结果统计。演示与本机启动配置上限5000，
+允许原算法提前结束；旧SearchConfig默认值与历史案例不变。重启原聊天命令即可使用。
+显示口径、真实进度联调证据和数值行为回归见[MVP使用与验收](MVP_ACCEPTANCE.md#实时进度回显2026-12-07)。

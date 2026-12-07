@@ -8,7 +8,7 @@ on:
       - 'pyproject.toml'
       - '.github/workflows/python-checks.yml'
   push:
-    branches: [feature/pr01-designbrief-state, feature/pr02-deepseek-react, feature/pr03-engineering-knowledge]
+    branches: [feature/pr01-designbrief-state, feature/pr02-deepseek-react, feature/pr03-engineering-knowledge, feature/mvp-multi-agent-workflow]
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -26,3 +26,5 @@ jobs:
       - run: python examples/pr03_live_eval.py --help
       - run: python examples/pr03_constraint_live_eval.py --help
       - run: python examples/pr03_semantic_smoke.py --help
+
+      - run: python examples/mvp_live_acceptance.py --help

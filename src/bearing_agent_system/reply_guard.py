@@ -119,6 +119,10 @@ def needs_write_repair(answer: str, trace: list[dict[str, Any]]) -> bool:
     """
     if any(t.get("name") == "update_design_brief" for t in trace):
         return False
+    # A launch receipt is not a missing parameter write. Do not manufacture
+    # updates from historical values during a launch-only confirmation turn.
+    if any(t.get("name") == "request_design_run" and t.get("ok") for t in trace):
+        return False
     if any(t.get("name") == "get_design_status" for t in trace):
         return False
     return _positive_write_claim(answer) and not any(
@@ -128,6 +132,9 @@ def needs_write_repair(answer: str, trace: list[dict[str, Any]]) -> bool:
 
 def format_field(path: str, value: Any) -> str:
     label = LABELS.get(path, path)
+    if path.startswith("optimization_slots.") and isinstance(value, dict):
+        selected = value.get("value") if value.get("mode") == "locked" else value.get("bounds")
+        return f"{label}：{value.get('mode')}={selected}（见 /status）"
     if isinstance(value, dict) and "value" in value:
         raw = value["value"]
         rendered = VALUES.get(str(raw), str(raw))

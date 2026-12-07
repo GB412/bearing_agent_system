@@ -76,7 +76,13 @@ class TurnTools:
             if denied is not None:
                 self.trace.append({"name": name, "ok": False, "reason": denied["error"]})
                 return denied
-            if name == "get_design_status":
+            if name == "request_design_run":
+                evidence = args.get("evidence_span", "")
+                result = {"ok": bool(evidence and evidence in self.user_message)}
+                if not result["ok"]:
+                    result["error"] = "CURRENT_USER_EVIDENCE_REQUIRED"
+                result["requested_revision"] = self.service.get_brief(self.session_id)[1]
+            elif name == "get_design_status":
                 brief, revision = self.service.get_brief(self.session_id)
                 status = self.service.get_design_status(self.session_id)
                 result = {
@@ -200,6 +206,7 @@ class TurnTools:
                 "name": name,
                 "ok": result["ok"],
                 "revision": result.get("revision"),
+                "requested_revision": result.get("requested_revision"),
                 "attempted_paths": attempted_paths,
                 "applied_changes": result.get("applied_changes", []),
                 "rejected_changes": result.get("rejected_changes", []),
@@ -308,6 +315,17 @@ class TurnTools:
             "\n以上 evidence_span 仅是示例；真实调用必须引用当前用户消息的原文。"
         )
 
+        update_design_brief.description += (
+            '\nOptimization slots require structured value, never a bare scalar: '
+            '{"path":"optimization_slots.Dw_mm","value":{"mode":"locked","value":22.5},'
+            '"unit":"mm","evidence_span":"USER EXACT TEXT"}. '
+            'Allowed modes: optimize (no value/bounds), locked (value), bounded (bounds:[lo,hi]). '
+            'For Z/fi/fo omit unit; for Dw_mm/Dpw_mm use mm. '
+            'Dpw ranges use optimization_slots.Dpw_mm with mode=bounded, not geometric_bounds. '
+            'Never claim the interface cannot save slots after a malformed tool call; correct '
+            'the structure using CURRENT user evidence, or ask the user to restate it.'
+        )
+
         @tool("get_design_status")
         def get_design_status() -> dict[str, Any]:
             """Read saved DGB values, requirement IDs, missing/pending/conflicting fields.
@@ -333,7 +351,18 @@ class TurnTools:
                 "lookup_engineering_knowledge", {"query": query, "catalog_query": catalog_query}
             )
 
-        return [update_design_brief, get_design_status, lookup_engineering_knowledge]
+        @tool("request_design_run")
+        def request_design_run(evidence_span: str) -> dict[str, Any]:
+            """Signal explicit current-user intent to START actual design computation.
+
+            Quote current user text. Discussions, hypotheticals and parameter updates
+            alone do not authorize runs. Does not confirm fields or invoke RoBAS.
+            Call after saving all parameters provided in this turn.
+            """
+            return context._run("request_design_run", {"evidence_span": evidence_span})
+
+        return [update_design_brief, get_design_status, lookup_engineering_knowledge,
+                request_design_run]
 
     @property
     def successful_paths(self) -> list[str]:

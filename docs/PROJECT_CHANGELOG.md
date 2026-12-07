@@ -102,3 +102,90 @@
 
 分支 `codex/dgb-direct-search`。本次完成度 INTEGRATION_TESTED。
 上述本地清理已提交为 `022ea48a20afcac943951b0351e71bbc3a04f2de`。
+
+## 2026-12-07 PR-15: Supervisor and requirement handoff
+
+Baseline 75f0035: 396 passed, 1 skipped (optional installed-resource check), 5 live deselected;
+Ruff passed. Inspected Conversation/Brief/store/checks, prescreen, direct search, DATA/solver/parser,
+related tests and field/architecture documents. Reused all existing business/solver logic.
+Section 22 corrected: integration branch, LLM Supervisor, evidence + LLM Validation, four PR gates.
+Added only supervisor.py (finite decision schema/prompt) and workflow.py (serial graph/admission).
+Tool trace carries requested revision; stale signals and failed turns cannot start a run.
+No duplicate parameter model/database/agent hierarchy. No solver is called in PR-15.
+Verification: test_workflow plus full offline pytest, Ruff, git diff --check. See PR for exact results.
+Self review: numerical facts remain deterministic; LLM actions cannot bypass gate; exceptions stop.
+
+## 2026-12-07 PR-16: Design Agent and candidate handoff
+
+New design_agent.py is needed to own the deterministic design stage and persist its full pool.
+It reuses build_dgb_candidate_pool(full_grid=True); graph state holds only directory/count/status.
+Existing dgb_direct_search.optimize accepts optional candidate_pool=(records, report), checks
+brief/grid identity once and retains default generation/CLI behavior. No search algorithm changed.
+workflow.py routes an admitted request to an explicitly supplied DesignAgent; empty/truncated/error
+spaces stop. Files: design_agent.py, workflow.py, dgb_direct_search.py, corresponding tests and docs.
+Baseline: 403 passed, 1 skipped, 5 live deselected. Targeted legacy/prebuilt regression passed;
+full offline, Ruff and diff checks required before merge. Self review: no duplicate pool generation,
+no automatic range expansion, no new data model/database. API/EXE are PR-18 acceptance work.
+
+## 2026-12-07 PR-17: Optimization and Validation Agents
+
+Baseline 407 passed, 1 skipped, 5 live deselected. Added optimization_agent.py to consume the
+persisted pool with unchanged optimize and summarize existing receipts. Summary is algorithm-neutral
+(phase/counts/limits/improvement/candidates/history references); it can be supplied to later stage
+validation without an internal-round protocol. Failure retains partial receipts and still permits
+final validation. No-feasible candidates are normal evidence, not an adapter exception.
+Added validation_agent.py: immutable deterministic evidence status plus structured LLM observations
+and recommendations, JSON/Markdown reports. Metrics completeness and existing two_pass receipts
+are checked without recomputing constraints. LLM failure retains deterministic evidence.
+workflow.py adds optimization/validation/final Supervisor nodes. Normal transitions avoid repeated
+LLM routing; exceptional outcomes permit only pause/ask/finish, never automatic redesign.
+Files: those three modules, test_validation_agent.py, test_workflow.py and project docs.
+Self review: no numerical algorithm, solver, parser or constraint evaluator rewritten; no new DB.
+
+## 2026-12-07 PR-18: CLI complete workflow and real acceptance
+
+Baseline413 passed,1 skipped,5 live deselected. chat_cli now instantiates exactly five Agents,
+accepts search/resource/reference/catalog/run paths, renders candidates/metrics/limitations and
+supports /result. Final answers and result paths return to original ConversationStore.
+No new history database. Full pool remains on disk and optimize still uses its original evaluator.
+
+Real tests exposed missing slot tool examples, unsupported natural curvature synonyms, an old
+write-repair trigger on launch-only confirmation and Windows long output paths. Fixed only these
+observed issues: structured tool guidance, two synonyms, launch receipt repair exclusion,
+short workflow IDs and configurable short output directories. Rejected parameter paths persist in
+existing turn traces and block launch until valid correction, preventing unintended unconstrained runs.
+Summary now distinguishes zero computation from evaluated infeasibility and reports configured-space
+exhaustion, so LLM analysis does not mistake remaining budget for incomplete enumeration.
+
+Actual files: chat_cli.py, workflow.py, conversation_store.py, agent_prompt.py, agent_tools.py,
+parameter_catalog.py, reply_guard.py, optimization_agent.py, validation_agent.py, corresponding tests,
+examples/mvp_live_acceptance.py, examples/mvp_demo_search_config.json, scripts/start_mvp_chat.ps1,
+CI branch/help check, README, MASTER_PLAN, PROJECT_MANUAL and MVP_ACCEPTANCE.md.
+
+Final Windows real DeepSeek+RoBAS evidence: D:/RotorStudio/bearing_mvp_acceptance/live08,
+3/3 parsed/usable/numerically feasible,2 recommendations,23.23W/779.9MPa preferred,all convergence
+UNKNOWN and thermal constraint unverified. DATA hashes/OUT/unique calls independently asserted.
+This is a 3-candidate user-locked grid, not unrestricted global optimization or engineering approval.
+Full offline with original template425 passed,zero skipped,5 live deselected; paid API regression5 passed.
+Three additional real Supervisor refusal/hypothetical/update-only checks passed.
+Ruff and diff checks passed. Detailed commands, failure evidence, ownership and review in MVP_ACCEPTANCE.
+Self review accepted: no extra Agents, no numerical algorithm rewrite, no autonomous retry/redesign,
+no secrets/resources committed. All integration remains on feature/mvp-multi-agent-workflow.
+
+## 2026-12-07 · CLI live progress
+
+Adds optional on_progress callbacks and one stdlib CLIProgress renderer. Shows stage start/end,
+model/resource/design waits, total/stage duration, completed vs ordered-saved receipts, budget use,
+feasible/infeasible/unusable counts, observed best power, supported recommendation count and exact
+stop reason. Terminal refresh1s, redirected summaries5s plus immediate milestones. No global percent
+or guessed ETA. Demo and local launch budget5000; legacy numerical defaults and search policy stay.
+Modified workflow/chat/design/optimization wrappers, direct-search observational hooks, one new
+progress.py, tests/test_progress.py, live acceptance example and docs. No new dependency/history DB.
+Baseline424 offline passed,1 optional reference skip,5 live deselected; Ruff passed.
+Final full offline with original DATA429 passed,5 live deselected; observer-vs-baseline delayed-worker
+comparison preserves ordered histories/numerical output excluding seconds. Other tests cover 5000
+notification throttling, no fake percent, no-feasible display, terminal cleanup and observer errors.
+Real DeepSeek+Windows EXE progress acceptance passed with budget5000 and configured space3:
+3 actual solves,2 recommendations,space exhaustion correctly reported. Evidence progress01.
+Self review: progress does not drive routing or selection, callbacks do not enter graph state,
+no automatic retry/redesign; existing user work and old branches preserved. Details in MVP_ACCEPTANCE.
