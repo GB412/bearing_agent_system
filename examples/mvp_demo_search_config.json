@@ -3,6 +3,6 @@
   "stress_limit_mpa": 790.3,
   "temperature_limit_c": 100,
   "workers": 4,
-  "budget": 2000,
+  "budget": 5000,
   "shortlist_size": 5
 }

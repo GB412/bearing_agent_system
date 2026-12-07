@@ -35,9 +35,10 @@ def summarize_run(directory, *, limits, budget, error=None):
     result_path = root / 'result.json'
     result = json.loads(result_path.read_text(encoding='utf-8')) if result_path.exists() else {}
     size = result.get('grid_size')
-    termination = ('ERROR' if error else 'BUDGET_EXHAUSTED' if counts['evaluated'] >= budget else
-                   'CONFIGURED_SPACE_EXHAUSTED' if size is not None and counts['evaluated'] >= size
-                   else 'SEARCH_STOPPED')
+    termination = ('ERROR' if error else result.get('stop_reason')) or (
+        'BUDGET_EXHAUSTED' if counts['evaluated'] >= budget else
+        'CONFIGURED_SPACE_EXHAUSTED' if size is not None and counts['evaluated'] >= size
+        else 'SEARCH_STOPPED')
     return dict(schema_version='OptimizationSummary/v1', phase='final',
                 candidate_space_size=size, termination_reason=termination,
                 run_directory=str(root.resolve()),
@@ -54,13 +55,15 @@ def summarize_run(directory, *, limits, budget, error=None):
 
 
 class OptimizationAgent:
-    def run(self, brief, config, *, pool_directory, resources, reference_data, output_dir):
+    def run(self, brief, config, *, pool_directory, resources, reference_data, output_dir,
+            on_progress=None):
         if Path(output_dir).exists():
             raise FileExistsError(output_dir)
         error = None
         try:
             optimize(brief, config, resources=resources, reference_data=reference_data,
-                     output_dir=output_dir, candidate_pool=load_candidate_pool(pool_directory))
+                     output_dir=output_dir, candidate_pool=load_candidate_pool(pool_directory),
+                     **({"on_progress": on_progress} if on_progress else {}))
         except Exception as exc:
             error = f'{type(exc).__name__}: {exc}'
         root = Path(output_dir)

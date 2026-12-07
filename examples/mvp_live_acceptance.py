@@ -13,6 +13,7 @@ from bearing_agent_system.dgb_direct_search import SearchConfig, write_json
 from bearing_agent_system.dgb_prescreen import PrescreenConfig
 from bearing_agent_system.llm_client import make_deepseek_model
 from bearing_agent_system.optimization_agent import OptimizationAgent
+from bearing_agent_system.progress import CLIProgress
 from bearing_agent_system.state_store import SQLiteDesignBriefStore
 from bearing_agent_system.supervisor import SupervisorAgent
 from bearing_agent_system.validation_agent import ValidationAgent
@@ -25,6 +26,7 @@ def main():
     parser.add_argument('--reference-data', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--model', default='deepseek-chat')
+    parser.add_argument('--budget', type=int, default=8)
     args = parser.parse_args()
     assert sys.platform == "win32", "Real RoBAS acceptance requires Windows"
     args.out.mkdir(parents=True, exist_ok=False)
@@ -34,7 +36,7 @@ def main():
     chat = ConversationAgent(service, ConversationStore(db), model, max_tool_calls=12)
     graph = DesignWorkflow(chat, SupervisorAgent(model),
         config=SearchConfig(power_limit_w=40, stress_limit_mpa=790.3, temperature_limit_c=100,
-                            budget=8, batch_size=2, grid=PrescreenConfig(dpw_window_mm=(72,78))),
+                            budget=args.budget, batch_size=2, grid=PrescreenConfig(dpw_window_mm=(72,78))),
         resources=args.resources, reference_data=args.reference_data, output_dir=args.out / 'runs',
         design_agent=DesignAgent(), optimization_agent=OptimizationAgent(),
         validation_agent=ValidationAgent(model))
@@ -48,7 +50,9 @@ def main():
     ]
     turns = []
     for index, message in enumerate(messages):
-        state = graph.respond('live-mvp', message)
+        with CLIProgress() as progress:
+            graph.on_progress = progress
+            state = graph.respond('live-mvp', message)
         turns.append(dict(user=message, stage=state['stage'], answer=state.get('final_answer')
                           or state.get('question') or state['turn'].answer,
                           trace=state['turn'].tool_trace, error=state['turn'].error_type))
