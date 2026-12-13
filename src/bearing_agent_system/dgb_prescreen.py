@@ -22,6 +22,9 @@ from .dgb_geometry import (
     _pocket_and_width,
     derive_dgb_geometry,
 )
+from .dgb_geometry import (
+    source_precision_ticks as _ticks,
+)
 from .models import DesignBrief
 from .parameter_catalog import UNIT_FACTORS
 from .robas_dgb_input import supports_dgb_data_geometry
@@ -196,12 +199,6 @@ def _search_space(brief, config, dimensions):
             raise PrescreenError("NO_VALID_Z" if k == "Z" else "EMPTY_INTERVAL", f"{k}: [{a}, {b}]")
         windows[k] = (a, b)
     return windows, hard
-
-
-def _ticks(lo, hi, scale):
-    """Inclusive integer ticks, comparing in original units at both endpoints."""
-    first, last = math.floor(lo * scale), math.ceil(hi * scale)
-    return first + (first / scale < lo), last - (last / scale > hi)
 
 
 def _pitch_grid(lo, hi):

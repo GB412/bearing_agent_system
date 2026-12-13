@@ -26,6 +26,13 @@ _C0_TABLE = (
     (160, 180, 30, 45),
     (180, 200, 36, 53),
 )
+C0_BORE_LIMITS_MM = (_C0_TABLE[0][0], _C0_TABLE[-1][1])
+
+
+def source_precision_ticks(lower: float, upper: float, scale: int) -> tuple[int, int]:
+    """Inclusive integer ticks, comparing in original units at both endpoints."""
+    first, last = math.floor(lower * scale), math.ceil(upper * scale)
+    return first + (first / scale < lower), last - (last / scale > upper)
 
 
 class DGBGeometryError(ValueError):

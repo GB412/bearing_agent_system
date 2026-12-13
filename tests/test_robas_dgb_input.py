@@ -7,6 +7,7 @@ import io
 import json
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,10 +22,12 @@ from bearing_agent_system.robas_dgb_cli import main as run_cli
 from bearing_agent_system.robas_dgb_input import (
     BUILTIN_LAYOUT,
     LAYOUT,
+    DGBPoint,
     DGBProfile,
     RoBASInputError,
     _read_reference,
     build_dgb_data,
+    build_dgb_point_data,
 )
 
 
@@ -108,6 +111,44 @@ def value(payload, record, key):
     assert len(matches) == 1
     i = matches[0]
     return float(rows[i][BUILTIN_LAYOUT[i][1].index(key) + 1])
+
+
+@pytest.mark.parametrize(("ball", "ring", "density"), [
+    ("100Cr6-IBC", "100Cr6-IBC", 7830),
+    ("Si3N4-JTEKT", "100Cr6-IBC", 3200),
+    ("M50-VIMVAR-NOMINAL", "M50-VIMVAR-NOMINAL", 7972),
+])
+def test_sourced_point_materials_and_shared_data_builder(source_files, ball, ring, density):
+    reference, materials, lubricant = source_files
+    cage = "material:C45-OVAKO"
+    point = DGBPoint(
+        dimensions={"d_mm": 50, "D_mm": 110, "B_mm": 27}, candidate=candidate(),
+        radial_load_n=5000, axial_load_n=1000, outer_speed_rpm=0, inner_speed_rpm=6000,
+        work_temperature_c=80, ball_material_id=f"material:{ball}", cage_material_id=cage,
+        outer_ring_material_id=f"material:{ring}", inner_ring_material_id=f"material:{ring}",
+        lubricant_id="lubricant:VG32",
+        profile=DGBProfile(require_sourced_materials=True, shaft_material_id=cage,
+                           housing_material_id=cage, outer_fit_um=10, inner_fit_um=50,
+                           free_clearance_um=0),
+    )
+    files = {"reference_data": reference, "material_csv": materials, "lubricant_csv": lubricant}
+    prepared = build_dgb_point_data(point=point, **files)
+    assert value(prepared.payload, "rec 8.1", "density") == density
+    assert prepared.manifest["material_use"] == "SOURCED_NOMINAL_ONLY"
+    if ball == "M50-VIMVAR-NOMINAL":
+        sources = prepared.manifest["material_sources_by_record"]["rec 8.1"]["property_sources"]
+        assert set(sources) == {"density", "elasticModules", "poissonRatio", "thermalExpansion",
+                                "specificHeat", "conductivity"}
+    if ball == "Si3N4-JTEKT":
+        with pytest.raises(RoBASInputError, match="no sourced configuration for rec 8.2.1"):
+            build_dgb_point_data(point=replace(point, outer_ring_material_id=point.ball_material_id),
+                                 **files)
+    legacy = brief()
+    legacy.engineering.materials.ball_id = fact(point.ball_material_id)
+    legacy.engineering.materials.inner_ring_id = fact(point.inner_ring_material_id)
+    legacy.engineering.materials.outer_ring_id = fact(point.outer_ring_material_id)
+    legacy.engineering.cage.material_id = fact(point.cage_material_id)
+    assert prepared.payload == build(source_files, legacy, profile=point.profile).payload
 
 
 @pytest.mark.parametrize("bad_record", ["VG46", ""])

@@ -169,11 +169,8 @@ def _catalog_rows(path: Path, name_column: str, invalid: str) -> dict[str, dict[
     return records
 
 
-def _lubricant_properties(row: Mapping[str, str], temperature_c: float) -> dict[str, float]:
-    """Original RoBAS Lubricant.cs temperature-dependent oil-property formulas.
-
-    Derived properties are reported, not put into unverified rec 10.x fields.
-    """
+def catalog_kinematic_viscosity_m2_s(row: Mapping[str, str], temperature_c: float) -> float:
+    """Original Lubricant.cs two-point viscosity equation, with an SI result."""
     t1 = float(row["t1(degC)"]) + 273
     t2 = float(row["t2(degC)"]) + 273
     v1 = float(row["v1(m^2/s)"]) * 1e6
@@ -184,7 +181,11 @@ def _lubricant_properties(row: Mapping[str, str], temperature_c: float) -> dict[
         math.log(t1) - math.log(t2)
     )
     intercept = math.log(math.log(v2 + shift)) + exponent * math.log(t2)
-    nu = (math.exp(math.exp(intercept - exponent * math.log(tk))) - shift) / 1e6
+    return (math.exp(math.exp(intercept - exponent * math.log(tk))) - shift) / 1e6
+
+
+def _lubricant_properties(row: Mapping[str, str], temperature_c: float) -> dict[str, float]:
+    nu = catalog_kinematic_viscosity_m2_s(row, temperature_c)
     density = float(row["density0"]) + float(row["slopeDensity"]) * temperature_c
     specific_heat = (
         float(row["specificHeat0(J/kg/degC)"])
@@ -216,6 +217,12 @@ _MATERIAL_COLUMNS = {
 
 # Only the bulk properties written by _MATERIAL_COLUMNS are covered.
 # This catalog is explicit and does not alias names from the legacy CSV.
+_JTEKT = "https://www.jtekt.co.jp/products/bearing/en/support/catalog-download/uploads/catba004en.pdf#page=7"
+_CARPENTER = (
+    "https://www.carpentertechnology.com/hubfs/7407324/Material%20Saftey%20Data%20Sheets/M-50.pdf#page=1"
+)
+_NASA = "https://ntrs.nasa.gov/api/citations/20160001346/downloads/20160001346.pdf?attachment=true#page=21"
+_BHADESHIA = "https://www.phase-trans.msm.cam.ac.uk/2011/Bearings/index.html"
 _SOURCED_MATERIALS = {
     "100Cr6-IBC": (
         ("rec 8.1", "rec 8.2.1", "rec 8.2.2"),
@@ -233,6 +240,30 @@ _SOURCED_MATERIALS = {
         {"density": 7800.0, "elasticModules": 210e9, "poissonRatio": 0.3,
          "thermalExpansion": 12e-6, "specificHeat": 470.0, "conductivity": 42.5},
     ),
+    "Si3N4-JTEKT": (
+        ("rec 8.1",), _JTEKT,
+        "JTEKT EXSEV CAT.BA004 EN Table 1-1, nominal bearing-grade silicon nitride. "
+        "The six constants have no stated temperature curves or certified lot values.",
+        {"density": 3200.0, "elasticModules": 320e9, "poissonRatio": 0.29,
+         "thermalExpansion": 3.2e-6, "specificHeat": 680.0, "conductivity": 20.0},
+    ),
+    "M50-VIMVAR-NOMINAL": (
+        ("rec 8.1", "rec 8.2.1", "rec 8.2.2"), _CARPENTER,
+        "Nominal M50 bulk-property configuration from multiple published samples. "
+        "Uses room-temperature constants and a 21–93 °C mean CTE. The heat-treated "
+        "thermal data do not identify the Carpenter heat. Fatigue and high-temperature "
+        "service applicability are unverified.",
+        {"density": 7972.0, "elasticModules": 203.4e9, "poissonRatio": 0.28,
+         "thermalExpansion": 11.2e-6, "specificHeat": 448.1, "conductivity": 25.0},
+    ),
+}
+_M50_PROPERTY_SOURCES = {
+    "density": (_CARPENTER, "0.2880 lb/in³, nominal; temperature unstated"),
+    "elasticModules": (_CARPENTER, "29,500 ksi, nominal; temperature unstated"),
+    "thermalExpansion": (_CARPENTER, "mean, 21–93 °C"),
+    "poissonRatio": (_NASA, "VIM-VAR M-50 column of the specimen properties table"),
+    "specificHeat": (_BHADESHIA, "Table 11, heat-treated M50 at 20 °C"),
+    "conductivity": (_BHADESHIA, "Table 11, heat-treated M50 at 20 °C"),
 }
 
 
@@ -249,6 +280,25 @@ class DGBProfile:
     outer_fit_um: float | None = None
     inner_fit_um: float | None = None
     require_sourced_materials: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class DGBPoint:
+    """Resolved, single-case physical inputs for the existing 39-record profile."""
+
+    dimensions: Mapping[str, float]
+    candidate: Mapping[str, float | int]
+    radial_load_n: float
+    axial_load_n: float
+    outer_speed_rpm: float
+    inner_speed_rpm: float
+    work_temperature_c: float
+    ball_material_id: str
+    outer_ring_material_id: str
+    inner_ring_material_id: str
+    cage_material_id: str
+    lubricant_id: str
+    profile: DGBProfile = DGBProfile(require_sourced_materials=True)
 
 
 @dataclass(frozen=True)
@@ -303,14 +353,44 @@ def build_dgb_data(
             if not lower <= value <= upper:
                 raise RoBASInputError(f"Candidate {name} outside user bounds")
 
-    d = _number(_confirmed(brief, "dimensions.d_mm", "mm"), "d_mm")
-    outside = _number(_confirmed(brief, "dimensions.D_mm", "mm"), "D_mm")
-    width = _number(_confirmed(brief, "dimensions.B_mm", "mm"), "B_mm")
-    radial = _number(_confirmed(brief, "operating.radial_load_n", "N"), "Fr")
-    axial = _number(_confirmed(brief, "operating.axial_load_n", "N"), "Fa")
-    rpm_outer = _number(_confirmed(brief, "operating.outer_speed_rpm", "rpm"), "rpm1")
-    rpm_inner = _number(_confirmed(brief, "operating.inner_speed_rpm", "rpm"), "rpm2")
-    temp = _number(_confirmed(brief, "operating.temperature_c", "degC"), "temperature_c")
+    dimensions = {name: _confirmed(brief, f"dimensions.{name}", "mm")
+                  for name in ("d_mm", "D_mm", "B_mm")}
+    radial = _confirmed(brief, "operating.radial_load_n", "N")
+    axial = _confirmed(brief, "operating.axial_load_n", "N")
+    rpm_outer = _confirmed(brief, "operating.outer_speed_rpm", "rpm")
+    rpm_inner = _confirmed(brief, "operating.inner_speed_rpm", "rpm")
+    temp = _confirmed(brief, "operating.temperature_c", "degC")
+    if _confirmed(brief, "engineering.lubrication.mode") != "oil":
+        raise RoBASInputError("V1 original profile supports oil lubrication only")
+    point = DGBPoint(
+        dimensions=dimensions, candidate=candidate, radial_load_n=radial, axial_load_n=axial,
+        outer_speed_rpm=rpm_outer, inner_speed_rpm=rpm_inner, work_temperature_c=temp,
+        ball_material_id=_confirmed(brief, "engineering.materials.ball_id"),
+        outer_ring_material_id=_confirmed(brief, "engineering.materials.outer_ring_id"),
+        inner_ring_material_id=_confirmed(brief, "engineering.materials.inner_ring_id"),
+        cage_material_id=_confirmed(brief, "engineering.cage.material_id"),
+        lubricant_id=_confirmed(brief, "engineering.lubrication.lubricant_id"),
+        profile=profile,
+    )
+    return build_dgb_point_data(
+        point=point, reference_data=reference_data, material_csv=material_csv,
+        lubricant_csv=lubricant_csv, input_origin="design_brief",
+    )
+
+
+def build_dgb_point_data(
+    *, point: DGBPoint, reference_data: str | Path, material_csv: str | Path,
+    lubricant_csv: str | Path, input_origin: str = "resolved_point",
+) -> PreparedData:
+    """Serialize a resolved physical point using the sole DATA production path."""
+    profile = point.profile
+    d, outside, width = (_number(point.dimensions.get(name), name)
+                         for name in ("d_mm", "D_mm", "B_mm"))
+    radial = _number(point.radial_load_n, "Fr")
+    axial = _number(point.axial_load_n, "Fa")
+    rpm_outer = _number(point.outer_speed_rpm, "rpm1")
+    rpm_inner = _number(point.inner_speed_rpm, "rpm2")
+    temp = _number(point.work_temperature_c, "temperature_c")
     if not 0 < d < outside or width <= 0 or not -273.15 < temp < 2000:
         raise RoBASInputError("Invalid basic dimensions or temperature")
     if radial < 0 or axial < 0:
@@ -320,7 +400,7 @@ def build_dgb_data(
         raise RoBASInputError("Invalid room temperature")
     try:
         geom = derive_dgb_geometry(
-            {"d_mm": d, "D_mm": outside, "B_mm": width}, candidate,
+            {"d_mm": d, "D_mm": outside, "B_mm": width}, point.candidate,
             geometry_clearance_mm=profile.geometry_clearance_mm,
         )
     except DGBGeometryError as exc:
@@ -360,7 +440,7 @@ def build_dgb_data(
         ("rec 9.1.2", "rpm2"): rpm_inner,
     }
     for (label, key), value in direct.items():
-        set_field(label, key, value, "design_brief")
+        set_field(label, key, value, input_origin)
     cand_updates = {
         ("rec 3.2", "nRe"): geom.ball_count,
         ("rec 5A", "bReDia"): geom.ball_diameter_mm / 1000,
@@ -427,17 +507,16 @@ def build_dgb_data(
         set_field("rec 9.1.3", key, temp + 273.15, "work_temperature_assumption")
 
     materials = _catalog_rows(Path(material_csv), "materialName", "Missing/duplicate material record")
-    material_specs = (
-        ("engineering.materials.ball_id", "rec 8.1"),
-        ("engineering.materials.outer_ring_id", "rec 8.2.1"),
-        ("engineering.materials.inner_ring_id", "rec 8.2.2"),
-        ("engineering.cage.material_id", "rec 8.5"),
-    )
+    selected_materials = [
+        (point.ball_material_id, "rec 8.1"),
+        (point.outer_ring_material_id, "rec 8.2.1"),
+        (point.inner_ring_material_id, "rec 8.2.2"),
+        (point.cage_material_id, "rec 8.5"),
+    ]
     optional_materials = (
         (profile.shaft_material_id, "rec 8.3"),
         (profile.housing_material_id, "rec 8.4"),
     )
-    selected_materials = [(_confirmed(brief, path), record) for path, record in material_specs]
     selected_materials.extend((identifier, rec) for identifier, rec in optional_materials
                               if identifier is not None)
     material_names = {}
@@ -455,6 +534,11 @@ def build_dgb_data(
             material_sources[record] = {
                 "status": "SOURCED_NOMINAL", "reference": source_url, "scope": scope,
             }
+            if name == "M50-VIMVAR-NOMINAL":
+                material_sources[record]["property_sources"] = {
+                    key: {"reference": ref, "conditions": conditions}
+                    for key, (ref, conditions) in _M50_PROPERTY_SOURCES.items()
+                }
         else:
             if name not in materials:
                 raise RoBASInputError(f"Unknown material: {name}")
@@ -483,11 +567,7 @@ def build_dgb_data(
     if profile.require_sourced_materials and unsourced:
         raise RoBASInputError("Sourced materials required for every component: " + ", ".join(unsourced))
 
-    lubrication_mode = _confirmed(brief, "engineering.lubrication.mode")
-    if lubrication_mode != "oil":
-        raise RoBASInputError("V1 original profile supports oil lubrication only")
-    oil = _material_name(_confirmed(brief, "engineering.lubrication.lubricant_id"),
-                         "lubricant:")
+    oil = _material_name(point.lubricant_id, "lubricant:")
     oils = _catalog_rows(Path(lubricant_csv), "oilName", "Invalid lubricant CSV")
     if not oils:
         raise RoBASInputError("Invalid lubricant CSV")
@@ -554,6 +634,9 @@ def build_dgb_data(
         "inherited_material_records": inherited_materials,
         "material_use": "REGRESSION_OR_EXPLORATION_ONLY" if unsourced else "SOURCED_NOMINAL_ONLY",
         "material_provenance_scope": "bulk_properties_only",
+        "material_property_temperature_model": "NOMINAL_CONSTANTS_APPLICABILITY_UNVERIFIED",
+        "material_reference_work_temperature_c": temp,
+        "fatigue_model_applicability": "UNVERIFIED_FOR_SELECTED_MATERIALS",
         "lubricant_catalog_record": oil,
         "lubricant_properties_at_work_temperature": oil_properties,
         "lubricant_data_mode": ("cage_interface_viscosity_at_work_temperature" if oil_fields
