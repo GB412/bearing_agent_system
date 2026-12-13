@@ -1,0 +1,1550 @@
+{
+  "passed": true,
+  "solver_exe_sha256": "0449dbade9f97da768961e7cd8af3277b8a6fbf2bf8a2b2c9c23784caac11829",
+  "reference_sha256": "b6610d150b0b8b05f0d024fe0c6fb90c1d4b270d5ef20f95398d48a6aa165a0f",
+  "controlled_routes": {
+    "all-steel": {
+      "density_echo_kg_m3": [
+        7830.0,
+        7830.0,
+        7830.0,
+        7800.0,
+        7800.0,
+        7800.0
+      ],
+      "exit_code": 0,
+      "output_validity": "VALID_CORE",
+      "convergence": "UNKNOWN",
+      "engineering_feasibility": "UNVERIFIED",
+      "data_sha256": "c1ed80b6ce383ca31bdcbd415a0b800f10523768a21c9037a6ee7f31a429c693",
+      "out_sha256": "04d0b94516f7de5b1800a1566a7bca7e28653d93de8aebcda67241d304b3ff5e",
+      "metrics": {
+        "bore_diameter_mm": {
+          "role": "DERIVED_PARAMETER",
+          "value": 50.0,
+          "unit": "mm",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "effective solver dimension",
+          "limitation": "",
+          "line": null,
+          "contact": null
+        },
+        "outside_diameter_mm": {
+          "role": "DERIVED_PARAMETER",
+          "value": 110.0,
+          "unit": "mm",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "effective solver dimension",
+          "limitation": "",
+          "line": null,
+          "contact": null
+        },
+        "width_mm": {
+          "role": "DERIVED_PARAMETER",
+          "value": 27.0,
+          "unit": "mm",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "effective solver dimension",
+          "limitation": "",
+          "line": null,
+          "contact": null
+        },
+        "envelope_volume_mm3": {
+          "role": "DERIVED_PARAMETER",
+          "value": 203575.20395261858,
+          "unit": "mm³",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "pi / 4 × (effective outside diameter² − effective bore²) × effective width",
+          "limitation": "Annular envelope including internal spaces within the annulus",
+          "line": null,
+          "contact": null
+        },
+        "power_loss_w": {
+          "role": "DERIVED_PARAMETER",
+          "value": 83.58,
+          "unit": "W",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:summary.total_power_loss",
+          "aggregation": "printed bearing total",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 566,
+          "contact": null
+        },
+        "working_clearance_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": -5.353e-05,
+          "unit": "m",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:summary.internal_clearance",
+          "aggregation": "printed signed working clearance",
+          "limitation": "Depends on prescribed solid temperatures and fits. Separate from initial DIA PLAY and groove-geometry clearance; service clearance unverified",
+          "line": 564,
+          "contact": null
+        },
+        "churning_loss_fraction": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.0,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.churning_loss_fraction",
+          "aggregation": "printed bearing fraction",
+          "limitation": "depends on enabled churning mode; zero is not independent verification",
+          "line": 567,
+          "contact": null
+        },
+        "peak_contact_stress_mpa": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2213.0,
+          "unit": "MPa",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].outer|inner.stress",
+          "aggregation": "MAX of all printed outer/inner contacts",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 376,
+          "contact": "inner, rolling element 1"
+        },
+        "peak_local_film_temperature_c": {
+          "role": "DERIVED_PARAMETER",
+          "value": 83.65,
+          "unit": "degC",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].outer|inner.film_temperature",
+          "aggregation": "MAX of loaded outer/inner contacts",
+          "limitation": "Local contact oil film result under prescribed solid temperatures and the built-in rolling-contact oil model. Whole-bearing thermal balance is not solved",
+          "line": 421,
+          "contact": "inner, rolling element 1"
+        },
+        "steady_bearing_temperature_c": {
+          "role": "DERIVED_PARAMETER",
+          "value": null,
+          "unit": "degC",
+          "status": "NOT_SOLVED",
+          "use": "UNVERIFIED",
+          "source": "DATA rec 9.1.3",
+          "aggregation": "none",
+          "limitation": "Prescribed solid temperature is a boundary condition",
+          "line": null,
+          "contact": null
+        },
+        "peak_outer_contact_stress_mpa": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1676.0,
+          "unit": "MPa",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].outer.stress",
+          "aggregation": "MAX of all printed outer contacts",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 376,
+          "contact": "outer, rolling element 1"
+        },
+        "min_outer_contact_edge_depth_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.003945,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].outer.outer_contact_edge_depth",
+          "aggregation": "MIN of loaded outer contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 388,
+          "contact": "outer, rolling element 1"
+        },
+        "min_outer_contact_edge_chord_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": -0.002143,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].outer.inner_contact_edge_chord",
+          "aggregation": "MIN of loaded outer contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 388,
+          "contact": "outer, rolling element 1"
+        },
+        "peak_outer_spin_roll_ratio": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.0,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].outer.spin_roll_ratio",
+          "aggregation": "MAX_ABSOLUTE_RETAIN_SIGN of loaded outer contacts",
+          "limitation": "Signed ratio at reported contact",
+          "line": 399,
+          "contact": "outer, rolling element 1"
+        },
+        "peak_inner_contact_stress_mpa": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2213.0,
+          "unit": "MPa",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].inner.stress",
+          "aggregation": "MAX of all printed inner contacts",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 376,
+          "contact": "inner, rolling element 1"
+        },
+        "min_inner_contact_edge_depth_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.003841,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].inner.outer_contact_edge_depth",
+          "aggregation": "MIN of loaded inner contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 388,
+          "contact": "inner, rolling element 1"
+        },
+        "min_inner_contact_edge_chord_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.0009895,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].inner.inner_contact_edge_chord",
+          "aggregation": "MIN of loaded inner contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 391,
+          "contact": "inner, rolling element 4"
+        },
+        "peak_inner_spin_roll_ratio": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.03613,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].inner.spin_roll_ratio",
+          "aggregation": "MAX_ABSOLUTE_RETAIN_SIGN of loaded inner contacts",
+          "limitation": "Signed ratio at reported contact",
+          "line": 402,
+          "contact": "inner, rolling element 4"
+        },
+        "film_ratio_outer_race": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1.944,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.film_ratio_at_heaviest_loaded_element.metrics.outer_race",
+          "aggregation": "printed LAMDA at heaviest loaded rolling element",
+          "limitation": "Uses the printed rolling-contact oil model, independent of κ",
+          "line": 589,
+          "contact": null
+        },
+        "film_ratio_inner_race": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1.445,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.film_ratio_at_heaviest_loaded_element.metrics.inner_race",
+          "aggregation": "printed LAMDA at heaviest loaded rolling element",
+          "limitation": "Uses the printed rolling-contact oil model, independent of κ",
+          "line": 589,
+          "contact": null
+        },
+        "film_ratio_rolling_element": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1.944,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.film_ratio_at_heaviest_loaded_element.metrics.rolling_element",
+          "aggregation": "printed LAMDA at heaviest loaded rolling element",
+          "limitation": "Uses the printed rolling-contact oil model, independent of κ",
+          "line": 589,
+          "contact": null
+        },
+        "life_original_lp_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1068.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.basic_life.Original LP.bearing",
+          "aggregation": "printed bearing life, Original LP, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 605,
+          "contact": null
+        },
+        "life_original_lp_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 11310.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.Original LP.tallian_bearing",
+          "aggregation": "printed bearing life, Original LP, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 614,
+          "contact": null
+        },
+        "life_original_lp_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 8118.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.Original LP.stle_bearing",
+          "aggregation": "printed bearing life, Original LP, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 614,
+          "contact": null
+        },
+        "life_current_lp_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 988.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.basic_life.Current LP.bearing",
+          "aggregation": "printed bearing life, Current LP, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 606,
+          "contact": null
+        },
+        "life_current_lp_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2094.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.Current LP.tallian_bearing",
+          "aggregation": "printed bearing life, Current LP, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 615,
+          "contact": null
+        },
+        "life_current_lp_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2957.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.Current LP.stle_bearing",
+          "aggregation": "printed bearing life, Current LP, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 615,
+          "contact": null
+        },
+        "life_gz_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 687.9,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.basic_life.GZ.bearing",
+          "aggregation": "printed bearing life, GZ, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 607,
+          "contact": null
+        },
+        "life_gz_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 3162.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.GZ.tallian_bearing",
+          "aggregation": "printed bearing life, GZ, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 616,
+          "contact": null
+        },
+        "life_gz_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 3493.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.GZ.stle_bearing",
+          "aggregation": "printed bearing life, GZ, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 616,
+          "contact": null
+        },
+        "life_ih_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 136000.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.basic_life.IH.bearing",
+          "aggregation": "printed bearing life, IH, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 608,
+          "contact": null
+        },
+        "life_ih_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1067000.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.IH.tallian_bearing",
+          "aggregation": "printed bearing life, IH, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 617,
+          "contact": null
+        },
+        "life_ih_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 901000.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.IH.stle_bearing",
+          "aggregation": "printed bearing life, IH, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 617,
+          "contact": null
+        }
+      },
+      "run": "runs/run-0b0681f7e71d40c0a3dedd8da7a3b072"
+    },
+    "hybrid": {
+      "density_echo_kg_m3": [
+        3200.0,
+        7830.0,
+        7830.0,
+        7800.0,
+        7800.0,
+        7800.0
+      ],
+      "exit_code": 0,
+      "output_validity": "VALID_CORE",
+      "convergence": "UNKNOWN",
+      "engineering_feasibility": "UNVERIFIED",
+      "data_sha256": "59e0aeee38042113539fd05ea8451109ec7c7d0cc75d57b0032b9462d32ef5fb",
+      "out_sha256": "7bc698252eac8d59e5b22b48fbf10d6f8db8c03d3ca11f3515921c951ad9c9c4",
+      "metrics": {
+        "bore_diameter_mm": {
+          "role": "DERIVED_PARAMETER",
+          "value": 50.0,
+          "unit": "mm",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "effective solver dimension",
+          "limitation": "",
+          "line": null,
+          "contact": null
+        },
+        "outside_diameter_mm": {
+          "role": "DERIVED_PARAMETER",
+          "value": 110.0,
+          "unit": "mm",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "effective solver dimension",
+          "limitation": "",
+          "line": null,
+          "contact": null
+        },
+        "width_mm": {
+          "role": "DERIVED_PARAMETER",
+          "value": 27.0,
+          "unit": "mm",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "effective solver dimension",
+          "limitation": "",
+          "line": null,
+          "contact": null
+        },
+        "envelope_volume_mm3": {
+          "role": "DERIVED_PARAMETER",
+          "value": 203575.20395261858,
+          "unit": "mm³",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "pi / 4 × (effective outside diameter² − effective bore²) × effective width",
+          "limitation": "Annular envelope including internal spaces within the annulus",
+          "line": null,
+          "contact": null
+        },
+        "power_loss_w": {
+          "role": "DERIVED_PARAMETER",
+          "value": 63.39,
+          "unit": "W",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:summary.total_power_loss",
+          "aggregation": "printed bearing total",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 566,
+          "contact": null
+        },
+        "working_clearance_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": -3.175e-05,
+          "unit": "m",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:summary.internal_clearance",
+          "aggregation": "printed signed working clearance",
+          "limitation": "Depends on prescribed solid temperatures and fits. Separate from initial DIA PLAY and groove-geometry clearance; service clearance unverified",
+          "line": 564,
+          "contact": null
+        },
+        "churning_loss_fraction": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.0,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.churning_loss_fraction",
+          "aggregation": "printed bearing fraction",
+          "limitation": "depends on enabled churning mode; zero is not independent verification",
+          "line": 567,
+          "contact": null
+        },
+        "peak_contact_stress_mpa": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2381.0,
+          "unit": "MPa",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].outer|inner.stress",
+          "aggregation": "MAX of all printed outer/inner contacts",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 376,
+          "contact": "inner, rolling element 1"
+        },
+        "peak_local_film_temperature_c": {
+          "role": "DERIVED_PARAMETER",
+          "value": 83.75,
+          "unit": "degC",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].outer|inner.film_temperature",
+          "aggregation": "MAX of loaded outer/inner contacts",
+          "limitation": "Local contact oil film result under prescribed solid temperatures and the built-in rolling-contact oil model. Whole-bearing thermal balance is not solved",
+          "line": 421,
+          "contact": "inner, rolling element 1"
+        },
+        "steady_bearing_temperature_c": {
+          "role": "DERIVED_PARAMETER",
+          "value": null,
+          "unit": "degC",
+          "status": "NOT_SOLVED",
+          "use": "UNVERIFIED",
+          "source": "DATA rec 9.1.3",
+          "aggregation": "none",
+          "limitation": "Prescribed solid temperature is a boundary condition",
+          "line": null,
+          "contact": null
+        },
+        "peak_outer_contact_stress_mpa": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1798.0,
+          "unit": "MPa",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].outer.stress",
+          "aggregation": "MAX of all printed outer contacts",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 376,
+          "contact": "outer, rolling element 1"
+        },
+        "min_outer_contact_edge_depth_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.003954,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].outer.outer_contact_edge_depth",
+          "aggregation": "MIN of loaded outer contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 388,
+          "contact": "outer, rolling element 1"
+        },
+        "min_outer_contact_edge_chord_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": -0.00152,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].outer.inner_contact_edge_chord",
+          "aggregation": "MIN of loaded outer contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 388,
+          "contact": "outer, rolling element 1"
+        },
+        "peak_outer_spin_roll_ratio": {
+          "role": "DERIVED_PARAMETER",
+          "value": -0.08182,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].outer.spin_roll_ratio",
+          "aggregation": "MAX_ABSOLUTE_RETAIN_SIGN of loaded outer contacts",
+          "limitation": "Signed ratio at reported contact",
+          "line": 400,
+          "contact": "outer, rolling element 2"
+        },
+        "peak_inner_contact_stress_mpa": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2381.0,
+          "unit": "MPa",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].inner.stress",
+          "aggregation": "MAX of all printed inner contacts",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 376,
+          "contact": "inner, rolling element 1"
+        },
+        "min_inner_contact_edge_depth_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.003853,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].inner.outer_contact_edge_depth",
+          "aggregation": "MIN of loaded inner contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 388,
+          "contact": "inner, rolling element 1"
+        },
+        "min_inner_contact_edge_chord_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": -4.78e-06,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].inner.inner_contact_edge_chord",
+          "aggregation": "MIN of loaded inner contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 391,
+          "contact": "inner, rolling element 4"
+        },
+        "peak_inner_spin_roll_ratio": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.05202,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].inner.spin_roll_ratio",
+          "aggregation": "MAX_ABSOLUTE_RETAIN_SIGN of loaded inner contacts",
+          "limitation": "Signed ratio at reported contact",
+          "line": 402,
+          "contact": "inner, rolling element 4"
+        },
+        "film_ratio_outer_race": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1.946,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.film_ratio_at_heaviest_loaded_element.metrics.outer_race",
+          "aggregation": "printed LAMDA at heaviest loaded rolling element",
+          "limitation": "Uses the printed rolling-contact oil model, independent of κ",
+          "line": 589,
+          "contact": null
+        },
+        "film_ratio_inner_race": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1.448,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.film_ratio_at_heaviest_loaded_element.metrics.inner_race",
+          "aggregation": "printed LAMDA at heaviest loaded rolling element",
+          "limitation": "Uses the printed rolling-contact oil model, independent of κ",
+          "line": 589,
+          "contact": null
+        },
+        "film_ratio_rolling_element": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1.946,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.film_ratio_at_heaviest_loaded_element.metrics.rolling_element",
+          "aggregation": "printed LAMDA at heaviest loaded rolling element",
+          "limitation": "Uses the printed rolling-contact oil model, independent of κ",
+          "line": 589,
+          "contact": null
+        },
+        "life_original_lp_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2007.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.basic_life.Original LP.bearing",
+          "aggregation": "printed bearing life, Original LP, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 605,
+          "contact": null
+        },
+        "life_original_lp_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 21280.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.Original LP.tallian_bearing",
+          "aggregation": "printed bearing life, Original LP, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 614,
+          "contact": null
+        },
+        "life_original_lp_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 15300.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.Original LP.stle_bearing",
+          "aggregation": "printed bearing life, Original LP, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 614,
+          "contact": null
+        },
+        "life_current_lp_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 556.5,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.basic_life.Current LP.bearing",
+          "aggregation": "printed bearing life, Current LP, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 606,
+          "contact": null
+        },
+        "life_current_lp_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1169.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.Current LP.tallian_bearing",
+          "aggregation": "printed bearing life, Current LP, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 615,
+          "contact": null
+        },
+        "life_current_lp_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1658.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.Current LP.stle_bearing",
+          "aggregation": "printed bearing life, Current LP, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 615,
+          "contact": null
+        },
+        "life_gz_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 498.2,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.basic_life.GZ.bearing",
+          "aggregation": "printed bearing life, GZ, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 607,
+          "contact": null
+        },
+        "life_gz_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2151.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.GZ.tallian_bearing",
+          "aggregation": "printed bearing life, GZ, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 616,
+          "contact": null
+        },
+        "life_gz_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2444.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.GZ.stle_bearing",
+          "aggregation": "printed bearing life, GZ, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 616,
+          "contact": null
+        },
+        "life_ih_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 50840.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.basic_life.IH.bearing",
+          "aggregation": "printed bearing life, IH, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 608,
+          "contact": null
+        },
+        "life_ih_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 355700.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.IH.tallian_bearing",
+          "aggregation": "printed bearing life, IH, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 617,
+          "contact": null
+        },
+        "life_ih_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 320500.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.IH.stle_bearing",
+          "aggregation": "printed bearing life, IH, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 617,
+          "contact": null
+        }
+      },
+      "run": "runs/run-cdc685e3713143bebfaac6d479fc14af"
+    },
+    "m50": {
+      "density_echo_kg_m3": [
+        7972.0,
+        7972.0,
+        7972.0,
+        7800.0,
+        7800.0,
+        7800.0
+      ],
+      "exit_code": 0,
+      "output_validity": "VALID_CORE",
+      "convergence": "UNKNOWN",
+      "engineering_feasibility": "UNVERIFIED",
+      "data_sha256": "647685c6415011eb37f136e037b2cd34c654e0849b502d28b0cfcfab1f72f862",
+      "out_sha256": "09a76dcef1c50cce7fca5572bb39391f78ddf6da0c808878529a9bb2e393466b",
+      "metrics": {
+        "bore_diameter_mm": {
+          "role": "DERIVED_PARAMETER",
+          "value": 50.0,
+          "unit": "mm",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "effective solver dimension",
+          "limitation": "",
+          "line": null,
+          "contact": null
+        },
+        "outside_diameter_mm": {
+          "role": "DERIVED_PARAMETER",
+          "value": 110.0,
+          "unit": "mm",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "effective solver dimension",
+          "limitation": "",
+          "line": null,
+          "contact": null
+        },
+        "width_mm": {
+          "role": "DERIVED_PARAMETER",
+          "value": 27.0,
+          "unit": "mm",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "effective solver dimension",
+          "limitation": "",
+          "line": null,
+          "contact": null
+        },
+        "envelope_volume_mm3": {
+          "role": "DERIVED_PARAMETER",
+          "value": 203575.20395261858,
+          "unit": "mm³",
+          "status": "VALID",
+          "use": "GEOMETRY",
+          "source": "robas-dgb-c0-source-v2",
+          "aggregation": "pi / 4 × (effective outside diameter² − effective bore²) × effective width",
+          "limitation": "Annular envelope including internal spaces within the annulus",
+          "line": null,
+          "contact": null
+        },
+        "power_loss_w": {
+          "role": "DERIVED_PARAMETER",
+          "value": 71.29,
+          "unit": "W",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:summary.total_power_loss",
+          "aggregation": "printed bearing total",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 566,
+          "contact": null
+        },
+        "working_clearance_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": -5.332e-05,
+          "unit": "m",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:summary.internal_clearance",
+          "aggregation": "printed signed working clearance",
+          "limitation": "Depends on prescribed solid temperatures and fits. Separate from initial DIA PLAY and groove-geometry clearance; service clearance unverified",
+          "line": 564,
+          "contact": null
+        },
+        "churning_loss_fraction": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.0,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.churning_loss_fraction",
+          "aggregation": "printed bearing fraction",
+          "limitation": "depends on enabled churning mode; zero is not independent verification",
+          "line": 567,
+          "contact": null
+        },
+        "peak_contact_stress_mpa": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2149.0,
+          "unit": "MPa",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].outer|inner.stress",
+          "aggregation": "MAX of all printed outer/inner contacts",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 376,
+          "contact": "inner, rolling element 1"
+        },
+        "peak_local_film_temperature_c": {
+          "role": "DERIVED_PARAMETER",
+          "value": 83.05,
+          "unit": "degC",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].outer|inner.film_temperature",
+          "aggregation": "MAX of loaded outer/inner contacts",
+          "limitation": "Local contact oil film result under prescribed solid temperatures and the built-in rolling-contact oil model. Whole-bearing thermal balance is not solved",
+          "line": 421,
+          "contact": "inner, rolling element 1"
+        },
+        "steady_bearing_temperature_c": {
+          "role": "DERIVED_PARAMETER",
+          "value": null,
+          "unit": "degC",
+          "status": "NOT_SOLVED",
+          "use": "UNVERIFIED",
+          "source": "DATA rec 9.1.3",
+          "aggregation": "none",
+          "limitation": "Prescribed solid temperature is a boundary condition",
+          "line": null,
+          "contact": null
+        },
+        "peak_outer_contact_stress_mpa": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1628.0,
+          "unit": "MPa",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].outer.stress",
+          "aggregation": "MAX of all printed outer contacts",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 376,
+          "contact": "outer, rolling element 1"
+        },
+        "min_outer_contact_edge_depth_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.003932,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].outer.outer_contact_edge_depth",
+          "aggregation": "MIN of loaded outer contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 388,
+          "contact": "outer, rolling element 1"
+        },
+        "min_outer_contact_edge_chord_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": -0.002138,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].outer.inner_contact_edge_chord",
+          "aggregation": "MIN of loaded outer contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 388,
+          "contact": "outer, rolling element 1"
+        },
+        "peak_outer_spin_roll_ratio": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.0,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].outer.spin_roll_ratio",
+          "aggregation": "MAX_ABSOLUTE_RETAIN_SIGN of loaded outer contacts",
+          "limitation": "Signed ratio at reported contact",
+          "line": 399,
+          "contact": "outer, rolling element 1"
+        },
+        "peak_inner_contact_stress_mpa": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2149.0,
+          "unit": "MPa",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:contacts[].inner.stress",
+          "aggregation": "MAX of all printed inner contacts",
+          "limitation": "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified",
+          "line": 376,
+          "contact": "inner, rolling element 1"
+        },
+        "min_inner_contact_edge_depth_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.003827,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].inner.outer_contact_edge_depth",
+          "aggregation": "MIN of loaded inner contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 388,
+          "contact": "inner, rolling element 1"
+        },
+        "min_inner_contact_edge_chord_m": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.0009305,
+          "unit": "m",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].inner.inner_contact_edge_chord",
+          "aggregation": "MIN of loaded inner contacts",
+          "limitation": "Printed depth or chord; sign and relation to a permissible shoulder margin unverified",
+          "line": 391,
+          "contact": "inner, rolling element 4"
+        },
+        "peak_inner_spin_roll_ratio": {
+          "role": "DERIVED_PARAMETER",
+          "value": 0.03776,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:contacts[].inner.spin_roll_ratio",
+          "aggregation": "MAX_ABSOLUTE_RETAIN_SIGN of loaded inner contacts",
+          "limitation": "Signed ratio at reported contact",
+          "line": 402,
+          "contact": "inner, rolling element 4"
+        },
+        "film_ratio_outer_race": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1.95,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.film_ratio_at_heaviest_loaded_element.metrics.outer_race",
+          "aggregation": "printed LAMDA at heaviest loaded rolling element",
+          "limitation": "Uses the printed rolling-contact oil model, independent of κ",
+          "line": 589,
+          "contact": null
+        },
+        "film_ratio_inner_race": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1.45,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.film_ratio_at_heaviest_loaded_element.metrics.inner_race",
+          "aggregation": "printed LAMDA at heaviest loaded rolling element",
+          "limitation": "Uses the printed rolling-contact oil model, independent of κ",
+          "line": 589,
+          "contact": null
+        },
+        "film_ratio_rolling_element": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1.95,
+          "unit": "1",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:summary.film_ratio_at_heaviest_loaded_element.metrics.rolling_element",
+          "aggregation": "printed LAMDA at heaviest loaded rolling element",
+          "limitation": "Uses the printed rolling-contact oil model, independent of κ",
+          "line": 589,
+          "contact": null
+        },
+        "life_original_lp_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1142.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.basic_life.Original LP.bearing",
+          "aggregation": "printed bearing life, Original LP, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 605,
+          "contact": null
+        },
+        "life_original_lp_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 12100.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.Original LP.tallian_bearing",
+          "aggregation": "printed bearing life, Original LP, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 614,
+          "contact": null
+        },
+        "life_original_lp_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 8728.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.Original LP.stle_bearing",
+          "aggregation": "printed bearing life, Original LP, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 614,
+          "contact": null
+        },
+        "life_current_lp_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1316.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.basic_life.Current LP.bearing",
+          "aggregation": "printed bearing life, Current LP, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 606,
+          "contact": null
+        },
+        "life_current_lp_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 2787.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.Current LP.tallian_bearing",
+          "aggregation": "printed bearing life, Current LP, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 615,
+          "contact": null
+        },
+        "life_current_lp_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 3958.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.Current LP.stle_bearing",
+          "aggregation": "printed bearing life, Current LP, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 615,
+          "contact": null
+        },
+        "life_gz_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 875.7,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.basic_life.GZ.bearing",
+          "aggregation": "printed bearing life, GZ, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 607,
+          "contact": null
+        },
+        "life_gz_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 4175.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.GZ.tallian_bearing",
+          "aggregation": "printed bearing life, GZ, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 616,
+          "contact": null
+        },
+        "life_gz_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 4568.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "MODEL_RESEARCH",
+          "source": "parsed_results.json:model_tables.modified_life.GZ.stle_bearing",
+          "aggregation": "printed bearing life, GZ, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 616,
+          "contact": null
+        },
+        "life_ih_basic_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 203700.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.basic_life.IH.bearing",
+          "aggregation": "printed bearing life, IH, basic",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 608,
+          "contact": null
+        },
+        "life_ih_tallian_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1686000.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.IH.tallian_bearing",
+          "aggregation": "printed bearing life, IH, tallian",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 617,
+          "contact": null
+        },
+        "life_ih_stle_h": {
+          "role": "DERIVED_PARAMETER",
+          "value": 1389000.0,
+          "unit": "h",
+          "status": "VALID",
+          "use": "DIAGNOSTIC",
+          "source": "parsed_results.json:model_tables.modified_life.IH.stle_bearing",
+          "aggregation": "printed bearing life, IH, stle",
+          "limitation": "Built-in fatigue model, material and operating applicability unverified",
+          "line": 617,
+          "contact": null
+        }
+      },
+      "run": "runs/run-641279908eee43c18a01abbc3c06d492"
+    }
+  },
+  "kappa": {
+    "pitch": {
+      "kappa": 1.3029835224856723,
+      "reference_mm2_s": 6.753377533361222,
+      "working_mm2_s": 8.799539647094607,
+      "diameter_basis": "PITCH",
+      "diameter_mm": 74,
+      "speed_rpm": 6000,
+      "work_temperature_c": 80,
+      "reference_method": "ISO 281:2007 / NSK reference viscosity",
+      "oil_catalog_record": "VG32",
+      "oil_temperature_interval_c": [
+        40.0,
+        100.0
+      ],
+      "status": "VALID",
+      "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+    },
+    "mean": {
+      "kappa": 1.3547777557319614,
+      "reference_mm2_s": 6.49519052838329,
+      "working_mm2_s": 8.799539647094607,
+      "diameter_basis": "MEAN",
+      "diameter_mm": 80.0,
+      "speed_rpm": 6000,
+      "work_temperature_c": 80,
+      "reference_method": "ISO 281:2007 / NSK reference viscosity",
+      "oil_catalog_record": "VG32",
+      "oil_temperature_interval_c": [
+        40.0,
+        100.0
+      ],
+      "status": "VALID",
+      "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+    }
+  },
+  "coarse": {
+    "candidates": 9,
+    "solver_launches": 18,
+    "cache_hits": 0,
+    "qualifications": {
+      "CONDITIONALLY_FEASIBLE": 9
+    },
+    "calculation_issues": {},
+    "pareto": {
+      "FULLY_VERIFIED_FEASIBLE": [],
+      "CONDITIONALLY_FEASIBLE": [
+        "m50:f38e0f6fff55b5d6894a69bfe9193488a55778af8909df0ab0e6209efd1786cd",
+        "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05"
+      ]
+    }
+  },
+  "cross_entry": {
+    "cache": "HIT",
+    "data_sha256": "c1ed80b6ce383ca31bdcbd415a0b800f10523768a21c9037a6ee7f31a429c693",
+    "request": "runs/run-02153910ce6346ee982c25fdf7a8bf76"
+  },
+  "legacy_408": [
+    {
+      "exit_code": 408,
+      "cache": "MISS",
+      "run": "runs/run-4484555eeff2400cb5ef32cbe1617eb4"
+    },
+    {
+      "exit_code": 408,
+      "cache": "MISS",
+      "run": "runs/run-f440c06bcbd64028a6d17932cd80d2c4"
+    }
+  ],
+  "legacy_baseline_byte_hash_match": true,
+  "short_circuit": [
+    "EVALUATED",
+    "SKIPPED"
+  ],
+  "research_replay": {
+    "metric": "life_current_lp_basic_h",
+    "research_limit_h": 500,
+    "cache_hits": 7,
+    "cohort": {
+      "all-steel": {
+        "worst_life_h": 988.0,
+        "worst_power_w": 83.58,
+        "qualification": "FULLY_VERIFIED_FEASIBLE",
+        "engineering_feasibility": "UNVERIFIED",
+        "pareto": false
+      },
+      "hybrid": {
+        "worst_life_h": 556.5,
+        "worst_power_w": 63.39,
+        "qualification": "FULLY_VERIFIED_FEASIBLE",
+        "engineering_feasibility": "UNVERIFIED",
+        "pareto": true
+      },
+      "m50": {
+        "worst_life_h": 1316.0,
+        "worst_power_w": 71.29,
+        "qualification": "FULLY_VERIFIED_FEASIBLE",
+        "engineering_feasibility": "UNVERIFIED",
+        "pareto": true
+      }
+    },
+    "shortfall": {
+      "threshold_h": 10000,
+      "observed_h": 988.0,
+      "state": "FAIL"
+    }
+  },
+  "evidence": {
+    "legacy-baseline/DATA.txt": {
+      "sha256": "9da4c613be40926e14232f0f3aad3d2685c94025fe2681282c717b0f18097223",
+      "bytes": 1966
+    },
+    "legacy-baseline/OUT.txt": {
+      "sha256": "9fa455031a2a48927680528e80a6b503f7d9762007d48d56a07c09282e30ff78",
+      "bytes": 47398
+    },
+    "legacy-baseline/process.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "legacy-baseline/parsed_results.json": {
+      "sha256": "7df90292bedc52fb39bec2e1baa5a7164ded6df1449b016862ce150409f8dfbb",
+      "bytes": 118549
+    },
+    "legacy-baseline/input_manifest.json": {
+      "sha256": "75274e8600fc7cc25a8f7940568c13eb462d37a3b7e0bed6d4ea5276355b0a5e",
+      "bytes": 17730
+    },
+    "legacy-baseline/solver_probe_report.json": {
+      "sha256": "ab8f62dbf438a5aac04881f4a41bd76d4d84aafc9cee4817d444e58932ef3265",
+      "bytes": 1566
+    },
+    "legacy-baseline/evaluation.json": {
+      "sha256": "7ccef88f3dac78160a96a4318c80fb405ad52793df79cb38e9393cd6255dabdf",
+      "bytes": 4329
+    },
+    "all-steel-nominal/DATA.txt": {
+      "sha256": "c1ed80b6ce383ca31bdcbd415a0b800f10523768a21c9037a6ee7f31a429c693",
+      "bytes": 1949
+    },
+    "all-steel-nominal/OUT.txt": {
+      "sha256": "04d0b94516f7de5b1800a1566a7bca7e28653d93de8aebcda67241d304b3ff5e",
+      "bytes": 47398
+    },
+    "all-steel-nominal/process.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "all-steel-nominal/parsed_results.json": {
+      "sha256": "6033affadaaf8a34a266da58c0622783db8f207f322c3684ecc85772837098ce",
+      "bytes": 118340
+    },
+    "all-steel-nominal/input_manifest.json": {
+      "sha256": "92cee98fa120347c9184c042c93da067d16c113b1a516fce51f945e9d7fa072b",
+      "bytes": 21176
+    },
+    "all-steel-nominal/solver_probe_report.json": {
+      "sha256": "ced20e84a0236f75ca52ea237833f032e4e7131950d44fb2597b2013eb0a1cdf",
+      "bytes": 1566
+    },
+    "all-steel-nominal/evaluation.json": {
+      "sha256": "bad2220d4d93a8cbd26f2a627178c527464d7c0852d3f13b540aac6516cab92a",
+      "bytes": 4271
+    },
+    "all-steel-nominal/physical_point.json": {
+      "sha256": "66ff8d10f042cf31c2e39bb0cb188ef35b23464ebd708926043f83f53e850ff0",
+      "bytes": 977
+    },
+    "hybrid-nominal/DATA.txt": {
+      "sha256": "59e0aeee38042113539fd05ea8451109ec7c7d0cc75d57b0032b9462d32ef5fb",
+      "bytes": 1950
+    },
+    "hybrid-nominal/OUT.txt": {
+      "sha256": "7bc698252eac8d59e5b22b48fbf10d6f8db8c03d3ca11f3515921c951ad9c9c4",
+      "bytes": 47398
+    },
+    "hybrid-nominal/process.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "hybrid-nominal/parsed_results.json": {
+      "sha256": "7566c11ad7ea61967582c4da058ebbccc67baf704984d43d119be81011b050a5",
+      "bytes": 118401
+    },
+    "hybrid-nominal/input_manifest.json": {
+      "sha256": "cf1f420aa8d42ef1e9a42a29ac02c2dbedc12c0c5a2bb1d7ef6afa2a010c3ee8",
+      "bytes": 21010
+    },
+    "hybrid-nominal/solver_probe_report.json": {
+      "sha256": "fe56c50675107f89f1257a24aa3f2c7a1ee2d873ca19379847a3c4cfdb7097e8",
+      "bytes": 1566
+    },
+    "hybrid-nominal/evaluation.json": {
+      "sha256": "b0fe9960e8d1cd8fa6a81b21f251fe96e31ebb041c8486a060669a4fadc7cca3",
+      "bytes": 4266
+    },
+    "hybrid-nominal/physical_point.json": {
+      "sha256": "d19d60bfa6b0ed56570edaa04fbb235a4fca73d5b71d2f37953494cb61f851ad",
+      "bytes": 978
+    },
+    "m50-nominal/DATA.txt": {
+      "sha256": "647685c6415011eb37f136e037b2cd34c654e0849b502d28b0cfcfab1f72f862",
+      "bytes": 1955
+    },
+    "m50-nominal/OUT.txt": {
+      "sha256": "09a76dcef1c50cce7fca5572bb39391f78ddf6da0c808878529a9bb2e393466b",
+      "bytes": 47398
+    },
+    "m50-nominal/process.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "m50-nominal/parsed_results.json": {
+      "sha256": "52766194a9504f369a358bdde37849aaaa01cdbb1653abcd9c14aff9243498a0",
+      "bytes": 118401
+    },
+    "m50-nominal/input_manifest.json": {
+      "sha256": "bde9e6d6a9c11d8a8d84c2a574c8e5144c7306c51eda8330c5362526b6c6392c",
+      "bytes": 25742
+    },
+    "m50-nominal/solver_probe_report.json": {
+      "sha256": "1f718021c46195bf5d5bf1f12fec0da560fcf5db4bbd4455b2cd47b94646c8ea",
+      "bytes": 1566
+    },
+    "m50-nominal/evaluation.json": {
+      "sha256": "e9c60ebda3e63a353ac1b3b1dcf543cc29a9dfef5f9c70ef8bbdd961ee07930e",
+      "bytes": 4273
+    },
+    "m50-nominal/physical_point.json": {
+      "sha256": "2f841b16b89160bc2c48b5ba8c6ce4fd8b87ee91f6b52fc82cdfaf47228f45b7",
+      "bytes": 1001
+    },
+    "cross-entry-cache-hit/DATA.txt": {
+      "sha256": "c1ed80b6ce383ca31bdcbd415a0b800f10523768a21c9037a6ee7f31a429c693",
+      "bytes": 1949
+    },
+    "cross-entry-cache-hit/parsed_results.json": {
+      "sha256": "6033affadaaf8a34a266da58c0622783db8f207f322c3684ecc85772837098ce",
+      "bytes": 118340
+    },
+    "cross-entry-cache-hit/input_manifest.json": {
+      "sha256": "3c4d8fd7e745b43b234c3def9a4b8bf863f043ec65bdaeb3a5e644aee89b12e3",
+      "bytes": 21160
+    },
+    "cross-entry-cache-hit/evaluation.json": {
+      "sha256": "cddf41c85760499b22a34bf6f6c04b1e6fafe967d697e88485ca3f8c2e8a6429",
+      "bytes": 4271
+    },
+    "legacy-408-1/DATA.txt": {
+      "sha256": "c6838f525d4a671a2c0aed613f4ae22a5ade181cd5f065b584c150a26c484ad0",
+      "bytes": 1972
+    },
+    "legacy-408-1/OUT.txt": {
+      "sha256": "66b9228a7ba2a1532bbfb605af0217f0503c0525a6611a3c794367bd4ac5b20f",
+      "bytes": 24016
+    },
+    "legacy-408-1/process.log": {
+      "sha256": "53b2e2de5562a458165df8e11eda5b9e9c64e9c81c0389c15f2917489b01c28e",
+      "bytes": 1250
+    },
+    "legacy-408-1/input_manifest.json": {
+      "sha256": "300df2ec879c51259651437b0404c0bc3011eb04f571c2b377d818aabf318628",
+      "bytes": 17931
+    },
+    "legacy-408-1/solver_probe_report.json": {
+      "sha256": "35ae377247045c1ff9eec01302ceaa2a5c62437db84338d9c2a65a3772221799",
+      "bytes": 1388
+    },
+    "legacy-408-1/evaluation.json": {
+      "sha256": "97cfe0b5d095a3f8e7d16842bf5376fa7d0da6eac2869a5234200ce8ab332588",
+      "bytes": 904
+    },
+    "legacy-408-2/DATA.txt": {
+      "sha256": "c6838f525d4a671a2c0aed613f4ae22a5ade181cd5f065b584c150a26c484ad0",
+      "bytes": 1972
+    },
+    "legacy-408-2/OUT.txt": {
+      "sha256": "66b9228a7ba2a1532bbfb605af0217f0503c0525a6611a3c794367bd4ac5b20f",
+      "bytes": 24016
+    },
+    "legacy-408-2/process.log": {
+      "sha256": "53b2e2de5562a458165df8e11eda5b9e9c64e9c81c0389c15f2917489b01c28e",
+      "bytes": 1250
+    },
+    "legacy-408-2/input_manifest.json": {
+      "sha256": "300df2ec879c51259651437b0404c0bc3011eb04f571c2b377d818aabf318628",
+      "bytes": 17931
+    },
+    "legacy-408-2/solver_probe_report.json": {
+      "sha256": "4176e523cfd75728c7724362329712b6357fac65c3d2e2f6d85094eb902248ac",
+      "bytes": 1388
+    },
+    "legacy-408-2/evaluation.json": {
+      "sha256": "3452903029f7584525d6bd1b33e126cf45bfe965e424a5e7316539450bbb192d",
+      "bytes": 904
+    }
+  },
+  "evidence_archive_sha256": "7679d8d6f96f40294e1d87a64c7ab4af54356712818dfd314d5fb04e687fe85f"
+}

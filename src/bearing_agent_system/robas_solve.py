@@ -4,13 +4,20 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .models import DesignBrief
-from .robas_dgb_input import ORIGINAL_DGB_SHA256, DGBProfile, build_dgb_data
+from .robas_dgb_input import (
+    ORIGINAL_DGB_SHA256,
+    DGBPoint,
+    DGBProfile,
+    PreparedData,
+    build_dgb_data,
+    build_dgb_point_data,
+)
 from .robas_results import ResultParseError, parse_static_results
 from .robas_solver import (
     _execute_run,
@@ -172,6 +179,29 @@ def evaluate_dgb_candidate(*, brief: DesignBrief, candidate: dict, resources: Pa
     folder = create_run_directory(output_dir)
     _write(folder / "brief.json", brief.model_dump(mode="json"))
     _write(folder / "candidate.json", candidate)
+    return _solve_prepared(prepared, folder, candidate, resources, timeout_s, cache_dir)
+
+
+def evaluate_dgb_point(*, point: DGBPoint, resources: Path, reference_data: Path,
+                       output_dir: Path, timeout_s: int = 120, cache_dir: Path | None = None) -> dict:
+    """Solve a strictly sourced physical point with no dependency on DesignBrief."""
+    profile = replace(
+        point.profile, require_sourced_materials=True,
+        reference_sha256=point.profile.reference_sha256 or ORIGINAL_DGB_SHA256,
+    )
+    point = replace(point, profile=profile)
+    catalog = resources / "Resource"
+    prepared = build_dgb_point_data(
+        point=point, reference_data=reference_data, material_csv=catalog / "materialDB.csv",
+        lubricant_csv=catalog / "lubricantDB.csv",
+    )
+    folder = create_run_directory(output_dir)
+    _write(folder / "physical_point.json", asdict(point))
+    return _solve_prepared(prepared, folder, point.candidate, resources, timeout_s, cache_dir)
+
+
+def _solve_prepared(prepared: PreparedData, folder: Path, candidate: Mapping,
+                    resources: Path, timeout_s: int, cache_dir: Path | None) -> dict:
     prepared.write(folder)
     if cache_dir is not None:
         return _solve_cached(resources, folder, candidate, timeout_s, cache_dir)
