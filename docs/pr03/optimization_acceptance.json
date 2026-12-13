@@ -1,0 +1,558 @@
+{
+  "passed": true,
+  "seed": 308,
+  "limits": {
+    "max_proposals": 80,
+    "max_evaluations": 5
+  },
+  "solver_exe_sha256": "0449dbade9f97da768961e7cd8af3277b8a6fbf2bf8a2b2c9c23784caac11829",
+  "reference_sha256": "b6610d150b0b8b05f0d024fe0c6fb90c1d4b270d5ef20f95398d48a6aa165a0f",
+  "coarse": {
+    "evaluations": 3,
+    "solver_launches": 6,
+    "cache_hits": 0
+  },
+  "initial_fallback": {
+    "stage_id": "stage-1",
+    "solver_launches": 0,
+    "cache_hits": 4,
+    "qualifications": {
+      "CONDITIONALLY_FEASIBLE": 2
+    },
+    "failed_checks": {},
+    "calculation_issues": {},
+    "pareto": {
+      "FULLY_VERIFIED_FEASIBLE": [],
+      "CONDITIONALLY_FEASIBLE": [
+        "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05"
+      ]
+    },
+    "proposals": 14,
+    "evaluations": 2,
+    "rejected": {
+      "DUPLICATE": 12
+    },
+    "evaluated_sources": {
+      "INITIAL": 1,
+      "GLOBAL": 1
+    },
+    "imported": 0,
+    "cumulative": {
+      "stages": 1,
+      "proposals": 14,
+      "evaluations": 2,
+      "solver_launches": 0,
+      "cache_hits": 4
+    },
+    "global_pareto": {
+      "FULLY_VERIFIED_FEASIBLE": [],
+      "CONDITIONALLY_FEASIBLE": [
+        "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05"
+      ]
+    },
+    "best_objectives": {
+      "CONDITIONALLY_FEASIBLE": [
+        190875.7526279558
+      ]
+    },
+    "improved": true,
+    "stop_reason": "EVALUATION_LIMIT"
+  },
+  "solver_exit_codes": [
+    [
+      408,
+      408
+    ],
+    [
+      408,
+      408
+    ]
+  ],
+  "baseline": [
+    {
+      "stage_id": "stage-1",
+      "solver_launches": 10,
+      "cache_hits": 0,
+      "qualifications": {
+        "CONDITIONALLY_FEASIBLE": 5
+      },
+      "failed_checks": {},
+      "calculation_issues": {},
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:5415754d814d0cd75ec6887e27b6a6a459b14d643950ba91c44a3183e5485226",
+          "m50:13b6c2520c25fcf31834e292a9e6ad73d6afc64e941ba59cc7602c3e7bdab52f",
+          "m50:cea60330142e8b7caf080b82f8a9187457e014c0c5ce5e7402461b47d46fa275",
+          "m50:83295e65f1ac55788be53c3191d43fa4f3d82bf8c0bddf6a80398392dfedadea"
+        ]
+      },
+      "proposals": 5,
+      "evaluations": 5,
+      "rejected": {},
+      "evaluated_sources": {
+        "INITIAL": 5
+      },
+      "imported": 3,
+      "cumulative": {
+        "stages": 1,
+        "proposals": 5,
+        "evaluations": 5,
+        "solver_launches": 10,
+        "cache_hits": 0
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05",
+          "m50:13b6c2520c25fcf31834e292a9e6ad73d6afc64e941ba59cc7602c3e7bdab52f",
+          "m50:cea60330142e8b7caf080b82f8a9187457e014c0c5ce5e7402461b47d46fa275"
+        ]
+      },
+      "best_objectives": {
+        "CONDITIONALLY_FEASIBLE": [
+          190875.7526279558,
+          51.36
+        ]
+      },
+      "improved": true,
+      "stop_reason": "EVALUATION_LIMIT"
+    },
+    {
+      "stage_id": "stage-2",
+      "solver_launches": 7,
+      "cache_hits": 0,
+      "qualifications": {
+        "INFEASIBLE": 3,
+        "CONDITIONALLY_FEASIBLE": 2
+      },
+      "failed_checks": {
+        "model-stress-screen": 3
+      },
+      "calculation_issues": {},
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:47ee382d19b0a89c2ac5a16038fcd8fc959593110bc150fe6aade50c09b49184"
+        ]
+      },
+      "proposals": 5,
+      "evaluations": 5,
+      "rejected": {},
+      "evaluated_sources": {
+        "GLOBAL": 3,
+        "NEIGHBORHOOD": 2
+      },
+      "imported": 3,
+      "cumulative": {
+        "stages": 2,
+        "proposals": 10,
+        "evaluations": 10,
+        "solver_launches": 17,
+        "cache_hits": 0
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05",
+          "m50:13b6c2520c25fcf31834e292a9e6ad73d6afc64e941ba59cc7602c3e7bdab52f",
+          "m50:cea60330142e8b7caf080b82f8a9187457e014c0c5ce5e7402461b47d46fa275"
+        ]
+      },
+      "best_objectives": {
+        "CONDITIONALLY_FEASIBLE": [
+          190875.7526279558,
+          51.36
+        ]
+      },
+      "improved": false,
+      "stop_reason": "EVALUATION_LIMIT"
+    }
+  ],
+  "warm_replay": [
+    {
+      "stage_id": "stage-1",
+      "solver_launches": 0,
+      "cache_hits": 10,
+      "qualifications": {
+        "CONDITIONALLY_FEASIBLE": 5
+      },
+      "failed_checks": {},
+      "calculation_issues": {},
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:5415754d814d0cd75ec6887e27b6a6a459b14d643950ba91c44a3183e5485226",
+          "m50:13b6c2520c25fcf31834e292a9e6ad73d6afc64e941ba59cc7602c3e7bdab52f",
+          "m50:cea60330142e8b7caf080b82f8a9187457e014c0c5ce5e7402461b47d46fa275",
+          "m50:83295e65f1ac55788be53c3191d43fa4f3d82bf8c0bddf6a80398392dfedadea"
+        ]
+      },
+      "proposals": 5,
+      "evaluations": 5,
+      "rejected": {},
+      "evaluated_sources": {
+        "INITIAL": 5
+      },
+      "imported": 3,
+      "cumulative": {
+        "stages": 1,
+        "proposals": 5,
+        "evaluations": 5,
+        "solver_launches": 0,
+        "cache_hits": 10
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05",
+          "m50:13b6c2520c25fcf31834e292a9e6ad73d6afc64e941ba59cc7602c3e7bdab52f",
+          "m50:cea60330142e8b7caf080b82f8a9187457e014c0c5ce5e7402461b47d46fa275"
+        ]
+      },
+      "best_objectives": {
+        "CONDITIONALLY_FEASIBLE": [
+          190875.7526279558,
+          51.36
+        ]
+      },
+      "improved": true,
+      "stop_reason": "EVALUATION_LIMIT"
+    },
+    {
+      "stage_id": "stage-2",
+      "solver_launches": 0,
+      "cache_hits": 7,
+      "qualifications": {
+        "INFEASIBLE": 3,
+        "CONDITIONALLY_FEASIBLE": 2
+      },
+      "failed_checks": {
+        "model-stress-screen": 3
+      },
+      "calculation_issues": {},
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:47ee382d19b0a89c2ac5a16038fcd8fc959593110bc150fe6aade50c09b49184"
+        ]
+      },
+      "proposals": 5,
+      "evaluations": 5,
+      "rejected": {},
+      "evaluated_sources": {
+        "GLOBAL": 3,
+        "NEIGHBORHOOD": 2
+      },
+      "imported": 3,
+      "cumulative": {
+        "stages": 2,
+        "proposals": 10,
+        "evaluations": 10,
+        "solver_launches": 0,
+        "cache_hits": 17
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05",
+          "m50:13b6c2520c25fcf31834e292a9e6ad73d6afc64e941ba59cc7602c3e7bdab52f",
+          "m50:cea60330142e8b7caf080b82f8a9187457e014c0c5ce5e7402461b47d46fa275"
+        ]
+      },
+      "best_objectives": {
+        "CONDITIONALLY_FEASIBLE": [
+          190875.7526279558,
+          51.36
+        ]
+      },
+      "improved": false,
+      "stop_reason": "EVALUATION_LIMIT"
+    }
+  ],
+  "expansion": [
+    {
+      "stage_id": "stage-1",
+      "solver_launches": 2,
+      "cache_hits": 0,
+      "qualifications": {
+        "CONDITIONALLY_FEASIBLE": 1
+      },
+      "failed_checks": {},
+      "calculation_issues": {},
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:0a2370e68abf09bd927354c0a6591c5077bf5049ea511f543223b5baf161a6b0"
+        ]
+      },
+      "proposals": 1,
+      "evaluations": 1,
+      "rejected": {},
+      "evaluated_sources": {
+        "INITIAL": 1
+      },
+      "imported": 0,
+      "cumulative": {
+        "stages": 1,
+        "proposals": 1,
+        "evaluations": 1,
+        "solver_launches": 2,
+        "cache_hits": 0
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:0a2370e68abf09bd927354c0a6591c5077bf5049ea511f543223b5baf161a6b0"
+        ]
+      },
+      "best_objectives": {
+        "CONDITIONALLY_FEASIBLE": [
+          203349.0092815601
+        ]
+      },
+      "improved": true,
+      "stop_reason": "EVALUATION_LIMIT"
+    },
+    {
+      "stage_id": "stage-2",
+      "solver_launches": 0,
+      "cache_hits": 2,
+      "qualifications": {
+        "CONDITIONALLY_FEASIBLE": 1
+      },
+      "failed_checks": {},
+      "calculation_issues": {},
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05"
+        ]
+      },
+      "proposals": 2,
+      "evaluations": 1,
+      "rejected": {
+        "DUPLICATE": 1
+      },
+      "evaluated_sources": {
+        "NEIGHBORHOOD": 1
+      },
+      "imported": 0,
+      "cumulative": {
+        "stages": 2,
+        "proposals": 3,
+        "evaluations": 2,
+        "solver_launches": 2,
+        "cache_hits": 2
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05"
+        ]
+      },
+      "best_objectives": {
+        "CONDITIONALLY_FEASIBLE": [
+          190875.7526279558
+        ]
+      },
+      "improved": true,
+      "stop_reason": "EVALUATION_LIMIT"
+    },
+    {
+      "stage_id": "stage-3",
+      "solver_launches": 0,
+      "cache_hits": 0,
+      "qualifications": {},
+      "failed_checks": {},
+      "calculation_issues": {},
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": []
+      },
+      "proposals": 24,
+      "evaluations": 0,
+      "rejected": {
+        "DUPLICATE": 24
+      },
+      "evaluated_sources": {},
+      "imported": 0,
+      "cumulative": {
+        "stages": 3,
+        "proposals": 27,
+        "evaluations": 2,
+        "solver_launches": 2,
+        "cache_hits": 2
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": [
+          "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05"
+        ]
+      },
+      "best_objectives": {
+        "CONDITIONALLY_FEASIBLE": [
+          190875.7526279558
+        ]
+      },
+      "improved": false,
+      "stop_reason": "PROPOSAL_LIMIT"
+    }
+  ],
+  "life_threshold": [
+    {
+      "stage_id": "stage-1",
+      "solver_launches": 0,
+      "cache_hits": 1,
+      "qualifications": {
+        "INFEASIBLE": 1
+      },
+      "failed_checks": {
+        "research-life": 1
+      },
+      "calculation_issues": {},
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": []
+      },
+      "proposals": 1,
+      "evaluations": 1,
+      "rejected": {},
+      "evaluated_sources": {
+        "INITIAL": 1
+      },
+      "imported": 0,
+      "cumulative": {
+        "stages": 1,
+        "proposals": 1,
+        "evaluations": 1,
+        "solver_launches": 0,
+        "cache_hits": 1
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": []
+      },
+      "best_objectives": {},
+      "improved": false,
+      "stop_reason": "EVALUATION_LIMIT"
+    },
+    {
+      "stage_id": "stage-2",
+      "solver_launches": 0,
+      "cache_hits": 1,
+      "qualifications": {
+        "INFEASIBLE": 1
+      },
+      "failed_checks": {
+        "research-life": 1
+      },
+      "calculation_issues": {},
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": []
+      },
+      "proposals": 2,
+      "evaluations": 1,
+      "rejected": {
+        "DUPLICATE": 1
+      },
+      "evaluated_sources": {
+        "NEIGHBORHOOD": 1
+      },
+      "imported": 0,
+      "cumulative": {
+        "stages": 2,
+        "proposals": 3,
+        "evaluations": 2,
+        "solver_launches": 0,
+        "cache_hits": 2
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": []
+      },
+      "best_objectives": {},
+      "improved": false,
+      "stop_reason": "EVALUATION_LIMIT"
+    }
+  ],
+  "solver_exit": [
+    {
+      "stage_id": "stage-1",
+      "solver_launches": 2,
+      "cache_hits": 0,
+      "qualifications": {
+        "CALCULATION_INVALID": 1
+      },
+      "failed_checks": {},
+      "calculation_issues": {
+        "PROCESS_NONZERO_EXIT": 2
+      },
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": []
+      },
+      "proposals": 1,
+      "evaluations": 1,
+      "rejected": {},
+      "evaluated_sources": {
+        "INITIAL": 1
+      },
+      "imported": 0,
+      "cumulative": {
+        "stages": 1,
+        "proposals": 1,
+        "evaluations": 1,
+        "solver_launches": 2,
+        "cache_hits": 0
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": []
+      },
+      "best_objectives": {},
+      "improved": false,
+      "stop_reason": "EVALUATION_LIMIT"
+    },
+    {
+      "stage_id": "stage-2",
+      "solver_launches": 2,
+      "cache_hits": 0,
+      "qualifications": {
+        "CALCULATION_INVALID": 1
+      },
+      "failed_checks": {},
+      "calculation_issues": {
+        "PROCESS_NONZERO_EXIT": 2
+      },
+      "pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": []
+      },
+      "proposals": 2,
+      "evaluations": 1,
+      "rejected": {
+        "DUPLICATE": 1
+      },
+      "evaluated_sources": {
+        "GLOBAL": 1
+      },
+      "imported": 0,
+      "cumulative": {
+        "stages": 2,
+        "proposals": 3,
+        "evaluations": 2,
+        "solver_launches": 4,
+        "cache_hits": 0
+      },
+      "global_pareto": {
+        "FULLY_VERIFIED_FEASIBLE": [],
+        "CONDITIONALLY_FEASIBLE": []
+      },
+      "best_objectives": {},
+      "improved": false,
+      "stop_reason": "EVALUATION_LIMIT"
+    }
+  ]
+}
