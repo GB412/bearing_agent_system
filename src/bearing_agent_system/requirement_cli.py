@@ -48,6 +48,8 @@ def main() -> None:
             print(f"需求版本 {turn.brief.revision} · 已更新 {'、'.join(turn.changed)}")
         for edit in turn.rejected:
             print(f"待核对 {edit.field} · {edit.reason}")
+        if turn.ready_for_design and turn.pending_design_bounds:
+            print(f"设计阶段待确定有限边界 · {'、'.join(turn.pending_design_bounds)}")
         if turn.ready_for_design and args.out:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(turn.brief.model_dump_json(indent=2) + "\n", encoding="utf-8")

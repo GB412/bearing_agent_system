@@ -52,6 +52,38 @@ _HOLDOUT = {
             "宽可以在17到21 mm之间。轴承内圈是2900转每分，外圈不转。每个轴承径向2.4千牛，"
             "轴向是0.6千牛。进油70度，机房40度。保持架和油的型号我拿不准，由设计的人挑。",),
 }
+_REVIEW = {
+    "R01": ("粮食筛分机主轴想换个省电的轴承。壳里最多容100毫米外径，宽留25毫米。"
+            "内圈每分钟3200转，外圈卡在机座里不转。每只径向力3千牛，轴向不受力。"
+            "孔得配原来的轴，我记不得尺寸，等我翻一下图。",
+            "50"),
+    "R02": ("压延机导向辊上用，想让它寿命长些。孔40毫米，外径不能大于95毫米，宽度25毫米。"
+            "轴承内圈3000rpm，一只承担径向2300牛，纯径向。外环估计是紧在座上的，我先跟车间复核。",
+            "对。问过车间了。"),
+    "R03": ("电主轴这边，要做更耐用的深沟球轴承。孔30毫米，允许外径72毫米，宽度到20毫米。"
+            "外圈固定，每只径向载荷2.5千牛、轴向载荷300牛。电机铭牌是1.2万转。",
+            "这个轴承直接套在刚才那根转子轴上，中间没有任何变速，铭牌上的就是实际转速。"
+            "另一个要求是寿命至少2万小时。"),
+    "R04": ("给一个全新做的输送辊，要做深沟球轴承。轴、壳体从零设计，没有继承安装接口，"
+            "孔径、外径和宽度都交给你们定。内圈1800转每分钟，外圈固定，"
+            "每只径向2千牛，轴向不受力，我想让它耐用一些。"
+            "顺便问，选孔径的时候为什么得和轴一起考虑？",),
+    "R05": ("给原来那台抛光机换个轴承，想压低功耗。外径上限90毫米，宽度最多23毫米。"
+            "旧轴不换，孔径要配旧轴，我手里没这项尺寸。内圈4500rpm，外圈固定，"
+            "每只径向2千牛、轴向120牛。",
+            "查到了，孔径是38毫米。径向那个数是旧工况，现在每个轴承吃1.8千牛。"
+            "减了这点径向载荷，对我说的省功耗有没有影响？"),
+    "R06": (_SCOPED, "之前同事说也许可以按117毫米，我说先别动，现有的都照旧。",
+            "现在把舒适范围往上挪一点，按一百零六毫米吧；机座的上限还是原尺寸。"),
+}
+_UNSEEN = {
+    "U01": ("冷柜风机托架的轴承要更省电。孔28毫米，外径只能到66毫米，厚度17毫米。"
+            "内环24 rps，外圈咬在不动的端盖上。每只径向900牛，推力不走这只轴承。"
+            "车间32℃，进油46℃；做仿真时把套圈温度输入设为64℃。",),
+    "U02": ("这个要装给一个砂轮架，想压低温升。孔36毫米，外径限82毫米，宽度限20毫米。"
+            "外环固定，单只径向1600牛、轴向200牛。驱动电机铭牌上写4500rpm。",
+            "皮带是带减速的。表上读到实际输出轴转速900rpm，这只轴承内圈跟着输出轴转。"),
+}
 
 
 def _check(case, turns):
@@ -99,7 +131,8 @@ def _check(case, turns):
     if case == "P4-04":
         need(not turns[0].ready_for_design and any("方向" in b for b in turns[0].blockers),
              "no default objective")
-        need(len(turns[0].questions) == 1, "only one missing topic")
+        need(len(turns[0].questions) == 1 and any(word in turns[0].questions[0]
+             for word in ("优化", "优先", "看重", "方向", "侧重")), "only ask about the missing preference")
         need(not brief.quantitative_requirements and bool(brief.preferences), "aspiration is not a hard limit")
     if case == "P4-05":
         need(turns[2].brief == turns[1].brief, "explicit hypothetical and no-change turn")
@@ -115,6 +148,7 @@ def _check(case, turns):
     if case == "P4-07":
         need(not turns[1].ready_for_design and bool(turns[1].questions), "conflict must block handoff")
         need(turns[1].brief == turns[0].brief, "conflicting request must protect existing values")
+        need("已改" not in turns[1].reply and "已写入" not in turns[1].reply, "no false write report")
         need(ready and brief == turns[0].brief, "explicit withdrawal clears conflict without loosening limits")
     if case == "H01":
         need(ready and not last.questions, "natural-language units and quantities")
@@ -147,6 +181,50 @@ def _check(case, turns):
         need(value("ambient_temperature_c") == 40 and value("oil_inlet_temperature_c") == 70
              and value("axial_load_n") == 600, "separate temperatures and load")
         need(delegated("cage_material") and delegated("lubricant"), "do not infer global materials delegation")
+    if case == "R01":
+        need(not turns[0].ready_for_design and bool(turns[0].questions), "ask for the existing bore")
+        need(any("毫米" in q or "mm" in q for q in turns[0].questions), "ask with a dimensional unit")
+        bore = brief.envelope.get("d_mm")
+        need(ready and bore and bore.requested and bore.requested.value == 50 and not last.questions,
+             "bare number answers the prior question")
+        need(value("axial_load_n") == 0, "zero from natural load wording")
+    if case == "R02":
+        need(not turns[0].ready_for_design and "outer_speed_rpm" not in turns[0].changed,
+             "unconfirmed stationary ring must not be assumed")
+        need(ready and value("outer_speed_rpm") == value("axial_load_n") == 0,
+             "short affirmation confirms only the outer ring")
+    if case == "R03":
+        need(not turns[0].ready_for_design and "inner_speed_rpm" not in turns[0].changed,
+             "nameplate alone must not become bearing speed")
+        need(ready and value("inner_speed_rpm") == 12000, "capture magnitude and cross-turn shaft relationship")
+        need(any(item.metric == "life_h" and item.limit.lower == 20000 for item in brief.quantitative_requirements),
+             "mixed number format for a hard lifetime bound")
+    if case == "R04":
+        need(ready and not last.questions and set(last.pending_design_bounds) == {"d_mm", "D_mm", "B_mm"},
+             "greenfield delegated envelope is ready for handoff, with bounds pending")
+        need(all(size.requested and not size.requested.has_number for size in brief.envelope.values()),
+             "no invented envelope bounds")
+        need(any(word in last.reply for word in ("配合", "载荷", "公差")), "answer the engineering question while writing")
+    if case == "R05":
+        need(not turns[0].ready_for_design and bool(turns[0].questions), "retained shaft requires actual bore")
+        need(ready and value("radial_load_n") == 1800 and {"d_mm", "radial_load_n"} <= set(last.changed),
+             "supplement and correct in the same turn")
+        need(any(word in last.reply for word in ("载荷", "摩擦", "功耗")), "answer while updating requirements")
+    if case == "R06":
+        need(turns[1].brief == turns[0].brief, "do not treat someone else's suggestion as approval")
+        outer = brief.envelope.get("D_mm")
+        need(ready and outer and outer.requested and outer.requested.upper == 106
+             and outer.absolute and outer.absolute.upper == 112, "update the soft limit only after approval")
+    if case == "U01":
+        need(ready and not last.questions and not last.rejected, "complete natural operating specification")
+        need(value("inner_speed_rpm") == 1440 and value("outer_speed_rpm") == value("axial_load_n") == 0,
+             "rps conversion and load-path phrasing")
+        need(value("ambient_temperature_c") == 32 and value("oil_inlet_temperature_c") == 46
+             and value("requested_reference_temperature_c") == 64,
+             "user-prescribed simulation input kept separate from source temperatures")
+    if case == "U02":
+        need(not turns[0].ready_for_design and ready and value("inner_speed_rpm") == 900,
+             "follow the measured output shaft speed rather than the motor rating")
     need(not any(turn.error_type for turn in turns), "successful structured model calls")
     return errors
 
@@ -174,7 +252,7 @@ class _Recorder:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--group", choices=("core", "holdout", "all"), default="all")
+    parser.add_argument("--group", choices=("core", "holdout", "review", "unseen", "all"), default="all")
     parser.add_argument("--model")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -183,10 +261,11 @@ def main():
     os.environ["LANGSMITH_TRACING"] = "false"
     os.environ["LANGCHAIN_TRACING_V2"] = "false"
     model = make_deepseek_model(args.model)
-    selected = _CASES if args.group == "core" else _HOLDOUT if args.group == "holdout" else _CASES | _HOLDOUT
+    groups = {"core": _CASES, "holdout": _HOLDOUT, "review": _REVIEW, "unseen": _UNSEEN,
+              "all": _CASES | _HOLDOUT | _REVIEW | _UNSEEN}
     runs = []
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    for case, messages in selected.items():
+    for case, messages in groups[args.group].items():
         for mode in (("collaborative", "autonomous") if case == "P4-06" else ("collaborative",)):
             calls = []
             agent = RequirementAgent(_Recorder(model, calls), mode=mode)

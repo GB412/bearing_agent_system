@@ -27,6 +27,8 @@ RequirementMetric = Literal[
 class UserSource(TaskModel):
     turn: int
     message: Text
+    quote: Text | None = None
+    context_quote: Text | None = None
 
 
 class Statement(TaskModel):
@@ -98,11 +100,19 @@ class RequirementBrief(TaskModel):
     quantitative_requirements: tuple[QuantitativeRequirement, ...] = ()
     preferences: tuple[Statement, ...] = ()
 
+    def pending_design_bounds(self) -> tuple[Dimension, ...]:
+        """Envelope dimensions explicitly left for Design Agent to bound."""
+        return tuple(key for key, size in self.envelope.items()
+                     if size.requested and size.requested.authority == Authority.AGENT_DECIDED)
+
 
 class ProposedEdit(Quantity):
     """Untrusted, current-turn JSON update proposed by the model."""
 
     field: Text
+    quote: Text
+    context_quote: Text | None = None
+    implicit_zero: bool = False
     operation: Literal["set", "replace", "remove"] = "set"
     case: Text | None = None
     scope: Literal["active", "absolute"] = "active"
@@ -111,7 +121,6 @@ class ProposedEdit(Quantity):
     text: Text | None = None
     target: Text | None = None
     options: tuple[Text, ...] = ()
-    zero_evidence: Text | None = None
 
 
 class Clarification(TaskModel):
@@ -125,13 +134,14 @@ class TurnDraft(TaskModel):
     resolve_conflicts: tuple[Dimension, ...] = ()
     clarification: Clarification | None = None
     clarification_resolved: bool = False
+    resolution_quote: Text | None = None
     reply: str = ""
 
     @field_validator("questions", mode="before")
     @classmethod
     def question_text(cls, value):
         if isinstance(value, list):
-            return [item.get("text") if isinstance(item, dict) else item for item in value]
+            return [item.get("text") or item.get("question") if isinstance(item, dict) else item for item in value]
         return value
 
 
@@ -144,6 +154,7 @@ class RequirementTurn(TaskModel):
     brief: RequirementBrief
     ready_for_design: bool
     blockers: tuple[str, ...]
+    pending_design_bounds: tuple[Dimension, ...] = ()
     questions: tuple[str, ...] = ()
     reply: str
     changed: tuple[str, ...] = ()
