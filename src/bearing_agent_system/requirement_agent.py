@@ -41,7 +41,7 @@ _LOADS = ("radial_load_n", "axial_load_n")
 _THERMAL = ("ambient_temperature_c", "oil_inlet_temperature_c",
             "bearing_temperature_c", "requested_reference_temperature_c")
 _METRIC_UNITS = dict(zip(_METRICS, ("h", "W", "MPa", "degC", "mm", "mm", "N"), strict=True))
-_KEY_FIELDS = (*_DIMS, *_SPEEDS, *_LOADS, *_METRICS, *_CHOICES, *_INTERNAL, "application", "preference")
+_KEY_FIELDS = (*_DIMS, *_OPERATING, *_METRICS, *_CHOICES, *_INTERNAL, "application", "preference")
 _ALIASES = {
     unit: unicodedata.normalize("NFKC", unit) for group in UNIT_FACTORS.values() for unit in group
 }

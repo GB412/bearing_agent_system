@@ -337,6 +337,28 @@ def test_short_answer_to_failed_load_clarification_uses_its_field_and_unit():
     assert corrected.brief.operating["default"].facts["axial_load_n"].value == 650
 
 
+@pytest.mark.parametrize("field", [
+    "ambient_temperature_c", "oil_inlet_temperature_c", "bearing_temperature_c",
+    "requested_reference_temperature_c", "unspecified_temperature_c",
+])
+def test_failed_temperature_revision_blocks_handoff_until_same_field_is_corrected(field):
+    baseline_edits = [edit for edit in _EDITED if edit["field"] != field]
+    agent = RequirementAgent(_Model(
+        _turn(*baseline_edits, _num(field, 45, "degC", quote="该温度45℃")),
+        _turn(_num(field, 60, "W", operation="replace")),
+        _turn(),
+        _turn(_num(field, 60, "degC", operation="replace")),
+    ))
+    original = agent.respond(_MESSAGE + "该温度45℃。")
+    rejected = agent.respond("刚才该温度应该改成60W。")
+    assert original.ready_for_design and rejected.brief == original.brief
+    assert rejected.rejected and rejected.questions and not rejected.ready_for_design
+    assert not agent.respond("其余要求不变。").ready_for_design
+    corrected = agent.respond("单位写错了，该温度实际是60℃。")
+    assert corrected.ready_for_design and corrected.changed == (field,)
+    assert corrected.brief.operating["default"].facts[field].value == 60
+
+
 @pytest.mark.parametrize(("field", "unit", "case"), [
     ("D_mm", "mm", None),
     ("d_mm", "cm", None),
