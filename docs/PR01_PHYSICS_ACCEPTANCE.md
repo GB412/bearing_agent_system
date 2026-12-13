@@ -16,7 +16,9 @@
 
 现有 CSV 条目标为 `LEGACY_UNVERIFIED`。其中“高碳铬轴承钢”的 52 GPa 和 7340 kg/m³ 与默认表锡基合金行相同，“氮化硅”的 71 GPa 和 2770 kg/m³ 与默认表铝合金行相同。保留原始行供追溯和回归。当前实算新材料案例仍保留旧保持架材料、轴与壳体设置和模板的疲劳模型参数，因此该案例也不代表整套轴承已校准。
 
-**正式设计的材料准入。** 结构化计算的 `--require-sourced-materials`（Python 为 `DGBProfile(require_sourced_materials=True)`）在生成最终 DATA、查询缓存及启动 EXE 之前检查所有部件。它拒绝 `LEGACY_UNVERIFIED` 的目录记录以及 `INHERITED_UNVERIFIED` 的模板材料（含未指定的轴和壳体）。未来正式寻优须默认启用此检查并独立验证所选物性在该工况的适用性。`SOURCED_NOMINAL` 只代表名义值有据可查。现有材料集合尚不足以使整套基准通过正式准入，缺项保持待核实。历史 CLI、原始 DATA 重放和现有 Direct Search 可继续用于原样回归；带未核定来源的结构化输入标为 `REGRESSION_OR_EXPLORATION_ONLY`，其排名不能当作正式设计结果。原始 DATA 不携带物性来源，统一按重放证据使用。
+**有出处的载荷算例。** 现用表中“中碳合金钢碳”的六项物性与默认表的“钛合金”完全相同。轴、壳体在参考模板中共用 C# `Material` 构造函数的默认值。历史配置保留作回归。在单独的研究算例中，内外圈和钢球选 `material:100Cr6-IBC`，保持架、轴和壳体显式选 `material:C45-OVAKO`。C45 采用厂家典型值，密度 7800 kg/m³、弹性模量 210 GPa、泊松比 0.3、20–300 ℃ 平均线膨胀系数 12×10⁻⁶/K。比热 470 J/(kg·K) 与室温导热系数 42.5 W/(m·K) 为厂家范围的中点，分别对应 460–480 和 40–45。这是研究算例的明确选材，实际齿轮箱牌号仍须查图纸。 [Ovako C45 物性表](https://steelnavigator.ovako.com/steel-grades/c45/pdf?variantIDs=136#page=2)
+
+**正式设计的材料准入。** 结构化计算的 `--require-sourced-materials`（Python 为 `DGBProfile(require_sourced_materials=True)`）在生成最终 DATA、查询缓存及启动 EXE 之前检查所有部件，拒绝 `LEGACY_UNVERIFIED` 及 `INHERITED_UNVERIFIED`。轴和壳体分别通过 `--shaft-material-id` 和 `--housing-material-id` 显式传入。上述研究配置的六个部件均通过名义物性来源检查，清单标明 `bulk_properties_only`。模板继承的磨损、硬度、疲劳参数及实际服役适用性仍未核定。未来正式寻优须默认启用此检查并核对工况适用性。历史 CLI、原始 DATA 重放和现有 Direct Search 可用于原样回归。未核定来源的结构化输入标为 `REGRESSION_OR_EXPLORATION_ONLY`，其排名仅供对照。
 
 目录油品在规定工作温度下换算出的动力黏度（Pa·s）仅在对应界面的选项为 2 时写入 `rec 10.6` 的 `pocVis`（保持架兜孔）和 `gsVis`（保持架—套圈引导面）。基准 OUT 第 178–179 行分别打印 Cage Pocket 和 Cage/Race Land。目录派生的密度、比热等只记录，未覆盖滚道油模型或换热配置。VG32、VG46 两组均打印 `MIL-L-7808`。当前只能比较目录黏度输入对上述界面和同一混合配置总功耗的影响。滚道牵引、膜厚、接触温度及寿命修正对所选目录油品的适用性待验证。准静态给定套圈温度不能替代整体稳态温度预测。
 
@@ -58,7 +60,7 @@ $reference = 'D:/RotorStudio/robas_dgb_validation/runs/agent_only_acceptance/fin
   --out 'D:/RotorStudio/bearing_mvp_acceptance/pr01_replay_new'
 ```
 
-每次使用尚不存在的输出目录。最终复算覆盖 13 个 CLI 请求，含 11 次真实 EXE 调用，其中 9 次退出 0、2 次退出 408。其余两次分别为独立进程命中缓存，以及在预热缓存存在时仍拒绝未核定材料的正式准入请求。
+每次使用尚不存在的输出目录。最终复算覆盖 14 个 CLI 请求，含 12 次真实 EXE 调用，其中 10 次退出 0、2 次退出 408。其余两次分别为独立进程命中缓存，以及在预热缓存存在时仍拒绝未核定材料的准入请求。
 
 | 对照 | 真实观察 |
 |---|---|
@@ -67,13 +69,14 @@ $reference = 'D:/RotorStudio/robas_dgb_validation/runs/agent_only_acceptance/fin
 | 工作游隙核查 | 基准 DIA PLAY 为 0。原始配合 10/50 μm，OUT 工作配合 143.1/−12.21 μm，工作游隙 `−1.123E−04 m`，即 −112.3 μm。给定室温 298.15 K、固体 353.15 K。单独输入游隙 5 μm，工作游隙变为 −107.3 μm。外圈输入配合归零时变为 −104.6 μm；内圈归零时 OUT 工作内圈配合为 −62.21 μm，工作游隙在打印精度下保持 −112.3 μm。上述核对证实字段和单位，未反推 EXE 内部接触或热配合公式，也未改动基准。 |
 | VG32 → VG46 | 两个保持架界面黏度从约 0.00718 增至 0.00949 Pa·s。功耗由 23.23 增至 28.82 W，滚道模型仍显示 MIL-L-7808。 |
 | 套圈和球使用 100Cr6-IBC | 正式入口实算退出 0，功耗 86.20 W，内圈峰值 2229 MPa，工作游隙 −55.38 μm。该对照说明物性进入求解并显著影响结果。未用这些数字声称精度、物性校准完成或方案合格。 |
+| 研究算例六个部件的名义物性均有来源 | 用同样几何、温度和载荷，对套圈及球使用 100Cr6-IBC，对保持架、轴和壳体使用 C45-OVAKO。严格准入通过，OUT 回显前三个部件为 7830 kg/m³，后三个为 7800 kg/m³。EXE 退出 0，功耗 83.58 W，内圈/外圈峰值应力 2213 / 1676 MPa，工作游隙 −53.53 μm。收敛仍为 UNKNOWN，工程状态为 UNASSESSED。 |
 | 缓存 | 同一 DATA 再次提交时返回 HIT，指向原始回执，不产生新的进程日志。单工况输入或求解器身份变化的缓存失效另有覆盖。 |
 | 非零退出 | 同基准设置初始游隙 25 μm，两次均为 MISS 并分别退出 408。部分 OUT、DATA、求解回执及含 HG1S 越界的进程日志保留，两个请求均无可用指标。 |
 
-最终本机证据目录为 `D:/RotorStudio/bearing_mvp_acceptance/pr01_final_1797149960570`，`acceptance.json` 逐项记录命令、退出状态、EXE 哈希、缓存和文件路径。此前的 `pr01_1797149018188` 和基准审查目录仍可用于对照。
+最终本机证据目录为 `D:/RotorStudio/bearing_mvp_acceptance/pr01_sourced_1797151273681`，`acceptance.json` 逐项记录命令、退出状态、EXE 哈希、缓存和文件路径。此前的收尾实算与基准审查目录仍可用于对照。
 
 ## 软件回归与自审
 
-Windows 本机设置 `ROBAS_DGB_REFERENCE_DATA` 为上述模板后，运行 `python -B -m pytest -p no:cacheprovider -m 'not live' -q`，433 项通过，5 项付费 API 测试未执行，17 条依赖弃用提示。`ruff check --no-cache .` 与 `git diff --check` 通过。自动化夹具用于验证模板映射、解析、材料准入和损坏缓存等分支，真实 EXE 证据见上表。
+Windows 本机设置 `ROBAS_DGB_REFERENCE_DATA` 为上述模板后，运行 `python -B -m pytest -p no:cacheprovider -m 'not live' -q`，434 项通过，5 项付费 API 测试未执行，17 条依赖弃用提示。`ruff check --no-cache .` 与 `git diff --check` 通过。自动化夹具用于验证模板映射、解析、材料准入和损坏缓存等分支，真实 EXE 证据见上表。
 
 自审核对了输入字段、单位、原始文件哈希与 408 分支。消除了原有材料写入两份循环及寿命哨兵的重复处理。现有几何、搜索和流程入口均予复用。可由后续阶段调用当前单工况接口；候选资格、多工况目标聚合、优化与 Agent 调度属于后续 PR。本报告交由用户验收。

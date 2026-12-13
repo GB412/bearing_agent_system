@@ -194,6 +194,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--free-clearance-um", type=float, help="RoBAS freeIntCls in micrometres")
     parser.add_argument("--outer-fit-um", type=float, help="Signed RoBAS raceFit1 in micrometres")
     parser.add_argument("--inner-fit-um", type=float, help="Signed RoBAS raceFit2 in micrometres")
+    parser.add_argument("--shaft-material-id", help="Catalog material ID for the shaft")
+    parser.add_argument("--housing-material-id", help="Catalog material ID for the housing")
     parser.add_argument("--require-sourced-materials", action="store_true",
                         help="Reject unverified CSV and inherited material records before solving")
     args = parser.parse_args(argv)
@@ -201,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
                   cache_dir=args.cache_dir)
     profile = DGBProfile(free_clearance_um=args.free_clearance_um, outer_fit_um=args.outer_fit_um,
                          inner_fit_um=args.inner_fit_um,
+                         shaft_material_id=args.shaft_material_id,
+                         housing_material_id=args.housing_material_id,
                          require_sourced_materials=args.require_sourced_materials)
     try:
         if args.brief:

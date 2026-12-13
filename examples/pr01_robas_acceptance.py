@@ -38,6 +38,7 @@ def main():
             for part in path.split("."):
                 section = section[part]
             section["value"] = value
+            section["source"] = {"kind": "system", "ref": "PR-01 controlled test case"}
         write(folder / "brief.json", case)
         write(folder / "candidate.json", candidate | (candidate_changes or {}))
         command = [sys.executable, "-X", "utf8", "-B", "-m", "bearing_agent_system.robas_solve",
@@ -94,13 +95,14 @@ def main():
     assert first_ball["inner"]["outer_contact_edge_depth"]["value"] == 0.003067
     assert first_ball["outer"]["inner_contact_edge_chord"]["value"] == -0.003432
 
+    bearing_steel = {f"engineering.materials.{part}_id": "material:100Cr6-IBC"
+                     for part in ("inner_ring", "outer_ring", "ball")}
     for name, changes, geom in (
         ("radial_5500n", {"operating.radial_load_n": 5500}, None),
         ("speed_6600rpm", {"operating.inner_speed_rpm": 6600}, None),
         ("pitch_76mm", None, {"Dpw_mm": 76}),
         ("oil_VG46", {"engineering.lubrication.lubricant_id": "lubricant:VG46"}, None),
-        ("ibc_100cr6", {f"engineering.materials.{part}_id": "material:100Cr6-IBC"
-                        for part in ("inner_ring", "outer_ring", "ball")}, None),
+        ("ibc_100cr6", bearing_steel, None),
     ):
         result = run(name, brief_changes=changes, candidate_changes=geom)
         assert result["input_sha256"] != base["input_sha256"] and result["solver_launched_for_request"]
@@ -116,6 +118,24 @@ def main():
     assert materials["rec 8.3"]["status"] == "INHERITED_UNVERIFIED"
     # This request would otherwise hit the already populated baseline cache.
     run("sourced_policy_refuses_legacy", profile=("--require-sourced-materials",), expected_exit=2)
+    steel = "material:C45-OVAKO"
+    research = run(
+        "sourced_research",
+        brief_changes=bearing_steel | {"engineering.cage.material_id": steel},
+        profile=("--require-sourced-materials", "--shaft-material-id", steel,
+                 "--housing-material-id", steel),
+    )
+    assert research["solver_launched_for_request"]
+    research_dir = Path(research["run_directory"])
+    manifest = read(research_dir / "input_manifest.json")
+    assert manifest["material_use"] == "SOURCED_NOMINAL_ONLY"
+    assert not manifest["inherited_material_records"]
+    assert len(manifest["material_sources_by_record"]) == 6
+    assert all(m["status"] == "SOURCED_NOMINAL"
+               for m in manifest["material_sources_by_record"].values())
+    lines = (research_dir / "OUT.txt").read_text(encoding="utf-8").splitlines()
+    density = next(line for line in lines if line.lstrip().startswith("DENSITY "))
+    assert [float(token.rstrip("^")) for token in density.split()[-6:]] == [7830] * 3 + [7800] * 3
 
     for field, value, output_um in (("free-clearance", 5, -107.3),
                                     ("outer-fit", 0, -104.6), ("inner-fit", 0, -112.3)):

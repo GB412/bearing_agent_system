@@ -214,15 +214,25 @@ _MATERIAL_COLUMNS = {
     "conductivity": "heatConductivity(w/m/k)",
 }
 
-# IBC, TI-I-5010.3, §6.1, p. 70. Nominal bulk properties of vacuum-degassed,
-# fine-grain 100Cr6 rolling-bearing steel. No mapping from old catalog names.
-_IBC_100CR6_SOURCE = (
-    "https://www.ibc-waelzlager.com/images/PDF/Kataloge/EN/"
-    "05_IBC%20Prec.%20Roll.%20Bear.%20for%20Ball%20Screws_TI-I-5010.3.pdf#page=71"
-)
-_IBC_100CR6 = {
-    "density": 7830.0, "elasticModules": 208e9, "poissonRatio": 0.3,
-    "thermalExpansion": 12e-6, "specificHeat": 470.0, "conductivity": 46.0,
+# Only the bulk properties written by _MATERIAL_COLUMNS are covered.
+# This catalog is explicit and does not alias names from the legacy CSV.
+_SOURCED_MATERIALS = {
+    "100Cr6-IBC": (
+        ("rec 8.1", "rec 8.2.1", "rec 8.2.2"),
+        "https://www.ibc-waelzlager.com/images/PDF/Kataloge/EN/"
+        "05_IBC%20Prec.%20Roll.%20Bear.%20for%20Ball%20Screws_TI-I-5010.3.pdf#page=71",
+        "IBC TI-I-5010.3 §6.1, nominal bulk properties of rolling elements and rings",
+        {"density": 7830.0, "elasticModules": 208e9, "poissonRatio": 0.3,
+         "thermalExpansion": 12e-6, "specificHeat": 470.0, "conductivity": 46.0},
+    ),
+    "C45-OVAKO": (
+        ("rec 8.3", "rec 8.4", "rec 8.5"),
+        "https://steelnavigator.ovako.com/steel-grades/c45/",
+        "Ovako C45 typical bulk properties; CTE averaged over 20–300 °C; "
+        "specific heat and room-temperature conductivity use the published range midpoints",
+        {"density": 7800.0, "elasticModules": 210e9, "poissonRatio": 0.3,
+         "thermalExpansion": 12e-6, "specificHeat": 470.0, "conductivity": 42.5},
+    ),
 }
 
 
@@ -435,24 +445,29 @@ def build_dgb_data(
     for identifier, record in selected_materials:
         name = _material_name(identifier, "material:")
         material_names[record] = name
-        sourced = name == "100Cr6-IBC"
-        if sourced and record not in ("rec 8.1", "rec 8.2.1", "rec 8.2.2"):
-            raise RoBASInputError("100Cr6-IBC is sourced for rolling elements and races only")
-        if not sourced and name not in materials:
-            raise RoBASInputError(f"Unknown material: {name}")
         in_support = record in ("rec 8.3", "rec 8.4")
-        origin = ("ibc_100cr6_nominal" if sourced else
-                  "engineering_material_profile" if in_support else "original_material_csv")
-        material_sources[record] = (
-            {"status": "SOURCED_NOMINAL", "reference": _IBC_100CR6_SOURCE,
-             "scope": "IBC hardened rolling elements and rings, nominal bulk properties"}
-            if sourced else {"status": "LEGACY_UNVERIFIED", "reference": str(Path(material_csv))}
-        )
+        entry = _SOURCED_MATERIALS.get(name)
+        if entry is not None:
+            supported_records, source_url, scope, values = entry
+            if record not in supported_records:
+                raise RoBASInputError(f"{name} has no sourced configuration for {record}")
+            origin = "sourced_nominal_material"
+            material_sources[record] = {
+                "status": "SOURCED_NOMINAL", "reference": source_url, "scope": scope,
+            }
+        else:
+            if name not in materials:
+                raise RoBASInputError(f"Unknown material: {name}")
+            values = materials[name]
+            origin = "engineering_material_profile" if in_support else "original_material_csv"
+            material_sources[record] = {
+                "status": "LEGACY_UNVERIFIED", "reference": str(Path(material_csv)),
+            }
         for field, csv_column in _MATERIAL_COLUMNS.items():
             if in_support and field == "specificHeat":
                 continue
             try:
-                n = _IBC_100CR6[field] if sourced else float(materials[name][csv_column])
+                n = float(values[field if entry is not None else csv_column])
             except (ValueError, KeyError, TypeError) as exc:
                 raise RoBASInputError(f"Missing material property {name}.{field}") from exc
             set_field(record, field, n, origin)
@@ -538,6 +553,7 @@ def build_dgb_data(
         "material_sources_by_record": material_sources,
         "inherited_material_records": inherited_materials,
         "material_use": "REGRESSION_OR_EXPLORATION_ONLY" if unsourced else "SOURCED_NOMINAL_ONLY",
+        "material_provenance_scope": "bulk_properties_only",
         "lubricant_catalog_record": oil,
         "lubricant_properties_at_work_temperature": oil_properties,
         "lubricant_data_mode": ("cage_interface_viscosity_at_work_temperature" if oil_fields
