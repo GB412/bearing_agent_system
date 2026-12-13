@@ -1,0 +1,136 @@
+{
+  "schema_version": "RequirementBrief/v1",
+  "revision": 3,
+  "application": {
+    "text": "齿轮箱中间轴",
+    "source": {
+      "turn": 1,
+      "message": "替换齿轮箱中间轴的深沟球轴承。内径固定50mm，外径最好不超过100mm，但安装极限112mm，宽度20～30mm。内圈6000～12000rpm，外圈固定，单轴承径向约5kN，轴向1kN。我主要想省功耗。"
+    }
+  },
+  "envelope": {
+    "d_mm": {
+      "requested": {
+        "value": 50.0,
+        "lower": null,
+        "upper": null,
+        "authority": "USER_FIXED",
+        "unit": "mm",
+        "reported_unit": "mm",
+        "source": {
+          "turn": 1,
+          "message": "替换齿轮箱中间轴的深沟球轴承。内径固定50mm，外径最好不超过100mm，但安装极限112mm，宽度20～30mm。内圈6000～12000rpm，外圈固定，单轴承径向约5kN，轴向1kN。我主要想省功耗。"
+        }
+      },
+      "absolute": null
+    },
+    "D_mm": {
+      "requested": {
+        "value": null,
+        "lower": null,
+        "upper": 108.0,
+        "authority": "USER_SOFT_BOUND",
+        "unit": "mm",
+        "reported_unit": "mm",
+        "source": {
+          "turn": 4,
+          "message": "现在确认外径软上限改到108吧，安装极限还是原来的。"
+        }
+      },
+      "absolute": {
+        "value": null,
+        "lower": null,
+        "upper": 112.0,
+        "authority": "USER_BOUNDED",
+        "unit": "mm",
+        "reported_unit": "mm",
+        "source": {
+          "turn": 1,
+          "message": "替换齿轮箱中间轴的深沟球轴承。内径固定50mm，外径最好不超过100mm，但安装极限112mm，宽度20～30mm。内圈6000～12000rpm，外圈固定，单轴承径向约5kN，轴向1kN。我主要想省功耗。"
+        }
+      }
+    },
+    "B_mm": {
+      "requested": {
+        "value": null,
+        "lower": 20.0,
+        "upper": 30.0,
+        "authority": "USER_BOUNDED",
+        "unit": "mm",
+        "reported_unit": "mm",
+        "source": {
+          "turn": 1,
+          "message": "替换齿轮箱中间轴的深沟球轴承。内径固定50mm，外径最好不超过100mm，但安装极限112mm，宽度20～30mm。内圈6000～12000rpm，外圈固定，单轴承径向约5kN，轴向1kN。我主要想省功耗。"
+        }
+      },
+      "absolute": null
+    }
+  },
+  "operating": {
+    "default": {
+      "facts": {
+        "inner_speed_rpm": {
+          "value": null,
+          "lower": 6000.0,
+          "upper": 12000.0,
+          "authority": "USER_BOUNDED",
+          "unit": "rpm",
+          "reported_unit": "rpm",
+          "source": {
+            "turn": 1,
+            "message": "替换齿轮箱中间轴的深沟球轴承。内径固定50mm，外径最好不超过100mm，但安装极限112mm，宽度20～30mm。内圈6000～12000rpm，外圈固定，单轴承径向约5kN，轴向1kN。我主要想省功耗。"
+          }
+        },
+        "outer_speed_rpm": {
+          "value": 0.0,
+          "lower": null,
+          "upper": null,
+          "authority": "USER_FIXED",
+          "unit": "rpm",
+          "reported_unit": "rpm",
+          "source": {
+            "turn": 1,
+            "message": "替换齿轮箱中间轴的深沟球轴承。内径固定50mm，外径最好不超过100mm，但安装极限112mm，宽度20～30mm。内圈6000～12000rpm，外圈固定，单轴承径向约5kN，轴向1kN。我主要想省功耗。"
+          }
+        },
+        "radial_load_n": {
+          "value": 4500.0,
+          "lower": null,
+          "upper": null,
+          "authority": "USER_APPROXIMATE",
+          "unit": "N",
+          "reported_unit": "kN",
+          "source": {
+            "turn": 2,
+            "message": "刚才径向载荷写错了，每个轴承应该是4.5千牛，其余照旧。"
+          }
+        },
+        "axial_load_n": {
+          "value": 1000.0,
+          "lower": null,
+          "upper": null,
+          "authority": "USER_APPROXIMATE",
+          "unit": "N",
+          "reported_unit": "kN",
+          "source": {
+            "turn": 1,
+            "message": "替换齿轮箱中间轴的深沟球轴承。内径固定50mm，外径最好不超过100mm，但安装极限112mm，宽度20～30mm。内圈6000～12000rpm，外圈固定，单轴承径向约5kN，轴向1kN。我主要想省功耗。"
+          }
+        }
+      },
+      "notes": []
+    }
+  },
+  "design_values": {},
+  "design_choices": {},
+  "quantitative_requirements": [],
+  "preferences": [
+    {
+      "text": "降低功耗",
+      "source": {
+        "turn": 1,
+        "message": "替换齿轮箱中间轴的深沟球轴承。内径固定50mm，外径最好不超过100mm，但安装极限112mm，宽度20～30mm。内圈6000～12000rpm，外圈固定，单轴承径向约5kN，轴向1kN。我主要想省功耗。"
+      }
+    }
+  ]
+}

@@ -1,0 +1,152 @@
+"""User-layer DGB requirements, before a calculation problem is constructed."""
+
+from typing import Any, Literal
+
+from pydantic import Field, field_validator, model_validator
+
+from .design_task import Authority, Number, TaskModel, Text
+
+Dimension = Literal["d_mm", "D_mm", "B_mm"]
+OperatingField = Literal[
+    "inner_speed_rpm", "outer_speed_rpm", "radial_load_n", "axial_load_n",
+    "ambient_temperature_c", "oil_inlet_temperature_c", "bearing_temperature_c",
+    "requested_reference_temperature_c", "unspecified_temperature_c",
+]
+InternalField = Literal["Dw_mm", "Z", "Dpw_mm", "fi", "fo", "free_clearance_mm"]
+ChoiceField = Literal[
+    "inner_ring_material", "outer_ring_material", "ball_material", "cage_material",
+    "shaft_material", "housing_material", "materials", "lubrication_mode", "lubricant",
+    "internal_geometry", "reference_temperature",
+]
+RequirementMetric = Literal[
+    "life_h", "power_loss_w", "peak_contact_stress_mpa", "bearing_temperature_limit_c",
+    "min_film_thickness_mm", "working_clearance_mm", "load_capacity_n",
+]
+
+
+class UserSource(TaskModel):
+    turn: int
+    message: Text
+
+
+class Statement(TaskModel):
+    text: Text
+    source: UserSource
+
+
+class Quantity(TaskModel):
+    value: Number | None = None
+    lower: Number | None = None
+    upper: Number | None = None
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.value is not None and (self.lower is not None or self.upper is not None):
+            raise ValueError("A point and a range are separate requirements")
+        if self.lower is not None and self.upper is not None and self.lower > self.upper:
+            raise ValueError("Lower bound exceeds upper bound")
+        return self
+
+    def bounds(self) -> tuple[float | None, float | None]:
+        return (self.value, self.value) if self.value is not None else (self.lower, self.upper)
+
+    @property
+    def has_number(self) -> bool:
+        return self.value is not None or self.lower is not None or self.upper is not None
+
+
+class NumericFact(Quantity):
+    authority: Authority | None
+    unit: str | None
+    reported_unit: str | None
+    source: UserSource
+
+
+class SizeRequirement(TaskModel):
+    requested: NumericFact | None = None
+    absolute: NumericFact | None = None
+
+
+class OperatingConditions(TaskModel):
+    facts: dict[OperatingField, NumericFact] = Field(default_factory=dict)
+    notes: tuple[Statement, ...] = ()
+
+
+class RoutePreference(TaskModel):
+    authority: Literal[Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.AGENT_DECIDED]
+    selection: Text | None = None
+    options: tuple[Text, ...] = ()
+    source: UserSource
+
+
+class QuantitativeRequirement(TaskModel):
+    metric: RequirementMetric
+    case: Text | None = None
+    limit: NumericFact
+
+
+class RequirementBrief(TaskModel):
+    """A revision of requested facts and permissions, independent of solver readiness."""
+
+    schema_version: Literal["RequirementBrief/v1"] = "RequirementBrief/v1"
+    revision: int = 0
+    application: Statement | None = None
+    envelope: dict[Dimension, SizeRequirement] = Field(default_factory=dict)
+    operating: dict[str, OperatingConditions] = Field(default_factory=dict)
+    design_values: dict[InternalField, NumericFact] = Field(default_factory=dict)
+    design_choices: dict[ChoiceField, RoutePreference] = Field(default_factory=dict)
+    quantitative_requirements: tuple[QuantitativeRequirement, ...] = ()
+    preferences: tuple[Statement, ...] = ()
+
+
+class ProposedEdit(Quantity):
+    """Untrusted, current-turn JSON update proposed by the model."""
+
+    field: Text
+    operation: Literal["set", "replace", "remove"] = "set"
+    case: Text | None = None
+    scope: Literal["active", "absolute"] = "active"
+    authority: Authority | None = None
+    unit: Text | None = None
+    text: Text | None = None
+    target: Text | None = None
+    options: tuple[Text, ...] = ()
+    zero_evidence: Text | None = None
+
+
+class Clarification(TaskModel):
+    question: Text
+    quote: Text
+
+
+class TurnDraft(TaskModel):
+    edits: tuple[dict[str, Any], ...] = ()
+    questions: tuple[Text, ...] = Field(default=(), max_length=2)
+    resolve_conflicts: tuple[Dimension, ...] = ()
+    clarification: Clarification | None = None
+    clarification_resolved: bool = False
+    reply: str = ""
+
+    @field_validator("questions", mode="before")
+    @classmethod
+    def question_text(cls, value):
+        if isinstance(value, list):
+            return [item.get("text") if isinstance(item, dict) else item for item in value]
+        return value
+
+
+class RejectedEdit(TaskModel):
+    field: str
+    reason: str
+
+
+class RequirementTurn(TaskModel):
+    brief: RequirementBrief
+    ready_for_design: bool
+    blockers: tuple[str, ...]
+    questions: tuple[str, ...] = ()
+    reply: str
+    changed: tuple[str, ...] = ()
+    rejected: tuple[RejectedEdit, ...] = ()
+    usage: dict[str, int] = Field(default_factory=dict)
+    error_type: str | None = None
