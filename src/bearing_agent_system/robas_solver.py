@@ -9,6 +9,7 @@ import subprocess
 import uuid
 from hashlib import sha256
 from pathlib import Path
+from time import perf_counter
 
 from .robas_dgb_input import builtin_ball_count
 
@@ -117,24 +118,34 @@ def create_run_directory(output_dir: str | Path) -> Path:
     return run_dir
 
 
-def run_probe(*, resources: str | Path, input_path: str | Path,
-              family: str, output_dir: str | Path, timeout_s: int = 300) -> dict:
-    """Replay an existing DATA file in a fresh workspace."""
+def prepare_replay(input_path: str | Path, output_dir: str | Path, family: str) -> Path:
+    """Copy a verified DATA file into its own run directory."""
     source = inspect_static_input(input_path, family=family)
     run_dir = create_run_directory(output_dir)
     data = run_dir / "DATA.txt"
     shutil.copyfile(input_path, data)
     if _sha_file(data) != source["input_sha256"]:
         raise SolverProbeError("Copied solver input digest changed")
+    return run_dir
+
+
+def run_probe(*, resources: str | Path, input_path: str | Path,
+              family: str, output_dir: str | Path, timeout_s: int = 300) -> dict:
+    """Replay an existing DATA file in a fresh workspace."""
+    run_dir = prepare_replay(input_path, output_dir, family)
     return _execute_run(resources, run_dir, family, timeout_s)
 
 
-def _execute_run(resources: str | Path, run_dir: Path, family: str, timeout_s: int) -> dict:
-    """Execute the verified fixed binary with the newly prepared run as cwd."""
+def check_execution_options(timeout_s: int) -> None:
     if platform.system() != "Windows":
         raise SolverProbeError("Actual RoBAS_v2.exe execution is Windows-only")
     if type(timeout_s) is not int or not 1 <= timeout_s <= 3600:
         raise SolverProbeError("timeout_s must be between 1 and 3600 seconds")
+
+
+def _execute_run(resources: str | Path, run_dir: Path, family: str, timeout_s: int) -> dict:
+    """Execute the verified fixed binary with the newly prepared run as cwd."""
+    check_execution_options(timeout_s)
     resources = Path(resources).absolute()
     preflight = inspect_probe(resources=resources, input_path=run_dir / "DATA.txt", family=family)
     exe = resources / preflight["exe"]["relative_path"]
@@ -146,6 +157,7 @@ def _execute_run(resources: str | Path, run_dir: Path, family: str, timeout_s: i
         "process_exit_code": None, "output_status": "NOT_EXECUTED",
         "output_files": [],
     }
+    started = perf_counter()
     try:
         report["solver_executed"] = True
         completed = _launch(exe, run_dir, timeout_s)
@@ -163,6 +175,7 @@ def _execute_run(resources: str | Path, run_dir: Path, family: str, timeout_s: i
         report["solver_executed"] = False
         report["output_status"] = "PROCESS_START_FAILED"
         report["process_error"] = type(exc).__name__
+    report["elapsed_seconds"] = perf_counter() - started
     for name in ("OUT.txt", "PRINT.txt", "a0_Final", "process.log"):
         path = run_dir / name
         if path.is_file() and not path.is_symlink() and path.stat().st_size <= _MAX_OUTPUT:

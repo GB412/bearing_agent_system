@@ -130,6 +130,33 @@ def test_layout_contract_and_reference_roundtrip(source_files):
     assert rows[0][1] == "-1"
 
 
+def test_explicit_clearance_and_fits_write_only_their_solver_fields(source_files):
+    base = build(source_files)
+    override = build(source_files, profile=DGBProfile(free_clearance_um=5, outer_fit_um=0,
+                                                     inner_fit_um=-10))
+    expected = {"free_clearance": ("rec 5A", "freeIntCls", 5e-6),
+                "outer_fit": ("rec 9.0", "raceFit1", 0),
+                "inner_fit": ("rec 9.0", "raceFit2", -1e-5)}
+    for name, (record, key, metres) in expected.items():
+        assert value(override.payload, record, key) == pytest.approx(metres)
+        assert override.manifest["fit_and_clearance_inputs"][name]["source"] == "explicit_profile"
+    assert base.manifest["geometry_clearance_mm"] == override.manifest["geometry_clearance_mm"]
+    with pytest.raises(RoBASInputError, match="finite"):
+        build(source_files, profile=DGBProfile(inner_fit_um=float("nan")))
+
+
+def test_sourced_grade_requires_its_own_id_and_preserves_legacy_records(source_files):
+    design = brief()
+    design.engineering.materials.ball_id.value = "material:100Cr6-IBC"
+    result = build(source_files, design=design)
+    assert value(result.payload, "rec 8.1", "elasticModules") == 208e9
+    assert value(result.payload, "rec 8.2.1", "elasticModules") == 210e9
+    sources = result.manifest["material_sources_by_record"]
+    assert sources["rec 8.1"]["status"] == "SOURCED_NOMINAL"
+    assert sources["rec 8.1"]["reference"].startswith("https://www.ibc-waelzlager.com/")
+    assert sources["rec 8.2.1"]["status"] == "LEGACY_UNVERIFIED"
+
+
 def test_builder_maps_original_fields_and_never_mutates_reference(source_files, tmp_path):
     before = source_files[0].read_bytes()
     result = build(source_files)
