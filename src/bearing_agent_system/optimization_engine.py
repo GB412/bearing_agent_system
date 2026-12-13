@@ -141,6 +141,11 @@ def _propose(space: GeometrySpace, rng: Random, anchor: CandidateParameters | No
                                Z=int(count), fi=fi, fo=fo, free_clearance_um=clearance)
 
 
+def propose_dgb_geometry(space: GeometrySpace, rng: Random) -> CandidateParameters:
+    """Draw a global proposal using the baseline engine's conditional geometry."""
+    return _propose(space, rng, None)
+
+
 def _effective_key(problem: RouteOptimizationProblem, candidate: CandidateParameters) -> tuple:
     geometry = checked_geometry(candidate, problem.omega_hard)
     return (

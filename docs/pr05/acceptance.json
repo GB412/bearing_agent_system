@@ -1,0 +1,3815 @@
+{
+  "checks": {
+    "P5-03_permissions": true,
+    "P5-04_real_routes": true,
+    "P5-05_multicase_objectives": true,
+    "P5-06_engine_handoff": true,
+    "P5-04_cache_replay": true,
+    "P5-04_paired_geometry": true,
+    "P5-07_revision": true,
+    "P5-01_application_specific": true,
+    "P5-02_research_envelope": true,
+    "P5-05_real_threshold_elimination": true
+  },
+  "calls": 6,
+  "usage": {
+    "input_tokens": 49288,
+    "output_tokens": 4608,
+    "total_tokens": 53896
+  },
+  "model": "deepseek-flash",
+  "prompt_version": "bearing-design-v3",
+  "group": "all",
+  "gearbox": {
+    "task": {
+      "task_id": "requirement-9348a3329137aae77aef55d5119a7fe427e9bef0b6ed115a79044cefb5e58d03",
+      "envelope_specs": {
+        "d_mm": {
+          "lower": 50.0,
+          "upper": 50.0,
+          "role": "OPTIMIZATION_VARIABLE",
+          "authority": "USER_FIXED",
+          "source": "User turn 1: 内径固定50mm",
+          "discrete_values": null,
+          "absolute_bounds": null
+        },
+        "D_mm": {
+          "lower": 0.01,
+          "upper": 108.0,
+          "role": "OPTIMIZATION_VARIABLE",
+          "authority": "USER_SOFT_BOUND",
+          "source": "User turn 4: 外径软上限改到108; User turn 1: 安装极限112mm; Finite calculation domain: DATA bore table / positive DATA dimensions",
+          "discrete_values": null,
+          "absolute_bounds": {
+            "lower": 0.01,
+            "upper": 112.0
+          }
+        },
+        "B_mm": {
+          "lower": 20.0,
+          "upper": 30.0,
+          "role": "OPTIMIZATION_VARIABLE",
+          "authority": "USER_BOUNDED",
+          "source": "User turn 1: 宽度20～30mm",
+          "discrete_values": null,
+          "absolute_bounds": null
+        }
+      },
+      "internal_specs": {},
+      "clearance_study_bounds_um": {
+        "lower": 0.0,
+        "upper": 5.0
+      },
+      "operating_cases": [
+        {
+          "case_id": "speed_low",
+          "radial_load_n": 4500.0,
+          "axial_load_n": 1000.0,
+          "inner_speed_rpm": 6000.0,
+          "outer_speed_rpm": 0.0,
+          "temperature_c": 70.0,
+          "temperature_kind": "PRESCRIBED_SOLID",
+          "basis": {
+            "role": "OPERATING_CONDITION",
+            "authority": "ASSUMED_EXTERNAL",
+            "source": "Lower endpoint of user inner-speed range 6000-12000 rpm with fixed 4.5 kN radial and 1 kN axial; ambient 50 C and oil inlet 60 C kept separate. Prescribed uniform solid reference 70 C is a borrowed research assumption between inlet and the 95 C limit, not a predicted steady bearing temperature.; source: ambient_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); oil_inlet_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); prescribed uniform solid boundary, thermal balance unverified"
+          },
+          "field_basis": {
+            "radial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_APPROXIMATE",
+              "source": "User turn 2: 每个轴承应该是4.5千牛"
+            },
+            "axial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 轴向1kN"
+            },
+            "inner_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_BOUNDED",
+              "source": "User turn 1: 内圈6000～12000rpm"
+            },
+            "outer_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 外圈固定"
+            },
+            "temperature_c": {
+              "role": "OPERATING_CONDITION",
+              "authority": "ASSUMED_EXTERNAL",
+              "source": "Lower endpoint of user inner-speed range 6000-12000 rpm with fixed 4.5 kN radial and 1 kN axial; ambient 50 C and oil inlet 60 C kept separate. Prescribed uniform solid reference 70 C is a borrowed research assumption between inlet and the 95 C limit, not a predicted steady bearing temperature.; source: ambient_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); oil_inlet_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); prescribed uniform solid boundary, thermal balance unverified"
+            }
+          },
+          "duty_weight": null
+        },
+        {
+          "case_id": "speed_high",
+          "radial_load_n": 4500.0,
+          "axial_load_n": 1000.0,
+          "inner_speed_rpm": 12000.0,
+          "outer_speed_rpm": 0.0,
+          "temperature_c": 70.0,
+          "temperature_kind": "PRESCRIBED_SOLID",
+          "basis": {
+            "role": "OPERATING_CONDITION",
+            "authority": "ASSUMED_EXTERNAL",
+            "source": "Upper endpoint of user inner-speed range with same fixed loads; covers the other closed-range endpoint. Same borrowed 70 C uniform solid reference; thermal equilibrium unverified.; source: ambient_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); oil_inlet_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); prescribed uniform solid boundary, thermal balance unverified"
+          },
+          "field_basis": {
+            "radial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_APPROXIMATE",
+              "source": "User turn 2: 每个轴承应该是4.5千牛"
+            },
+            "axial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 轴向1kN"
+            },
+            "inner_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_BOUNDED",
+              "source": "User turn 1: 内圈6000～12000rpm"
+            },
+            "outer_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 外圈固定"
+            },
+            "temperature_c": {
+              "role": "OPERATING_CONDITION",
+              "authority": "ASSUMED_EXTERNAL",
+              "source": "Upper endpoint of user inner-speed range with same fixed loads; covers the other closed-range endpoint. Same borrowed 70 C uniform solid reference; thermal equilibrium unverified.; source: ambient_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); oil_inlet_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); prescribed uniform solid boundary, thermal balance unverified"
+            }
+          },
+          "duty_weight": null
+        }
+      ],
+      "operating_ranges": {
+        "inner_speed_rpm": {
+          "lower": 6000.0,
+          "upper": 12000.0,
+          "role": "OPERATING_CONDITION",
+          "authority": "USER_BOUNDED",
+          "source": "User turn 1: 内圈6000～12000rpm"
+        }
+      },
+      "route_choices": {
+        "ball_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "USER_BOUNDED",
+          "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; 100Cr6 -> material:100Cr6-IBC (ALIAS), 氮化硅 -> material:Si3N4-JTEKT (ALIAS)",
+          "allowed_values": [
+            "material:100Cr6-IBC",
+            "material:Si3N4-JTEKT"
+          ]
+        },
+        "outer_ring_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "USER_FIXED",
+          "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; 100Cr6 -> material:100Cr6-IBC (ALIAS)",
+          "allowed_values": [
+            "material:100Cr6-IBC"
+          ]
+        },
+        "inner_ring_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "USER_FIXED",
+          "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; 100Cr6 -> material:100Cr6-IBC (ALIAS)",
+          "allowed_values": [
+            "material:100Cr6-IBC"
+          ]
+        },
+        "shaft_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified; model may use PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "housing_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified; model may use PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "cage_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified; model may use PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "lubricant_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "USER_BOUNDED",
+          "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; VG32 -> lubricant:VG32 (DIRECTORY_ID), VG46 -> lubricant:VG46 (DIRECTORY_ID)",
+          "allowed_values": [
+            "lubricant:VG32",
+            "lubricant:VG46"
+          ]
+        },
+        "inner_fit_um": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "outer_fit_um": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "room_temperature_c": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        }
+      },
+      "performance_requirements": {
+        "user_preferences": [
+          "降低功耗",
+          "兼顾长寿命"
+        ],
+        "objectives": [
+          {
+            "role": "REQUIREMENT_ITEM",
+            "metric": "power_loss_w",
+            "direction": "MIN",
+            "case_aggregation": "WORST_CASE",
+            "target_case_id": null,
+            "scope": "RESEARCH",
+            "preference_source": "User turn 1: 我主要想省功耗; User's primary preference is saving power; minimize worst-case loss across both speed endpoints."
+          },
+          {
+            "role": "REQUIREMENT_ITEM",
+            "metric": "life_current_lp_basic_h",
+            "direction": "MAX",
+            "case_aggregation": "WORST_CASE",
+            "target_case_id": null,
+            "scope": "RESEARCH",
+            "preference_source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; User asks to balance long life; maximize worst-case basic rating life across declared cases."
+          }
+        ],
+        "constraints": [
+          {
+            "role": "REQUIREMENT_ITEM",
+            "constraint_id": "user-1-lower",
+            "metric": "life_current_lp_basic_h",
+            "unit": "h",
+            "operator": ">=",
+            "threshold": 5.0,
+            "applicable_cases": "ALL_CASES",
+            "verifiable_by_robas": true,
+            "scope": "RESEARCH",
+            "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; original life_h >= 5 h; RoBAS model correspondence only"
+          },
+          {
+            "role": "REQUIREMENT_ITEM",
+            "constraint_id": "user-2-upper",
+            "metric": "power_loss_w",
+            "unit": "W",
+            "operator": "<=",
+            "threshold": 5000.0,
+            "applicable_cases": "ALL_CASES",
+            "verifiable_by_robas": true,
+            "scope": "RESEARCH",
+            "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; original power_loss_w <= 5000 W; RoBAS model correspondence only"
+          },
+          {
+            "role": "REQUIREMENT_ITEM",
+            "constraint_id": "user-3-upper",
+            "metric": "steady_bearing_temperature_c",
+            "unit": "degC",
+            "operator": "<=",
+            "threshold": 95.0,
+            "applicable_cases": "ALL_CASES",
+            "verifiable_by_robas": false,
+            "scope": "ENGINEERING",
+            "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; original bearing_temperature_limit_c <= 95 degC; unverified requirement"
+          }
+        ]
+      },
+      "clarified_topics": []
+    },
+    "recommendation": {
+      "lead_route_id": "candidate-steel-vg32",
+      "evidence_ids": [
+        "candidate-steel-vg32:b0f785b8a789c821823fbb4994ac461f7c6e24608c56f99478a9f51678ce2798"
+      ],
+      "rationale": "All four legal routes are ACTIVE and only CONDITIONALLY_FEASIBLE (no FULLY_VERIFIED_FEASIBLE samples); every candidate carries the unverified user-3-upper requirement and UNKNOWN convergence, so this is screening evidence, not certification. Under the same task metrics, the steel-VG32 route's best sampled point (b0f785b8...) gives the lowest power loss (626.9 W) with a mid-range basic life (42.25 h), beating the steel-VG46 counterpart (647.1 W / 42.25 h) and clearly outperforming both ceramic routes on power (728.3 W and 750.7 W) and life (15.72 h). The ceramic routes' lower-density hypothesis did not translate into a sampled advantage here. Kappa values (1.64 low / 2.31 high for VG32) are directory-viscosity diagnostics only and do not establish raceway film thickness or verified oil selection. Geometry notes show an empty free_clearance_um interval and 4 NO_CONDITIONAL_PROPOSAL rejections per route, which are additional proposals that did not yield valid samples, not route rejections. Remaining uncertainties: sparse coarse sample (3 points), unverified upper-bound requirement, unknown convergence, and unverified whole-bearing thermal balance; the other three routes remain available as backups pending finer sampling."
+    },
+    "backup_route_ids": [
+      "candidate-ceramic-vg32",
+      "candidate-ceramic-vg46",
+      "candidate-steel-vg46"
+    ],
+    "blockers": [],
+    "rejected_routes": {},
+    "screens": [
+      {
+        "route": {
+          "route_id": "candidate-steel-vg32",
+          "discrete_config": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG32",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: All-steel 100Cr6 baseline with lower-viscosity VG32 to screen power loss; provisional geometry keeps D under the 108 mm soft limit and B within 20-30 mm. Geometry and physics are hypotheses pending evaluation."
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 0.01,
+              "upper": 108.0
+            },
+            "B_mm": {
+              "lower": 20.0,
+              "upper": 30.0
+            },
+            "Dw_mm": {
+              "lower": 11.0,
+              "upper": 13.0
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 74.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 10.0,
+              "upper": 12.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 7,
+          "rejected": {
+            "NO_CONDITIONAL_PROPOSAL": 4
+          },
+          "space_used": "OMEGA_INIT",
+          "notes": [
+            "free_clearance_um: empty interval; retained legal domain for free_clearance_um"
+          ]
+        },
+        "kappa": [
+          {
+            "case_id": "speed_low",
+            "kappa": 1.6357072311305179,
+            "reference_mm2_s": 7.015680680588859,
+            "working_mm2_s": 11.47559962054187,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.57,
+            "speed_rpm": 6000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG32",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          },
+          {
+            "case_id": "speed_high",
+            "kappa": 2.313239350336521,
+            "reference_mm2_s": 4.960835383883835,
+            "working_mm2_s": 11.47559962054187,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.57,
+            "speed_rpm": 12000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG32",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-steel-vg32",
+          "solver_launches": 6,
+          "cache_hits": 0,
+          "qualifications": {
+            "CONDITIONALLY_FEASIBLE": 3
+          },
+          "failed_checks": {},
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-steel-vg32:b0f785b8a789c821823fbb4994ac461f7c6e24608c56f99478a9f51678ce2798",
+              "candidate-steel-vg32:b4d8df936929838e3e29757cd0e67ce371ed4582914b03756e809af96496f734"
+            ]
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-steel-vg32:b0f785b8a789c821823fbb4994ac461f7c6e24608c56f99478a9f51678ce2798",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 93.06,
+              "B_mm": 27.99,
+              "Dw_mm": 11.401,
+              "Z": 12,
+              "Dpw_mm": 68.57,
+              "fi": 0.5259499930684651,
+              "fo": 0.5150895957430575,
+              "free_clearance_um": 2.828048043785624
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 626.9,
+              "life_current_lp_basic_h": 42.25
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "e927840b697c0551886881285943cb8a9c1eafe1aac8b6c2da73212c9741c27b",
+                "raw_run": "runs/run-f5f9b0934541405a9e172721150be061"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "115dc21ee3329222211848a5ca12b3a0e5ad7e97c75601aaa74659a5969d02ee",
+                "raw_run": "runs/run-d0fe755d6e2b4580a01d444e9839faef"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-steel-vg32:b4d8df936929838e3e29757cd0e67ce371ed4582914b03756e809af96496f734",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 82.2,
+              "B_mm": 23.11,
+              "Dw_mm": 11.773,
+              "Z": 12,
+              "Dpw_mm": 68.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 945.8,
+              "life_current_lp_basic_h": 55.87
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "c771fce424ed8b54788a0d00c127e9750e4d0f4153f8d8ad3cc136e0d9e9fbda",
+                "raw_run": "runs/run-2069b9c561a045d8a600b18e7bdf88db"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "287d9312747a20d96d557e844120661a6d49b51b6839b121cb59df0f5bca2f3d",
+                "raw_run": "runs/run-25d0bcf0125148de9441fa14a66b6fcd"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-steel-vg32:a4f0dfdc5695ade6743bd34ec7cb8f2841cebdd252e15ca901f03157bbec6b2c",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 80.48,
+              "B_mm": 28.47,
+              "Dw_mm": 11.461,
+              "Z": 12,
+              "Dpw_mm": 68.69,
+              "fi": 0.5298332148266743,
+              "fo": 0.513157221220732,
+              "free_clearance_um": 3.30625109952214
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 846.6,
+              "life_current_lp_basic_h": 27.75
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "b1d2c4732e5ca38c85163d86e9f8227a51988487ce7dc5951e40bc4c9f4b0efd",
+                "raw_run": "runs/run-d944646a92ab4e67bd9806762ec6ef8c"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "52037eac8bd84da50f8a90d667fc75666a2240c1ccb12a628c1bc629d4091ebe",
+                "raw_run": "runs/run-12cd1e93672e409bb43b690f34496d79"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "route": {
+          "route_id": "candidate-ceramic-vg32",
+          "discrete_config": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG32",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: Same 100Cr6 rings with silicon nitride balls to compare against the steel-ball route under VG32; lower ball density may reduce centrifugal effects at 12000 rpm, but this is a hypothesis until evaluated."
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 0.01,
+              "upper": 108.0
+            },
+            "B_mm": {
+              "lower": 20.0,
+              "upper": 30.0
+            },
+            "Dw_mm": {
+              "lower": 11.0,
+              "upper": 13.0
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 74.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 10.0,
+              "upper": 12.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 7,
+          "rejected": {
+            "NO_CONDITIONAL_PROPOSAL": 4
+          },
+          "space_used": "OMEGA_INIT",
+          "notes": [
+            "free_clearance_um: empty interval; retained legal domain for free_clearance_um"
+          ]
+        },
+        "kappa": [
+          {
+            "case_id": "speed_low",
+            "kappa": 1.6357072311305179,
+            "reference_mm2_s": 7.015680680588859,
+            "working_mm2_s": 11.47559962054187,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.57,
+            "speed_rpm": 6000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG32",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          },
+          {
+            "case_id": "speed_high",
+            "kappa": 2.313239350336521,
+            "reference_mm2_s": 4.960835383883835,
+            "working_mm2_s": 11.47559962054187,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.57,
+            "speed_rpm": 12000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG32",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-ceramic-vg32",
+          "solver_launches": 6,
+          "cache_hits": 0,
+          "qualifications": {
+            "CONDITIONALLY_FEASIBLE": 3
+          },
+          "failed_checks": {},
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-ceramic-vg32:b791ec97a8073d6adf5cedac189ff4a8ebf0b524388efdfdaebbe48909134a7f",
+              "candidate-ceramic-vg32:d20c47852b93fd97d5ec818ce29abd32e397ff630c5601df90ef8c431e65aa64"
+            ]
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-ceramic-vg32:b791ec97a8073d6adf5cedac189ff4a8ebf0b524388efdfdaebbe48909134a7f",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 93.06,
+              "B_mm": 27.99,
+              "Dw_mm": 11.401,
+              "Z": 12,
+              "Dpw_mm": 68.57,
+              "fi": 0.5259499930684651,
+              "fo": 0.5150895957430575,
+              "free_clearance_um": 2.828048043785624
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 728.3,
+              "life_current_lp_basic_h": 15.72
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "28366bdcbd6f6c0e344bcd6d9fcb40a9da5c72230cdbb0416665311fdf2408e4",
+                "raw_run": "runs/run-ba5d7045276345c8b1ea3bbe9a17bfec"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "57c4b204a541bbb7779b770e240da2f2c4ab5f2c56428c8b79865b1afa420982",
+                "raw_run": "runs/run-6dc89bbe64924f6ab89446ac850678c6"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-ceramic-vg32:d20c47852b93fd97d5ec818ce29abd32e397ff630c5601df90ef8c431e65aa64",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 82.2,
+              "B_mm": 23.11,
+              "Dw_mm": 11.773,
+              "Z": 12,
+              "Dpw_mm": 68.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 1067.0,
+              "life_current_lp_basic_h": 20.61
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "904300a32e35b6649bd7d705e3ca1c4d03ee3e79c1738f66d7536558768e43f9",
+                "raw_run": "runs/run-f354c5313ca54d90addc0c132ef1014f"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "0c7ce09125f965547a7965df0da63bc36534724b0844d830eb54642d7d21eaa6",
+                "raw_run": "runs/run-8ffc730104f140d9a5b26e8b48fa4150"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-ceramic-vg32:3b9586989218cf05ef79a797f56e371b671efe539c20129e33097ece6d0e0617",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 80.48,
+              "B_mm": 28.47,
+              "Dw_mm": 11.461,
+              "Z": 12,
+              "Dpw_mm": 68.69,
+              "fi": 0.5298332148266743,
+              "fo": 0.513157221220732,
+              "free_clearance_um": 3.30625109952214
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 989.6,
+              "life_current_lp_basic_h": 10.03
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "037668aaf0f8f3d834c9dfa07cb615c2a4d85a5ee06c76cd81b5b227c315ce7c",
+                "raw_run": "runs/run-4edf2072b89d42c4a5692ede277d4e82"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "40c5fca79ed41bcd611185feb96cebdd38cf8bb63c1c0432cf44f88108d31c52",
+                "raw_run": "runs/run-3fc169fc537940fda56d4b92aa3d0a45"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "route": {
+          "route_id": "candidate-ceramic-vg46",
+          "discrete_config": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG46",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: Ceramic-ball variant with higher-viscosity VG46 to screen the life-versus-power trade-off; directory viscosity only affects enabled cage contacts and diagnostics, not a predicted raceway film improvement."
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 0.01,
+              "upper": 108.0
+            },
+            "B_mm": {
+              "lower": 20.0,
+              "upper": 30.0
+            },
+            "Dw_mm": {
+              "lower": 11.0,
+              "upper": 13.0
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 74.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 10.0,
+              "upper": 12.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 7,
+          "rejected": {
+            "NO_CONDITIONAL_PROPOSAL": 4
+          },
+          "space_used": "OMEGA_INIT",
+          "notes": [
+            "free_clearance_um: empty interval; retained legal domain for free_clearance_um"
+          ]
+        },
+        "kappa": [
+          {
+            "case_id": "speed_low",
+            "kappa": 2.190921691718364,
+            "reference_mm2_s": 7.015680680588859,
+            "working_mm2_s": 15.370806985271585,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.57,
+            "speed_rpm": 6000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG46",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          },
+          {
+            "case_id": "speed_high",
+            "kappa": 3.098431170525515,
+            "reference_mm2_s": 4.960835383883835,
+            "working_mm2_s": 15.370806985271585,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.57,
+            "speed_rpm": 12000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG46",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-ceramic-vg46",
+          "solver_launches": 6,
+          "cache_hits": 0,
+          "qualifications": {
+            "CONDITIONALLY_FEASIBLE": 3
+          },
+          "failed_checks": {},
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-ceramic-vg46:63ca114eac6c31104a97b4ceb14c6dffe870f89f434b6b84c14bbf1dda6d98f3",
+              "candidate-ceramic-vg46:5f98f7701b02ad9bb164711037b85285cb529a1c846de71cd6028edfde724dff"
+            ]
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-ceramic-vg46:63ca114eac6c31104a97b4ceb14c6dffe870f89f434b6b84c14bbf1dda6d98f3",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 93.06,
+              "B_mm": 27.99,
+              "Dw_mm": 11.401,
+              "Z": 12,
+              "Dpw_mm": 68.57,
+              "fi": 0.5259499930684651,
+              "fo": 0.5150895957430575,
+              "free_clearance_um": 2.828048043785624
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 750.7,
+              "life_current_lp_basic_h": 15.72
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "1a2ba2ab7a1a83a928cde7b5380f33dd9d6d47c704bb913742a271553ab98025",
+                "raw_run": "runs/run-d7da4110d387478b92d5d3faf7191bd4"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "7a971a99fcee7410a64acfca2913773ddc31cd29037f90de6c60ec6bdaac92ce",
+                "raw_run": "runs/run-e7ef580506e2441d859fb884308aad01"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-ceramic-vg46:5f98f7701b02ad9bb164711037b85285cb529a1c846de71cd6028edfde724dff",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 82.2,
+              "B_mm": 23.11,
+              "Dw_mm": 11.773,
+              "Z": 12,
+              "Dpw_mm": 68.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 1095.0,
+              "life_current_lp_basic_h": 20.61
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "5f735cdaef1701908fc8c9d47529e308ca526efe7d0c598557c3062523069f98",
+                "raw_run": "runs/run-465b822cf3464691b2666e05f7d16c1a"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "76d53d6f2d46eb9f6490899dd32090738f8714dcf71d19402a3139c16a4a4989",
+                "raw_run": "runs/run-1c3915e21e054c95adebde8fb9a3fbf4"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-ceramic-vg46:b61ab77f18da92a0aabfbb4ce8cecd103337c9c9a6c8fc79dd2fa6e8854015f9",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 80.48,
+              "B_mm": 28.47,
+              "Dw_mm": 11.461,
+              "Z": 12,
+              "Dpw_mm": 68.69,
+              "fi": 0.5298332148266743,
+              "fo": 0.513157221220732,
+              "free_clearance_um": 3.30625109952214
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 1020.0,
+              "life_current_lp_basic_h": 10.03
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "9ae82fef2cc76e5a9567480d74e4516401a3f5771c0df6b82d8642f719cbacf6",
+                "raw_run": "runs/run-9774eb9fb7d54fb99ae87c24f0ba8b98"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "98af8aaafb543ca2b5ca127412d95d8b99034833e813db8939a4f945d922fd39",
+                "raw_run": "runs/run-fce2ce80fafd403380cf2b608fcd9a70"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "route": {
+          "route_id": "candidate-steel-vg46",
+          "discrete_config": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG46",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: All-steel 100Cr6 with VG46 as the higher-viscosity counterpart to the steel VG32 route; supports the user-requested oil comparison. Geometry and physics reasoning remain hypotheses."
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 0.01,
+              "upper": 108.0
+            },
+            "B_mm": {
+              "lower": 20.0,
+              "upper": 30.0
+            },
+            "Dw_mm": {
+              "lower": 11.0,
+              "upper": 13.0
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 74.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 10.0,
+              "upper": 12.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 7,
+          "rejected": {
+            "NO_CONDITIONAL_PROPOSAL": 4
+          },
+          "space_used": "OMEGA_INIT",
+          "notes": [
+            "free_clearance_um: empty interval; retained legal domain for free_clearance_um"
+          ]
+        },
+        "kappa": [
+          {
+            "case_id": "speed_low",
+            "kappa": 2.190921691718364,
+            "reference_mm2_s": 7.015680680588859,
+            "working_mm2_s": 15.370806985271585,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.57,
+            "speed_rpm": 6000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG46",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          },
+          {
+            "case_id": "speed_high",
+            "kappa": 3.098431170525515,
+            "reference_mm2_s": 4.960835383883835,
+            "working_mm2_s": 15.370806985271585,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.57,
+            "speed_rpm": 12000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG46",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-steel-vg46",
+          "solver_launches": 6,
+          "cache_hits": 0,
+          "qualifications": {
+            "CONDITIONALLY_FEASIBLE": 3
+          },
+          "failed_checks": {},
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-steel-vg46:6dbf39b8a6e8e5b1f918a4fe81b8c6b590ce0163c991a004c7406f27e6561d9b",
+              "candidate-steel-vg46:1b5d3965df699a01d462b9bd865a57873f3a06ba76c3083e29dd775266fddf3b"
+            ]
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-steel-vg46:6dbf39b8a6e8e5b1f918a4fe81b8c6b590ce0163c991a004c7406f27e6561d9b",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 93.06,
+              "B_mm": 27.99,
+              "Dw_mm": 11.401,
+              "Z": 12,
+              "Dpw_mm": 68.57,
+              "fi": 0.5259499930684651,
+              "fo": 0.5150895957430575,
+              "free_clearance_um": 2.828048043785624
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 647.1,
+              "life_current_lp_basic_h": 42.25
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "0026a3f4b0f729a95d5b8b85d468796cf0fd4d4fa5c3f3338706ca21c89c681b",
+                "raw_run": "runs/run-058716f407634784979fa5577c20cd6f"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "c47fc85390fd9b38fe52ae08d1b439008da92cd297ccfea85773646c65bb36ff",
+                "raw_run": "runs/run-bd416ce6740145f5adec74debe5d1c78"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-steel-vg46:1b5d3965df699a01d462b9bd865a57873f3a06ba76c3083e29dd775266fddf3b",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 82.2,
+              "B_mm": 23.11,
+              "Dw_mm": 11.773,
+              "Z": 12,
+              "Dpw_mm": 68.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 974.5,
+              "life_current_lp_basic_h": 55.87
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "aa7fbac75623b8baf63226d8afe1100439735ddebda6ab9440fb1b1177afb408",
+                "raw_run": "runs/run-422580a4f042490cbbfcc9edbd63c54e"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "26d2112bf35a1aeafb693f674bcbc43449d1ea54c45459e224ab7d588959a4d9",
+                "raw_run": "runs/run-f76b071dc8ec417e8935cbe95c5e2a36"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-steel-vg46:0b173c276d58898e814c4963e4eb65b857e76f88e388efff6f643827825b96b4",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 80.48,
+              "B_mm": 28.47,
+              "Dw_mm": 11.461,
+              "Z": 12,
+              "Dpw_mm": 68.69,
+              "fi": 0.5298332148266743,
+              "fo": 0.513157221220732,
+              "free_clearance_um": 3.30625109952214
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 876.2,
+              "life_current_lp_basic_h": 27.75
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "d48d78f07a716bd0e1e0a29ce8f5e6826b0b567a2d5b5382a153ea63f131dd39",
+                "raw_run": "runs/run-3814468940564f32a1b681df8b90d0c3"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "64fc9feefc45c3f3d6a7a90ce760b3ecde816204024cab6e84f00bda526f3229",
+                "raw_run": "runs/run-6a27df58fd594d928f8488a5ae8000de"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "loaded": {
+    "task": {
+      "task_id": "requirement-b3078e71ba5628878bb11ebe43f192067924378766155df1074728c4b1b3808e",
+      "envelope_specs": {
+        "d_mm": {
+          "lower": 50.0,
+          "upper": 50.0,
+          "role": "OPTIMIZATION_VARIABLE",
+          "authority": "USER_FIXED",
+          "source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。",
+          "discrete_values": null,
+          "absolute_bounds": null
+        },
+        "D_mm": {
+          "lower": 110.0,
+          "upper": 110.0,
+          "role": "OPTIMIZATION_VARIABLE",
+          "authority": "USER_FIXED",
+          "source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。",
+          "discrete_values": null,
+          "absolute_bounds": null
+        },
+        "B_mm": {
+          "lower": 27.0,
+          "upper": 45.0,
+          "role": "OPTIMIZATION_VARIABLE",
+          "authority": "AGENT_DECIDED",
+          "source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。; Finite calculation domain: 既有方案宽27 mm且空间有余量；宽度为设计变量，上限45 mm为研究假设，需结构校核。",
+          "discrete_values": null,
+          "absolute_bounds": {
+            "lower": 27.0,
+            "upper": 45.0
+          }
+        }
+      },
+      "internal_specs": {},
+      "clearance_study_bounds_um": {
+        "lower": 0.0,
+        "upper": 5.0
+      },
+      "operating_cases": [
+        {
+          "case_id": "rated",
+          "radial_load_n": 6000.0,
+          "axial_load_n": 700.0,
+          "inner_speed_rpm": 800.0,
+          "outer_speed_rpm": 0.0,
+          "temperature_c": 70.0,
+          "temperature_kind": "PRESCRIBED_SOLID",
+          "basis": {
+            "role": "OPERATING_CONDITION",
+            "authority": "ASSUMED_EXTERNAL",
+            "source": "单一用户工况：径向6000 N、轴向700 N、内圈800 rpm、外圈固定。固体参考温度70 °C为借用研究假设（介于环境35 °C与进油55 °C之上），非稳态轴承温度推断；环境与进油温度分别保留在brief中。; source: ambient_temperature_c (User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。); oil_inlet_temperature_c (User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。); prescribed uniform solid boundary, thermal balance unverified"
+          },
+          "field_basis": {
+            "radial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。"
+            },
+            "axial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。"
+            },
+            "inner_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。"
+            },
+            "outer_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。"
+            },
+            "temperature_c": {
+              "role": "OPERATING_CONDITION",
+              "authority": "ASSUMED_EXTERNAL",
+              "source": "单一用户工况：径向6000 N、轴向700 N、内圈800 rpm、外圈固定。固体参考温度70 °C为借用研究假设（介于环境35 °C与进油55 °C之上），非稳态轴承温度推断；环境与进油温度分别保留在brief中。; source: ambient_temperature_c (User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。); oil_inlet_temperature_c (User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。); prescribed uniform solid boundary, thermal balance unverified"
+            }
+          },
+          "duty_weight": null
+        }
+      ],
+      "operating_ranges": {},
+      "route_choices": {
+        "ball_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified or delegated; the agent may select from the applicable directory",
+          "allowed_values": []
+        },
+        "outer_ring_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified or delegated; the agent may select from the applicable directory",
+          "allowed_values": []
+        },
+        "inner_ring_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified or delegated; the agent may select from the applicable directory",
+          "allowed_values": []
+        },
+        "shaft_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified; model may use PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "housing_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified; model may use PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "cage_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified; model may use PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "lubricant_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified or delegated; the agent may select from the applicable directory",
+          "allowed_values": []
+        },
+        "inner_fit_um": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "outer_fit_um": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "room_temperature_c": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        }
+      },
+      "performance_requirements": {
+        "user_preferences": [
+          "降低接触应力"
+        ],
+        "objectives": [
+          {
+            "role": "REQUIREMENT_ITEM",
+            "metric": "peak_contact_stress_mpa",
+            "direction": "MIN",
+            "case_aggregation": "WORST_CASE",
+            "target_case_id": null,
+            "scope": "RESEARCH",
+            "preference_source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。; 用户偏好降低接触应力，且上限200 MPa由程序映射；在唯一工况上取最坏值最小化。"
+          },
+          {
+            "role": "REQUIREMENT_ITEM",
+            "metric": "life_current_lp_basic_h",
+            "direction": "MAX",
+            "case_aggregation": "WORST_CASE",
+            "target_case_id": null,
+            "scope": "RESEARCH",
+            "preference_source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。; 可靠承载优先，用同一寿命指标在声明工况上取最坏值最大化。"
+          }
+        ],
+        "constraints": [
+          {
+            "role": "REQUIREMENT_ITEM",
+            "constraint_id": "user-1-upper",
+            "metric": "peak_contact_stress_mpa",
+            "unit": "MPa",
+            "operator": "<=",
+            "threshold": 200.0,
+            "applicable_cases": "ALL_CASES",
+            "verifiable_by_robas": true,
+            "scope": "RESEARCH",
+            "source": "User turn 1: 新低速压辊支承，孔50毫米、外圈110毫米，宽度交设计。附近既有方案宽27毫米，空间有余量。内圈800转外圈固定，单只径向6000牛轴向700牛，环境35℃进油55℃。可靠承载优先，希望降低接触应力，接触应力不得超过200 MPa。; original peak_contact_stress_mpa <= 200 MPa; RoBAS model correspondence only"
+          }
+        ]
+      },
+      "clarified_topics": []
+    },
+    "recommendation": {
+      "lead_route_id": "candidate-c",
+      "evidence_ids": [
+        "candidate-c:2ea6cb6f8b0260e2de2057a5ad5009def4c1f31e4d023fb39167f9f9477367b1"
+      ],
+      "rationale": "All three routes are INFEASIBLE on the same failed check (user-1-upper) across all sampled points, so none is a verified feasible lead; this is a screening recommendation for further investigation only. Within this coarse batch, candidate-c shows the most favorable comparable metrics: its best sampled point (candidate-c:2ea6cb6f...) has the lowest peak contact stress (1986 MPa) and longest basic life (6095 h) among all candidates, and its kappa (1.03) is the highest directory-viscosity diagnostic, though kappa cannot establish actual raceway film thickness or verified oil selection. candidate-a is intermediate (best 2027 MPa / 5560 h, kappa 0.77) and candidate-b is weakest (best 2121 MPa / 4010 h, kappa 0.58). Uncertainties remain: every sampled point fails the upper check, convergence is UNKNOWN, thermal balance and material suitability (M50 nominal properties, high-temperature fatigue) are unverified, and the free_clearance_um domain was empty. Geometry rejections were not reported. Recommend candidate-c for further search while retaining candidate-a and candidate-b as backups; no engineering certification is implied."
+    },
+    "backup_route_ids": [
+      "candidate-a",
+      "candidate-b"
+    ],
+    "blockers": [],
+    "rejected_routes": {},
+    "screens": [
+      {
+        "route": {
+          "route_id": "candidate-a",
+          "discrete_config": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG46",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: 全钢100Cr6方案，低速重载下以较大球径与较多球数降低单球载荷与接触应力（假设，待评估）；VG46在55 °C进油下提供较厚基础油膜筛选。几何满足d<D与Dpw约束，宽度需容纳球径加保持架。"
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 110.0,
+              "upper": 110.0
+            },
+            "B_mm": {
+              "lower": 27.0,
+              "upper": 45.0
+            },
+            "Dw_mm": {
+              "lower": 16.0,
+              "upper": 19.0
+            },
+            "Dpw_mm": {
+              "lower": 72.0,
+              "upper": 80.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 10.0,
+              "upper": 12.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 3,
+          "rejected": {},
+          "space_used": "OMEGA_INIT",
+          "notes": [
+            "free_clearance_um: empty interval; retained legal domain for free_clearance_um"
+          ]
+        },
+        "kappa": [
+          {
+            "case_id": "rated",
+            "kappa": 0.7734406085804466,
+            "reference_mm2_s": 19.87328673300821,
+            "working_mm2_s": 15.370806985271585,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 77.76,
+            "speed_rpm": 800.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG46",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-a",
+          "solver_launches": 3,
+          "cache_hits": 0,
+          "qualifications": {
+            "INFEASIBLE": 3
+          },
+          "failed_checks": {
+            "user-1-upper": 3
+          },
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": []
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-a:4dd4e2d9b9aea4d7490d1ed6157752dbf76acfe1ea4d2df7765cd5e6c29c414c",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 110.0,
+              "B_mm": 28.14,
+              "Dw_mm": 18.344,
+              "Z": 11,
+              "Dpw_mm": 77.76,
+              "fi": 0.5270716460891977,
+              "fo": 0.5224470039946834,
+              "free_clearance_um": 2.28777230742819
+            },
+            "qualification": "INFEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "peak_contact_stress_mpa": 2216.0,
+              "life_current_lp_basic_h": 4413.0
+            },
+            "check_states": {
+              "user-1-upper": "FAIL"
+            },
+            "cases": [
+              {
+                "case_id": "rated",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "1057f72e791d54b7c93057b24913e1df61ac5627766ed56c9050bb2c69bd05d1",
+                "raw_run": "runs/run-78d3f5987e314dec957d693e74abbd6a"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-a:371256086422cd4a01bf5dc1d2420d303b892307bab2041c2a860feb616ab62c",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 110.0,
+              "B_mm": 35.6,
+              "Dw_mm": 16.727,
+              "Z": 10,
+              "Dpw_mm": 73.38,
+              "fi": 0.5160016798475119,
+              "fo": 0.5272059239372345,
+              "free_clearance_um": 2.7681910589775773
+            },
+            "qualification": "INFEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "peak_contact_stress_mpa": 2156.0,
+              "life_current_lp_basic_h": 4501.0
+            },
+            "check_states": {
+              "user-1-upper": "FAIL"
+            },
+            "cases": [
+              {
+                "case_id": "rated",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "3684be4c4044aa3d710f9cc82e15581239c121151827fe0713c0bc159f94ed81",
+                "raw_run": "runs/run-9ede7f84cd21481682897ee3be802a47"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-a:b4a49dda3d37fca0e192182e40e1bd7ef965b6d47ef988ec46067e96907ef5fb",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 110.0,
+              "B_mm": 33.23,
+              "Dw_mm": 17.547,
+              "Z": 12,
+              "Dpw_mm": 74.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "INFEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "peak_contact_stress_mpa": 2027.0,
+              "life_current_lp_basic_h": 5560.0
+            },
+            "check_states": {
+              "user-1-upper": "FAIL"
+            },
+            "cases": [
+              {
+                "case_id": "rated",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "204005e5ef6402624e62243d5780294cbccfc822e4e7bb5af6ab1b570a202411",
+                "raw_run": "runs/run-faa241d9b11e4785a64d585950c88c5a"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "route": {
+          "route_id": "candidate-b",
+          "discrete_config": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG32",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: 混合陶瓷球方案，Si3N4高弹性模量与低密度可改变接触椭圆与离心效应（假设，待评估）；钢圈保持承载能力。VG32为较低粘度筛选，仅用于保持架接触与诊断kappa，不预测改变滚道膜厚。"
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 110.0,
+              "upper": 110.0
+            },
+            "B_mm": {
+              "lower": 27.0,
+              "upper": 45.0
+            },
+            "Dw_mm": {
+              "lower": 17.0,
+              "upper": 20.0
+            },
+            "Dpw_mm": {
+              "lower": 73.0,
+              "upper": 81.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 10.0,
+              "upper": 12.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 3,
+          "rejected": {},
+          "space_used": "OMEGA_INIT",
+          "notes": [
+            "free_clearance_um: empty interval; retained legal domain for free_clearance_um"
+          ]
+        },
+        "kappa": [
+          {
+            "case_id": "rated",
+            "kappa": 0.5811395284016863,
+            "reference_mm2_s": 19.746720124344876,
+            "working_mm2_s": 11.47559962054187,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 78.76,
+            "speed_rpm": 800.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG32",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-b",
+          "solver_launches": 3,
+          "cache_hits": 0,
+          "qualifications": {
+            "INFEASIBLE": 3
+          },
+          "failed_checks": {
+            "user-1-upper": 3
+          },
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": []
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-b:334f195491b3f3d4cf24bb345d13d8bb402206367e086647040799351ef2260c",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 110.0,
+              "B_mm": 28.14,
+              "Dw_mm": 19.344,
+              "Z": 11,
+              "Dpw_mm": 78.76,
+              "fi": 0.5270716460891977,
+              "fo": 0.5224470039946834,
+              "free_clearance_um": 2.28777230742819
+            },
+            "qualification": "INFEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "peak_contact_stress_mpa": 2337.0,
+              "life_current_lp_basic_h": 2920.0
+            },
+            "check_states": {
+              "user-1-upper": "FAIL"
+            },
+            "cases": [
+              {
+                "case_id": "rated",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "4f8c4df6c412a540a6a259a649bbe82ed5ba45c3ae1d8741474c78474fd7c0e9",
+                "raw_run": "runs/run-345966088b5e48d99f53f862da448a11"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-b:ec368bc0f73c4be1c6ffb35897549150de43224c508c4ca94becc1078b36df9a",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 110.0,
+              "B_mm": 35.6,
+              "Dw_mm": 17.727,
+              "Z": 10,
+              "Dpw_mm": 74.38,
+              "fi": 0.5160016798475119,
+              "fo": 0.5272059239372345,
+              "free_clearance_um": 2.7681910589775773
+            },
+            "qualification": "INFEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "peak_contact_stress_mpa": 2286.0,
+              "life_current_lp_basic_h": 2817.0
+            },
+            "check_states": {
+              "user-1-upper": "FAIL"
+            },
+            "cases": [
+              {
+                "case_id": "rated",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "78f278c84a9b97229e13d1812d5fab65af1aec4fbcf81d088fe8c349b45f6c3c",
+                "raw_run": "runs/run-763f759ebe2c44f1b3ec7b244ff6de70"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-b:9fcf13e652ce0f44a1b20817d90338c60a8cf48683de3263a3db4b72980d6b8c",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 110.0,
+              "B_mm": 33.23,
+              "Dw_mm": 18.547,
+              "Z": 12,
+              "Dpw_mm": 75.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "INFEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "peak_contact_stress_mpa": 2121.0,
+              "life_current_lp_basic_h": 4010.0
+            },
+            "check_states": {
+              "user-1-upper": "FAIL"
+            },
+            "cases": [
+              {
+                "case_id": "rated",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "031381424aba0a0f6bb7e37e3768917526acbbbec945fe476a6142d363fc93b3",
+                "raw_run": "runs/run-1b3b57c311fa4645a7c0c0a0d3127156"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "route": {
+          "route_id": "candidate-c",
+          "discrete_config": {
+            "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+            "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+            "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG68",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: M50全钢高温合金方案，名义性能来自公开样本，疲劳与高温适用性未验证；较多小球数分散载荷。VG68较高粘度用于低速膜厚筛选，仅作假设。"
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 110.0,
+              "upper": 110.0
+            },
+            "B_mm": {
+              "lower": 27.0,
+              "upper": 45.0
+            },
+            "Dw_mm": {
+              "lower": 15.0,
+              "upper": 18.0
+            },
+            "Dpw_mm": {
+              "lower": 72.0,
+              "upper": 80.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 11.0,
+              "upper": 13.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 3,
+          "rejected": {},
+          "space_used": "OMEGA_INIT",
+          "notes": [
+            "free_clearance_um: empty interval; retained legal domain for free_clearance_um"
+          ]
+        },
+        "kappa": [
+          {
+            "case_id": "rated",
+            "kappa": 1.029796201192337,
+            "reference_mm2_s": 19.87328673300821,
+            "working_mm2_s": 20.465435182857924,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 77.76,
+            "speed_rpm": 800.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG68",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-c",
+          "solver_launches": 3,
+          "cache_hits": 0,
+          "qualifications": {
+            "INFEASIBLE": 3
+          },
+          "failed_checks": {
+            "user-1-upper": 3
+          },
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": []
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-c:2b33c4e0c249919028b915c9fc147c9b1a4ef695cef1a078d45b1737d73637d6",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 110.0,
+              "B_mm": 28.14,
+              "Dw_mm": 17.344,
+              "Z": 12,
+              "Dpw_mm": 77.76,
+              "fi": 0.5270716460891977,
+              "fo": 0.5224470039946834,
+              "free_clearance_um": 2.28777230742819
+            },
+            "qualification": "INFEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "peak_contact_stress_mpa": 2162.0,
+              "life_current_lp_basic_h": 5018.0
+            },
+            "check_states": {
+              "user-1-upper": "FAIL"
+            },
+            "cases": [
+              {
+                "case_id": "rated",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "42bfa66081a22f4074668e2daac4454b2dbf4c80248e9a71db45fb44d54a396c",
+                "raw_run": "runs/run-a2f332071e11418185548d2d0cac06a4"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-c:1e576e52b6697a0463c48d30c660fcbb4f4f06eea21cbaeb62b5e49c4f8b3f6e",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 110.0,
+              "B_mm": 35.6,
+              "Dw_mm": 15.727,
+              "Z": 11,
+              "Dpw_mm": 73.38,
+              "fi": 0.5160016798475119,
+              "fo": 0.5272059239372345,
+              "free_clearance_um": 2.7681910589775773
+            },
+            "qualification": "INFEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "peak_contact_stress_mpa": 2111.0,
+              "life_current_lp_basic_h": 4832.0
+            },
+            "check_states": {
+              "user-1-upper": "FAIL"
+            },
+            "cases": [
+              {
+                "case_id": "rated",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "7d41815b0c9b3fe433fec3fe937fb7522765fa742551421ef1e07e8284dac08f",
+                "raw_run": "runs/run-5c3a1d63a4c54b1db70dd01cf1562d63"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-c:2ea6cb6f8b0260e2de2057a5ad5009def4c1f31e4d023fb39167f9f9477367b1",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 110.0,
+              "B_mm": 33.23,
+              "Dw_mm": 16.547,
+              "Z": 13,
+              "Dpw_mm": 74.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "INFEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "peak_contact_stress_mpa": 1986.0,
+              "life_current_lp_basic_h": 6095.0
+            },
+            "check_states": {
+              "user-1-upper": "FAIL"
+            },
+            "cases": [
+              {
+                "case_id": "rated",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "4d0e0e2bac4f5ea5fdccbbffab75c03007916c24f8847acd3839a368f69d41f0",
+                "raw_run": "runs/run-ed2f1a6e522140ccac10b47801a665e2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "revision": {
+    "task": {
+      "task_id": "requirement-9348a3329137aae77aef55d5119a7fe427e9bef0b6ed115a79044cefb5e58d03",
+      "envelope_specs": {
+        "d_mm": {
+          "lower": 50.0,
+          "upper": 50.0,
+          "role": "OPTIMIZATION_VARIABLE",
+          "authority": "USER_FIXED",
+          "source": "User turn 1: 内径固定50mm",
+          "discrete_values": null,
+          "absolute_bounds": null
+        },
+        "D_mm": {
+          "lower": 0.01,
+          "upper": 108.0,
+          "role": "OPTIMIZATION_VARIABLE",
+          "authority": "USER_SOFT_BOUND",
+          "source": "User turn 4: 外径软上限改到108; User turn 1: 安装极限112mm; Finite calculation domain: DATA bore table / positive DATA dimensions",
+          "discrete_values": null,
+          "absolute_bounds": {
+            "lower": 0.01,
+            "upper": 112.0
+          }
+        },
+        "B_mm": {
+          "lower": 20.0,
+          "upper": 30.0,
+          "role": "OPTIMIZATION_VARIABLE",
+          "authority": "USER_BOUNDED",
+          "source": "User turn 1: 宽度20～30mm",
+          "discrete_values": null,
+          "absolute_bounds": null
+        }
+      },
+      "internal_specs": {},
+      "clearance_study_bounds_um": {
+        "lower": 0.0,
+        "upper": 5.0
+      },
+      "operating_cases": [
+        {
+          "case_id": "speed_low",
+          "radial_load_n": 4500.0,
+          "axial_load_n": 1000.0,
+          "inner_speed_rpm": 6000.0,
+          "outer_speed_rpm": 0.0,
+          "temperature_c": 70.0,
+          "temperature_kind": "PRESCRIBED_SOLID",
+          "basis": {
+            "role": "OPERATING_CONDITION",
+            "authority": "ASSUMED_EXTERNAL",
+            "source": "Lower endpoint of user inner-speed range 6000-12000 rpm with fixed 4.5 kN radial and 1 kN axial; ambient 50 C and oil inlet 60 C kept separate. Prescribed uniform solid reference 70 C is a borrowed research assumption between inlet and the 95 C limit, not a predicted steady bearing temperature.; source: ambient_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); oil_inlet_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); prescribed uniform solid boundary, thermal balance unverified"
+          },
+          "field_basis": {
+            "radial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_APPROXIMATE",
+              "source": "User turn 2: 每个轴承应该是4.5千牛"
+            },
+            "axial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 轴向1kN"
+            },
+            "inner_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_BOUNDED",
+              "source": "User turn 1: 内圈6000～12000rpm"
+            },
+            "outer_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 外圈固定"
+            },
+            "temperature_c": {
+              "role": "OPERATING_CONDITION",
+              "authority": "ASSUMED_EXTERNAL",
+              "source": "Lower endpoint of user inner-speed range 6000-12000 rpm with fixed 4.5 kN radial and 1 kN axial; ambient 50 C and oil inlet 60 C kept separate. Prescribed uniform solid reference 70 C is a borrowed research assumption between inlet and the 95 C limit, not a predicted steady bearing temperature.; source: ambient_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); oil_inlet_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); prescribed uniform solid boundary, thermal balance unverified"
+            }
+          },
+          "duty_weight": null
+        },
+        {
+          "case_id": "speed_high",
+          "radial_load_n": 4500.0,
+          "axial_load_n": 1000.0,
+          "inner_speed_rpm": 12000.0,
+          "outer_speed_rpm": 0.0,
+          "temperature_c": 70.0,
+          "temperature_kind": "PRESCRIBED_SOLID",
+          "basis": {
+            "role": "OPERATING_CONDITION",
+            "authority": "ASSUMED_EXTERNAL",
+            "source": "Upper endpoint of user inner-speed range with same fixed loads; covers the other closed-range endpoint. Same borrowed 70 C uniform solid reference; thermal equilibrium unverified.; source: ambient_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); oil_inlet_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); prescribed uniform solid boundary, thermal balance unverified"
+          },
+          "field_basis": {
+            "radial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_APPROXIMATE",
+              "source": "User turn 2: 每个轴承应该是4.5千牛"
+            },
+            "axial_load_n": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 轴向1kN"
+            },
+            "inner_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_BOUNDED",
+              "source": "User turn 1: 内圈6000～12000rpm"
+            },
+            "outer_speed_rpm": {
+              "role": "OPERATING_CONDITION",
+              "authority": "USER_FIXED",
+              "source": "User turn 1: 外圈固定"
+            },
+            "temperature_c": {
+              "role": "OPERATING_CONDITION",
+              "authority": "ASSUMED_EXTERNAL",
+              "source": "Upper endpoint of user inner-speed range with same fixed loads; covers the other closed-range endpoint. Same borrowed 70 C uniform solid reference; thermal equilibrium unverified.; source: ambient_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); oil_inlet_temperature_c (User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。); prescribed uniform solid boundary, thermal balance unverified"
+            }
+          },
+          "duty_weight": null
+        }
+      ],
+      "operating_ranges": {
+        "inner_speed_rpm": {
+          "lower": 6000.0,
+          "upper": 12000.0,
+          "role": "OPERATING_CONDITION",
+          "authority": "USER_BOUNDED",
+          "source": "User turn 1: 内圈6000～12000rpm"
+        }
+      },
+      "route_choices": {
+        "ball_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "USER_BOUNDED",
+          "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; 100Cr6 -> material:100Cr6-IBC (ALIAS), 氮化硅 -> material:Si3N4-JTEKT (ALIAS)",
+          "allowed_values": [
+            "material:100Cr6-IBC",
+            "material:Si3N4-JTEKT"
+          ]
+        },
+        "outer_ring_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "USER_FIXED",
+          "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; 100Cr6 -> material:100Cr6-IBC (ALIAS)",
+          "allowed_values": [
+            "material:100Cr6-IBC"
+          ]
+        },
+        "inner_ring_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "USER_FIXED",
+          "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; 100Cr6 -> material:100Cr6-IBC (ALIAS)",
+          "allowed_values": [
+            "material:100Cr6-IBC"
+          ]
+        },
+        "shaft_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified; model may use PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "housing_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified; model may use PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "cage_material_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "Unspecified; model may use PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "lubricant_id": {
+          "role": "ROUTE_CHOICE",
+          "authority": "USER_BOUNDED",
+          "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; VG32 -> lubricant:VG32 (DIRECTORY_ID), VG46 -> lubricant:VG46 (DIRECTORY_ID)",
+          "allowed_values": [
+            "lubricant:VG32",
+            "lubricant:VG46"
+          ]
+        },
+        "inner_fit_um": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "outer_fit_um": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        },
+        "room_temperature_c": {
+          "role": "ROUTE_CHOICE",
+          "authority": "AGENT_DECIDED",
+          "source": "PR-02 common-geometry Windows RoBAS research profile",
+          "allowed_values": []
+        }
+      },
+      "performance_requirements": {
+        "user_preferences": [
+          "降低功耗",
+          "兼顾长寿命"
+        ],
+        "objectives": [
+          {
+            "role": "REQUIREMENT_ITEM",
+            "metric": "power_loss_w",
+            "direction": "MIN",
+            "case_aggregation": "WORST_CASE",
+            "target_case_id": null,
+            "scope": "RESEARCH",
+            "preference_source": "User turn 1: 我主要想省功耗; User's primary preference is saving power; minimize worst-case loss across both speed endpoints."
+          },
+          {
+            "role": "REQUIREMENT_ITEM",
+            "metric": "life_current_lp_basic_h",
+            "direction": "MAX",
+            "case_aggregation": "WORST_CASE",
+            "target_case_id": null,
+            "scope": "RESEARCH",
+            "preference_source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; User asks to balance long life; maximize worst-case basic rating life across declared cases."
+          }
+        ],
+        "constraints": [
+          {
+            "role": "REQUIREMENT_ITEM",
+            "constraint_id": "user-1-lower",
+            "metric": "life_current_lp_basic_h",
+            "unit": "h",
+            "operator": ">=",
+            "threshold": 5.0,
+            "applicable_cases": "ALL_CASES",
+            "verifiable_by_robas": true,
+            "scope": "RESEARCH",
+            "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; original life_h >= 5 h; RoBAS model correspondence only"
+          },
+          {
+            "role": "REQUIREMENT_ITEM",
+            "constraint_id": "user-2-upper",
+            "metric": "power_loss_w",
+            "unit": "W",
+            "operator": "<=",
+            "threshold": 5000.0,
+            "applicable_cases": "ALL_CASES",
+            "verifiable_by_robas": true,
+            "scope": "RESEARCH",
+            "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; original power_loss_w <= 5000 W; RoBAS model correspondence only"
+          },
+          {
+            "role": "REQUIREMENT_ITEM",
+            "constraint_id": "user-3-upper",
+            "metric": "steady_bearing_temperature_c",
+            "unit": "degC",
+            "operator": "<=",
+            "threshold": 95.0,
+            "applicable_cases": "ALL_CASES",
+            "verifiable_by_robas": false,
+            "scope": "ENGINEERING",
+            "source": "User turn 5: 验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。; original bearing_temperature_limit_c <= 95 degC; unverified requirement"
+          }
+        ]
+      },
+      "clarified_topics": []
+    },
+    "recommendation": {
+      "lead_route_id": "candidate-steel-vg32",
+      "evidence_ids": [
+        "candidate-steel-vg32:03e23dc86a294c6ce299de06db40c66b72ff6230e03c7d107527a87646af4d7c"
+      ],
+      "rationale": "All four legal routes are ACTIVE and only CONDITIONALLY_FEASIBLE (no FULLY_VERIFIED_FEASIBLE), so this is a screening recommendation, not certification. Within this batch, candidate-steel-vg32's best sampled point (03e23dc8...) gives the lowest power loss (550.7 W) while retaining a mid-range basic life (48.85 h), and its sibling e334a354... offers the highest life (65.69 h) at higher power (870.4 W). The steel-VG46 counterpart is nearly identical (560.8 W / 48.85 h) but slightly worse on power, and ceramic routes show lower life (11.76-24.48 h) at comparable or higher power, so steel-VG32 is the most balanced lead. Kappa values (1.63 low-speed, 2.31 high-speed) are directory-viscosity diagnostics only and do not establish raceway film thickness or verified oil selection. Uncertainties: all candidates carry unverified user-3-upper, convergence is UNKNOWN, geometry had 4 NO_CONDITIONAL_PROPOSAL rejections per route, and thermal balance is unverified; the coarse sample does not establish infeasibility of other routes, which remain backups."
+    },
+    "backup_route_ids": [
+      "candidate-ceramic-vg32",
+      "candidate-ceramic-vg46",
+      "candidate-steel-vg46"
+    ],
+    "blockers": [],
+    "rejected_routes": {},
+    "screens": [
+      {
+        "route": {
+          "route_id": "candidate-steel-vg32",
+          "discrete_config": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG32",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: All-steel 100Cr6 baseline with lower-viscosity VG32 to screen power loss; provisional geometry keeps D under the 108 mm soft limit and B within 20-30 mm. Geometry and physics are hypotheses pending evaluation."
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 0.01,
+              "upper": 108.0
+            },
+            "B_mm": {
+              "lower": 20.0,
+              "upper": 30.0
+            },
+            "Dw_mm": {
+              "lower": 11.5,
+              "upper": 13.5
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 72.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 9.0,
+              "upper": 11.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 7,
+          "rejected": {
+            "NO_CONDITIONAL_PROPOSAL": 4
+          },
+          "space_used": "OMEGA_INIT",
+          "notes": []
+        },
+        "kappa": [
+          {
+            "case_id": "speed_low",
+            "kappa": 1.6322446549123888,
+            "reference_mm2_s": 7.030563455058657,
+            "working_mm2_s": 11.47559962054187,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.28,
+            "speed_rpm": 6000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG32",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          },
+          {
+            "case_id": "speed_high",
+            "kappa": 2.308342528088092,
+            "reference_mm2_s": 4.9713590946343,
+            "working_mm2_s": 11.47559962054187,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.28,
+            "speed_rpm": 12000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG32",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-steel-vg32",
+          "solver_launches": 6,
+          "cache_hits": 0,
+          "qualifications": {
+            "CONDITIONALLY_FEASIBLE": 3
+          },
+          "failed_checks": {},
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-steel-vg32:03e23dc86a294c6ce299de06db40c66b72ff6230e03c7d107527a87646af4d7c",
+              "candidate-steel-vg32:e334a3548c03ed220aea6db3f55695c68e0b27d8a09a82f973e23b04ec51879e"
+            ]
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-steel-vg32:03e23dc86a294c6ce299de06db40c66b72ff6230e03c7d107527a87646af4d7c",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 93.06,
+              "B_mm": 27.99,
+              "Dw_mm": 11.901,
+              "Z": 11,
+              "Dpw_mm": 68.28,
+              "fi": 0.5259499930684651,
+              "fo": 0.5150895957430575,
+              "free_clearance_um": 2.828048043785624
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 550.7,
+              "life_current_lp_basic_h": 48.85
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "185317252c23ff81102ea5537674b8da456ab570db1fe8ca4903137c727e58fb",
+                "raw_run": "runs/run-446307fb870c4fc684c3b16d376b069b"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "311b102a62bb9d7ebde43c73efd958c834070a59f4ca32181e3eb3deab87c2aa",
+                "raw_run": "runs/run-924a4cb04c9d445eacc7bcb76ea70dc7"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-steel-vg32:e334a3548c03ed220aea6db3f55695c68e0b27d8a09a82f973e23b04ec51879e",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 82.2,
+              "B_mm": 23.11,
+              "Dw_mm": 12.273,
+              "Z": 11,
+              "Dpw_mm": 68.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 870.4,
+              "life_current_lp_basic_h": 65.69
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "072a45cad9c75b88025b2f5c1e3711467c34f1dca6e7772e7b98ac86c333bf7b",
+                "raw_run": "runs/run-6973d88ccc5a4d6eb7c80aee1d6eebf4"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "6ea25327b3e65cdf7c7b7848bcc20910790d185c59366f5776ccbf1402fb823b",
+                "raw_run": "runs/run-1a45b4c7f3cf498784e210af84bce1c2"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-steel-vg32:a56f1b795bd067e62ee2116a54820eeb01aa46dc8f12297d596bd752559cc483",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 80.48,
+              "B_mm": 28.47,
+              "Dw_mm": 11.961,
+              "Z": 11,
+              "Dpw_mm": 68.17,
+              "fi": 0.5298332148266743,
+              "fo": 0.5133284325628904,
+              "free_clearance_um": 3.30625109952214
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 762.0,
+              "life_current_lp_basic_h": 32.26
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "37f5964bd9f749c756a83e9fee82752c6a3896de686cb5ca59acb89b163149ba",
+                "raw_run": "runs/run-d258c455a2ca45a1b272835b1c20611d"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "5a87be1d55c37eae355421354cb8ddf7c0ee74a6e656db077e2b6a17515891af",
+                "raw_run": "runs/run-1b2510e935784b3b8e631910f0d99a75"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "route": {
+          "route_id": "candidate-ceramic-vg32",
+          "discrete_config": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG32",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: Same 100Cr6 rings with silicon nitride balls to compare against the steel-ball route under VG32; lower ball density may reduce centrifugal effects at 12000 rpm, but this is a hypothesis until evaluated."
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 0.01,
+              "upper": 108.0
+            },
+            "B_mm": {
+              "lower": 20.0,
+              "upper": 30.0
+            },
+            "Dw_mm": {
+              "lower": 11.5,
+              "upper": 13.5
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 72.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 9.0,
+              "upper": 11.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 7,
+          "rejected": {
+            "NO_CONDITIONAL_PROPOSAL": 4
+          },
+          "space_used": "OMEGA_INIT",
+          "notes": []
+        },
+        "kappa": [
+          {
+            "case_id": "speed_low",
+            "kappa": 1.6322446549123888,
+            "reference_mm2_s": 7.030563455058657,
+            "working_mm2_s": 11.47559962054187,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.28,
+            "speed_rpm": 6000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG32",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          },
+          {
+            "case_id": "speed_high",
+            "kappa": 2.308342528088092,
+            "reference_mm2_s": 4.9713590946343,
+            "working_mm2_s": 11.47559962054187,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.28,
+            "speed_rpm": 12000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG32",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-ceramic-vg32",
+          "solver_launches": 6,
+          "cache_hits": 0,
+          "qualifications": {
+            "CONDITIONALLY_FEASIBLE": 3
+          },
+          "failed_checks": {},
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-ceramic-vg32:04f3da1fdf265a68483adabe270d6fc17afae767e820840b472966f9ec374ca9",
+              "candidate-ceramic-vg32:6c9759c0c4574a6aaf7b7629a9edc44604499d8e7e2f036b41c9c282e03a8b4b"
+            ]
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-ceramic-vg32:04f3da1fdf265a68483adabe270d6fc17afae767e820840b472966f9ec374ca9",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 93.06,
+              "B_mm": 27.99,
+              "Dw_mm": 11.901,
+              "Z": 11,
+              "Dpw_mm": 68.28,
+              "fi": 0.5259499930684651,
+              "fo": 0.5150895957430575,
+              "free_clearance_um": 2.828048043785624
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 665.7,
+              "life_current_lp_basic_h": 18.28
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "2f977f06488ce281ecda8ea9e9e7d3db4f9a7e6339b3a48cd677a94731699525",
+                "raw_run": "runs/run-5879bd881011463ab17a04a3df77153d"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "97f0991867f91a369decd3f6998a113785071a24385a9f1205a0094a44786900",
+                "raw_run": "runs/run-f87358f5c3ef4427a81d22ab99d9e83c"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-ceramic-vg32:6c9759c0c4574a6aaf7b7629a9edc44604499d8e7e2f036b41c9c282e03a8b4b",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 82.2,
+              "B_mm": 23.11,
+              "Dw_mm": 12.273,
+              "Z": 11,
+              "Dpw_mm": 68.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 974.4,
+              "life_current_lp_basic_h": 24.48
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "10bd8ba26e7dca452cc1e26b0f9fb6d4cb2ad3982f7b0863262a919e8aa24de0",
+                "raw_run": "runs/run-c026cf9ffc0e4069befa3aa53fd037e0"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "c25d24de513b38bb74dff356d30acd5a1b5bfdbaba65efff4e928d2767f5e819",
+                "raw_run": "runs/run-c31ac6be6af4457791d5b127e2e11e9a"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-ceramic-vg32:e82bfa7c0616199423c8c7511daf6ce813a5773dceb287bdc670dea6a3816590",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 80.48,
+              "B_mm": 28.47,
+              "Dw_mm": 11.961,
+              "Z": 11,
+              "Dpw_mm": 68.17,
+              "fi": 0.5298332148266743,
+              "fo": 0.5133284325628904,
+              "free_clearance_um": 3.30625109952214
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 902.0,
+              "life_current_lp_basic_h": 11.76
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "e01546d695dd1ef338ec3bd6ff0c3066c095eb7bb23630531cccfe3967c08c4f",
+                "raw_run": "runs/run-1728694aa53643f695f3a329f87e6ed9"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "698d91fdb5f2c25dd18a08f508417535bd38ba3421faed191d0a4a10b0de8a00",
+                "raw_run": "runs/run-0e34b0c2d7ed4b7b8bca883b533a62a2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "route": {
+          "route_id": "candidate-ceramic-vg46",
+          "discrete_config": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG46",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: Ceramic-ball variant with higher-viscosity VG46 to screen the life-versus-power trade-off; directory viscosity only affects enabled cage contacts and diagnostics, not a predicted raceway film improvement."
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 0.01,
+              "upper": 108.0
+            },
+            "B_mm": {
+              "lower": 20.0,
+              "upper": 30.0
+            },
+            "Dw_mm": {
+              "lower": 11.5,
+              "upper": 13.5
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 72.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 9.0,
+              "upper": 11.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 7,
+          "rejected": {
+            "NO_CONDITIONAL_PROPOSAL": 4
+          },
+          "space_used": "OMEGA_INIT",
+          "notes": []
+        },
+        "kappa": [
+          {
+            "case_id": "speed_low",
+            "kappa": 2.1862837998015543,
+            "reference_mm2_s": 7.030563455058657,
+            "working_mm2_s": 15.370806985271585,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.28,
+            "speed_rpm": 6000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG46",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          },
+          {
+            "case_id": "speed_high",
+            "kappa": 3.0918722008759425,
+            "reference_mm2_s": 4.9713590946343,
+            "working_mm2_s": 15.370806985271585,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.28,
+            "speed_rpm": 12000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG46",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-ceramic-vg46",
+          "solver_launches": 6,
+          "cache_hits": 0,
+          "qualifications": {
+            "CONDITIONALLY_FEASIBLE": 3
+          },
+          "failed_checks": {},
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-ceramic-vg46:2fd69a29beb118a8cfb84dc702c58c53c734b311070c8e37577a7546b9a116df",
+              "candidate-ceramic-vg46:0f86a55029f0f0c6cb9210717260b1992d859289a55e582b80d0e1732cd2891f"
+            ]
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-ceramic-vg46:2fd69a29beb118a8cfb84dc702c58c53c734b311070c8e37577a7546b9a116df",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 93.06,
+              "B_mm": 27.99,
+              "Dw_mm": 11.901,
+              "Z": 11,
+              "Dpw_mm": 68.28,
+              "fi": 0.5259499930684651,
+              "fo": 0.5150895957430575,
+              "free_clearance_um": 2.828048043785624
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 686.4,
+              "life_current_lp_basic_h": 18.28
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "9c89d72a8ef2891d50e630d3e637aabcbbfd69d63858bbf5b4c7668d07cee96d",
+                "raw_run": "runs/run-e3cd937f9b6a415786e54ce3a6aa7b52"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "c5a81455164baa67eba3758e3b4b6e8d207a8a09dcc7e255b95cff6f80601183",
+                "raw_run": "runs/run-b06a74df4d0b406a9812c38dcebaf28d"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-ceramic-vg46:0f86a55029f0f0c6cb9210717260b1992d859289a55e582b80d0e1732cd2891f",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 82.2,
+              "B_mm": 23.11,
+              "Dw_mm": 12.273,
+              "Z": 11,
+              "Dpw_mm": 68.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 1003.0,
+              "life_current_lp_basic_h": 24.48
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "f3fd995335238f591b658c46fafddad50e9c56cf380099748f0a061402103f45",
+                "raw_run": "runs/run-a39e48f62cc4450da5a1d223360f3721"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "f7fde123905fbb8e47725642931bf7951fbb4de270ceee62dd9d099753bfd7ed",
+                "raw_run": "runs/run-49360661bbaa4d1b91f2b23601493770"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-ceramic-vg46:0b5f1d6233ab8b107b5a8a95b5b933c67d017d31e721a907abafe3356a53978f",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 80.48,
+              "B_mm": 28.47,
+              "Dw_mm": 11.961,
+              "Z": 11,
+              "Dpw_mm": 68.17,
+              "fi": 0.5298332148266743,
+              "fo": 0.5133284325628904,
+              "free_clearance_um": 3.30625109952214
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 931.5,
+              "life_current_lp_basic_h": 11.76
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "f2aa6f044e18df5333dfec29278a027e4371a6d7b41f1e6031c40535747c8a2b",
+                "raw_run": "runs/run-5c9ca5a41b5642d6a7afe4ec5de07208"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "6a02fd7186777127116e4cc25e807fbd2dbaeadeede581bb5bb6f7049049c01d",
+                "raw_run": "runs/run-245788abf81c4f168e01359f4fe9cdcb"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "route": {
+          "route_id": "candidate-steel-vg46",
+          "discrete_config": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "cage_material_id": "material:C45-OVAKO",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "lubricant_id": "lubricant:VG46",
+            "inner_fit_um": 50.0,
+            "outer_fit_um": 10.0,
+            "room_temperature_c": 25.0
+          },
+          "route_status": "ACTIVE",
+          "source": "Model screening hypothesis: All-steel 100Cr6 with VG46 as the higher-viscosity counterpart to the steel VG32 route; supports the user-requested oil comparison. Geometry and physics reasoning remain hypotheses."
+        },
+        "omega_init": {
+          "bounds": {
+            "d_mm": {
+              "lower": 50.0,
+              "upper": 50.0
+            },
+            "D_mm": {
+              "lower": 0.01,
+              "upper": 108.0
+            },
+            "B_mm": {
+              "lower": 20.0,
+              "upper": 30.0
+            },
+            "Dw_mm": {
+              "lower": 11.5,
+              "upper": 13.5
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 72.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "Z": {
+              "lower": 9.0,
+              "upper": 11.0
+            },
+            "free_clearance_um": {
+              "lower": 0.0,
+              "upper": 5.0
+            }
+          },
+          "discrete_values": {},
+          "rule_id": "robas-dgb-c0-source-v2"
+        },
+        "coarse": {
+          "proposals": 7,
+          "rejected": {
+            "NO_CONDITIONAL_PROPOSAL": 4
+          },
+          "space_used": "OMEGA_INIT",
+          "notes": []
+        },
+        "kappa": [
+          {
+            "case_id": "speed_low",
+            "kappa": 2.1862837998015543,
+            "reference_mm2_s": 7.030563455058657,
+            "working_mm2_s": 15.370806985271585,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.28,
+            "speed_rpm": 6000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG46",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          },
+          {
+            "case_id": "speed_high",
+            "kappa": 3.0918722008759425,
+            "reference_mm2_s": 4.9713590946343,
+            "working_mm2_s": 15.370806985271585,
+            "diameter_basis": "PITCH",
+            "diameter_mm": 68.28,
+            "speed_rpm": 12000.0,
+            "work_temperature_c": 70.0,
+            "reference_method": "ISO 281:2007 / NSK reference viscosity",
+            "oil_catalog_record": "VG46",
+            "oil_temperature_interval_c": [
+              40.0,
+              100.0
+            ],
+            "status": "VALID",
+            "working_method": "ROBAS_CSHARP_TWO_POINT_INTERPOLATION"
+          }
+        ],
+        "evidence": {
+          "stage_id": "coarse-candidate-steel-vg46",
+          "solver_launches": 6,
+          "cache_hits": 0,
+          "qualifications": {
+            "CONDITIONALLY_FEASIBLE": 3
+          },
+          "failed_checks": {},
+          "calculation_issues": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-steel-vg46:5671e830ac757db9b55fa052e8acf97b8003173d339cc83936b4b10c58aa1c88",
+              "candidate-steel-vg46:a276ea2c163d1c18a30439d68b3476387d05babdc8bdeb6fea86dbce65ebf431"
+            ]
+          }
+        },
+        "candidates": [
+          {
+            "candidate_id": "candidate-steel-vg46:5671e830ac757db9b55fa052e8acf97b8003173d339cc83936b4b10c58aa1c88",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 93.06,
+              "B_mm": 27.99,
+              "Dw_mm": 11.901,
+              "Z": 11,
+              "Dpw_mm": 68.28,
+              "fi": 0.5259499930684651,
+              "fo": 0.5150895957430575,
+              "free_clearance_um": 2.828048043785624
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 560.8,
+              "life_current_lp_basic_h": 48.85
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "56361f95b0aa2858a6d5ff66737f43d67bf8535841b7a16544618777d0643433",
+                "raw_run": "runs/run-17b1f87cf8ca46f293f35df4a93da066"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "be7d7f48b5e361ba79725633f4afba99eb7c868fb3cfd8221916dc069f3dacd9",
+                "raw_run": "runs/run-e79ea238cf8d4bbcb2f514acead8def6"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-steel-vg46:a276ea2c163d1c18a30439d68b3476387d05babdc8bdeb6fea86dbce65ebf431",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 82.2,
+              "B_mm": 23.11,
+              "Dw_mm": 12.273,
+              "Z": 11,
+              "Dpw_mm": 68.66,
+              "fi": 0.5141138229109888,
+              "fo": 0.5222798255885432,
+              "free_clearance_um": 0.7102494519856911
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 899.3,
+              "life_current_lp_basic_h": 65.69
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "48c3d290f85518ce7573fa1cf3f037040504926a5b53600ad4d01b0f383c2768",
+                "raw_run": "runs/run-5fd101f5340e430f99c34bb358e34fa0"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "034a0791088bb6ac2e46d1b4ac1adaeb7028b83dfd7ea2a5f95955447d55119b",
+                "raw_run": "runs/run-29fbdffdd126466f8278c8535f504862"
+              }
+            ]
+          },
+          {
+            "candidate_id": "candidate-steel-vg46:7e1929070dffba69dd9a3791550f5f62123f855e0bc5796c2e20ab828712e361",
+            "parameters": {
+              "d_mm": 50.0,
+              "D_mm": 80.48,
+              "B_mm": 28.47,
+              "Dw_mm": 11.961,
+              "Z": 11,
+              "Dpw_mm": 68.17,
+              "fi": 0.5298332148266743,
+              "fo": 0.5133284325628904,
+              "free_clearance_um": 3.30625109952214
+            },
+            "qualification": "CONDITIONALLY_FEASIBLE",
+            "engineering_feasibility": "UNVERIFIED",
+            "objectives": {
+              "power_loss_w": 786.4,
+              "life_current_lp_basic_h": 32.26
+            },
+            "check_states": {
+              "user-1-lower": "PASS",
+              "user-2-upper": "PASS",
+              "user-3-upper": "UNVERIFIED"
+            },
+            "cases": [
+              {
+                "case_id": "speed_low",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "00ccc7d95238e6e999b024bb6996e26e10895ff21c09d7062f8e8af90b04d6c8",
+                "raw_run": "runs/run-5179006d1bc644278ba1af168d731321"
+              },
+              {
+                "case_id": "speed_high",
+                "state": "EVALUATED",
+                "exit": 0,
+                "output_validity": "VALID_CORE",
+                "convergence": "UNKNOWN",
+                "cache": "MISS",
+                "input_sha256": "17c5c36a0da4352f29299d4b8640be504aec7ebfc71008fac41b6bc87820f320",
+                "raw_run": "runs/run-ed33c31a689e40dab95975c0c1b5bb36"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "engine": {
+    "stage_id": "stage-1",
+    "solver_launches": 4,
+    "cache_hits": 0,
+    "qualifications": {
+      "CONDITIONALLY_FEASIBLE": 2
+    },
+    "failed_checks": {},
+    "calculation_issues": {},
+    "pareto": {
+      "FULLY_VERIFIED_FEASIBLE": [],
+      "CONDITIONALLY_FEASIBLE": [
+        "candidate-steel-vg32:6a0895c3c300ce93703f3c4e8d6308b6156caac1c4497869edf49b1d1fbc21b7"
+      ]
+    },
+    "imported": 3,
+    "new_evaluations": 2,
+    "candidates": [
+      {
+        "candidate_id": "candidate-steel-vg32:6a0895c3c300ce93703f3c4e8d6308b6156caac1c4497869edf49b1d1fbc21b7",
+        "parameters": {
+          "d_mm": 50.0,
+          "D_mm": 104.48,
+          "B_mm": 20.3,
+          "Dw_mm": 12.36,
+          "Z": 11,
+          "Dpw_mm": 68.29,
+          "fi": 0.5216471919317694,
+          "fo": 0.5289984851781483,
+          "free_clearance_um": 4.286095051519764
+        },
+        "qualification": "CONDITIONALLY_FEASIBLE",
+        "engineering_feasibility": "UNVERIFIED",
+        "objectives": {
+          "power_loss_w": 403.3,
+          "life_current_lp_basic_h": 83.21
+        },
+        "check_states": {
+          "user-1-lower": "PASS",
+          "user-2-upper": "PASS",
+          "user-3-upper": "UNVERIFIED"
+        },
+        "cases": [
+          {
+            "case_id": "speed_low",
+            "state": "EVALUATED",
+            "exit": 0,
+            "output_validity": "VALID_CORE",
+            "convergence": "UNKNOWN",
+            "cache": "MISS",
+            "input_sha256": "78243b8a79754be6a6e36f0205640105966d8809f9faef7308cf42aa4d05345b",
+            "raw_run": "runs/run-54eb664eb1c04da9a475fd49a43882e1"
+          },
+          {
+            "case_id": "speed_high",
+            "state": "EVALUATED",
+            "exit": 0,
+            "output_validity": "VALID_CORE",
+            "convergence": "UNKNOWN",
+            "cache": "MISS",
+            "input_sha256": "9321fb7c0b024e44c2253c1e37ddb6c01b3dfadbb305f65ab2be9a36883044a7",
+            "raw_run": "runs/run-1e1891bc9c50449390c9188751a7f3aa"
+          }
+        ]
+      },
+      {
+        "candidate_id": "candidate-steel-vg32:0e749490b2232e45fb44e4b75e19c2307cc80e6211db1fc258bbf461fbac2f82",
+        "parameters": {
+          "d_mm": 50.0,
+          "D_mm": 93.13,
+          "B_mm": 24.8,
+          "Dw_mm": 12.305,
+          "Z": 11,
+          "Dpw_mm": 71.58,
+          "fi": 0.5209290784502276,
+          "fo": 0.527360679841837,
+          "free_clearance_um": 3.163547387070004
+        },
+        "qualification": "CONDITIONALLY_FEASIBLE",
+        "engineering_feasibility": "UNVERIFIED",
+        "objectives": {
+          "power_loss_w": 427.6,
+          "life_current_lp_basic_h": 79.22
+        },
+        "check_states": {
+          "user-1-lower": "PASS",
+          "user-2-upper": "PASS",
+          "user-3-upper": "UNVERIFIED"
+        },
+        "cases": [
+          {
+            "case_id": "speed_low",
+            "state": "EVALUATED",
+            "exit": 0,
+            "output_validity": "VALID_CORE",
+            "convergence": "UNKNOWN",
+            "cache": "MISS",
+            "input_sha256": "e55e9b81da31b81871cf304a4e36036cd8f50fd741ca3a7ca3632fbaaacc8790",
+            "raw_run": "runs/run-4b3e12c0c6d148b4a1982c1e334df68d"
+          },
+          {
+            "case_id": "speed_high",
+            "state": "EVALUATED",
+            "exit": 0,
+            "output_validity": "VALID_CORE",
+            "convergence": "UNKNOWN",
+            "cache": "MISS",
+            "input_sha256": "9a48aaec6c058f9a88282d322ab79a81eb20df795fbf48a5c4fc2832c81e63f7",
+            "raw_run": "runs/run-9eaa7c5860104bb69534b7f789cb5acd"
+          }
+        ]
+      }
+    ]
+  },
+  "warm_replay": {
+    "stage_id": "warm-replay",
+    "solver_launches": 0,
+    "cache_hits": 6,
+    "qualifications": {
+      "CONDITIONALLY_FEASIBLE": 3
+    },
+    "failed_checks": {},
+    "calculation_issues": {},
+    "pareto": {
+      "FULLY_VERIFIED_FEASIBLE": [],
+      "CONDITIONALLY_FEASIBLE": [
+        "candidate-steel-vg32:b0f785b8a789c821823fbb4994ac461f7c6e24608c56f99478a9f51678ce2798",
+        "candidate-steel-vg32:b4d8df936929838e3e29757cd0e67ce371ed4582914b03756e809af96496f734"
+      ]
+    }
+  },
+  "paired_geometry": [
+    {
+      "candidate_id": "candidate-steel-vg32:b0f785b8a789c821823fbb4994ac461f7c6e24608c56f99478a9f51678ce2798",
+      "parameters": {
+        "d_mm": 50.0,
+        "D_mm": 93.06,
+        "B_mm": 27.99,
+        "Dw_mm": 11.401,
+        "Z": 12,
+        "Dpw_mm": 68.57,
+        "fi": 0.5259499930684651,
+        "fo": 0.5150895957430575,
+        "free_clearance_um": 2.828048043785624
+      },
+      "qualification": "CONDITIONALLY_FEASIBLE",
+      "engineering_feasibility": "UNVERIFIED",
+      "objectives": {
+        "power_loss_w": 626.9,
+        "life_current_lp_basic_h": 42.25
+      },
+      "check_states": {
+        "user-1-lower": "PASS",
+        "user-2-upper": "PASS",
+        "user-3-upper": "UNVERIFIED"
+      },
+      "cases": [
+        {
+          "case_id": "speed_low",
+          "state": "EVALUATED",
+          "exit": 0,
+          "output_validity": "VALID_CORE",
+          "convergence": "UNKNOWN",
+          "cache": "HIT",
+          "input_sha256": "e927840b697c0551886881285943cb8a9c1eafe1aac8b6c2da73212c9741c27b",
+          "raw_run": "runs/run-f5f9b0934541405a9e172721150be061"
+        },
+        {
+          "case_id": "speed_high",
+          "state": "EVALUATED",
+          "exit": 0,
+          "output_validity": "VALID_CORE",
+          "convergence": "UNKNOWN",
+          "cache": "HIT",
+          "input_sha256": "115dc21ee3329222211848a5ca12b3a0e5ad7e97c75601aaa74659a5969d02ee",
+          "raw_run": "runs/run-d0fe755d6e2b4580a01d444e9839faef"
+        }
+      ]
+    },
+    {
+      "candidate_id": "candidate-ceramic-vg32:b791ec97a8073d6adf5cedac189ff4a8ebf0b524388efdfdaebbe48909134a7f",
+      "parameters": {
+        "d_mm": 50.0,
+        "D_mm": 93.06,
+        "B_mm": 27.99,
+        "Dw_mm": 11.401,
+        "Z": 12,
+        "Dpw_mm": 68.57,
+        "fi": 0.5259499930684651,
+        "fo": 0.5150895957430575,
+        "free_clearance_um": 2.828048043785624
+      },
+      "qualification": "CONDITIONALLY_FEASIBLE",
+      "engineering_feasibility": "UNVERIFIED",
+      "objectives": {
+        "power_loss_w": 728.3,
+        "life_current_lp_basic_h": 15.72
+      },
+      "check_states": {
+        "user-1-lower": "PASS",
+        "user-2-upper": "PASS",
+        "user-3-upper": "UNVERIFIED"
+      },
+      "cases": [
+        {
+          "case_id": "speed_low",
+          "state": "EVALUATED",
+          "exit": 0,
+          "output_validity": "VALID_CORE",
+          "convergence": "UNKNOWN",
+          "cache": "HIT",
+          "input_sha256": "28366bdcbd6f6c0e344bcd6d9fcb40a9da5c72230cdbb0416665311fdf2408e4",
+          "raw_run": "runs/run-ba5d7045276345c8b1ea3bbe9a17bfec"
+        },
+        {
+          "case_id": "speed_high",
+          "state": "EVALUATED",
+          "exit": 0,
+          "output_validity": "VALID_CORE",
+          "convergence": "UNKNOWN",
+          "cache": "HIT",
+          "input_sha256": "57c4b204a541bbb7779b770e240da2f2c4ab5f2c56428c8b79865b1afa420982",
+          "raw_run": "runs/run-6dc89bbe64924f6ab89446ac850678c6"
+        }
+      ]
+    }
+  ],
+  "artifacts": "See Windows run archive and report for full raw DATA, OUT, manifests and model prompts"
+}
