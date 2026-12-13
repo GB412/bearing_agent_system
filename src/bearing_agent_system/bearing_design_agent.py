@@ -149,6 +149,26 @@ def _summary(screen: RouteScreen) -> dict:
     }
 
 
+def _verified_recommendation(recommendation: RouteRecommendation, screen: RouteScreen) -> RouteRecommendation:
+    """Keep the model's selection while grounding the handoff explanation in evaluated rows."""
+    stage = screen.evidence
+    counts = ", ".join(f"{count} {status}" for status, count in stage.qualifications.items()) or "no evaluated samples"
+    cited = set(recommendation.evidence_ids)
+    observations = []
+    for candidate in stage.candidates:
+        if candidate.candidate_id in cited:
+            values = ", ".join(f"{item.objective.metric}={item.value:g} {item.unit}"
+                               for item in candidate.objectives if item.value is not None)
+            if values:
+                observations.append(f"{candidate.candidate_id} ({values})")
+    explanation = f"Model-selected screening priority. Coarse batch: {counts}."
+    if observations:
+        explanation += " Cited objective observations: " + "; ".join(observations) + "."
+    if stage.failed_checks:
+        explanation += " Observed violations: " + ", ".join(sorted(stage.failed_checks)) + "."
+    return recommendation.model_copy(update={"rationale": explanation})
+
+
 def _kappa(problem, samples, oils) -> tuple[dict, ...]:
     if not samples.candidates:
         return ()
@@ -265,7 +285,7 @@ class BearingDesignAgent:
             return BearingDesignResult(brief=source, task=task, screens=tuple(screens), rejected_routes=rejected,
                                        blockers=(f"Route selection model call failed: {type(exc).__name__}",))
         return BearingDesignResult(
-            brief=source, task=task, screens=tuple(screens), recommendation=recommendation,
+            brief=source, task=task, screens=tuple(screens), recommendation=_verified_recommendation(recommendation, lead),
             backup_route_ids=tuple(row.problem.route.route_id for row in screens if row is not lead),
             rejected_routes=rejected,
         )

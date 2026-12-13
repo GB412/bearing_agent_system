@@ -175,7 +175,8 @@ class _ScriptedModel:
         return SimpleNamespace(content=json.dumps(next(self.responses)))
 
 
-def test_agent_compiles_before_sampling_and_never_invents_selection_evidence(tmp_path, monkeypatch):
+@pytest.mark.parametrize("ids", [[], ["fabricated"]])
+def test_agent_report_uses_only_verified_selection_evidence(tmp_path, monkeypatch, ids):
     directory = tmp_path / "Resource"
     directory.mkdir()
     (directory / "lubricantDB.csv").write_text("oilName\nVG32\n", encoding="utf-8")
@@ -187,8 +188,15 @@ def test_agent_compiles_before_sampling_and_never_invents_selection_evidence(tmp
 
     monkeypatch.setattr("bearing_agent_system.bearing_design_agent.evaluate_samples", no_physics)
     model = _ScriptedModel(proposal(loaded=True).model_dump(mode="json"),
-                           {"lead_route_id": "steel", "evidence_ids": ["fabricated"], "rationale": "test"})
+                           {"lead_route_id": "steel", "evidence_ids": ids,
+                            "rationale": "There are zero stresses and all thresholds passed."})
     settings = PhysicalRunSettings(tmp_path, tmp_path / "reference", tmp_path / "runs")
     result = BearingDesignAgent(model).design(loaded_brief(), settings=settings, stage_control=_CONTROL)
-    assert result.task and result.screens and result.lead is None and result.blockers
+    assert result.task and result.screens
+    if ids:
+        assert result.lead is None and result.blockers
+    else:
+        assert result.lead and result.recommendation.rationale == (
+            "Model-selected screening priority. Coarse batch: no evaluated samples."
+        )
     assert len(model.requests) == 2 and model.requests[1]["routes"][0]["candidates"] == []

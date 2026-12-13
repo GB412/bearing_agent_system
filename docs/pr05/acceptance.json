@@ -298,7 +298,7 @@
       "evidence_ids": [
         "candidate-steel-vg32:b0f785b8a789c821823fbb4994ac461f7c6e24608c56f99478a9f51678ce2798"
       ],
-      "rationale": "All four legal routes are ACTIVE and only CONDITIONALLY_FEASIBLE (no FULLY_VERIFIED_FEASIBLE samples); every candidate carries the unverified user-3-upper requirement and UNKNOWN convergence, so this is screening evidence, not certification. Under the same task metrics, the steel-VG32 route's best sampled point (b0f785b8...) gives the lowest power loss (626.9 W) with a mid-range basic life (42.25 h), beating the steel-VG46 counterpart (647.1 W / 42.25 h) and clearly outperforming both ceramic routes on power (728.3 W and 750.7 W) and life (15.72 h). The ceramic routes' lower-density hypothesis did not translate into a sampled advantage here. Kappa values (1.64 low / 2.31 high for VG32) are directory-viscosity diagnostics only and do not establish raceway film thickness or verified oil selection. Geometry notes show an empty free_clearance_um interval and 4 NO_CONDITIONAL_PROPOSAL rejections per route, which are additional proposals that did not yield valid samples, not route rejections. Remaining uncertainties: sparse coarse sample (3 points), unverified upper-bound requirement, unknown convergence, and unverified whole-bearing thermal balance; the other three routes remain available as backups pending finer sampling."
+      "rationale": "Model-selected screening priority. Coarse batch: 3 CONDITIONALLY_FEASIBLE. Cited objective observations: candidate-steel-vg32:b0f785b8a789c821823fbb4994ac461f7c6e24608c56f99478a9f51678ce2798 (power_loss_w=626.9 W, life_current_lp_basic_h=42.25 h)."
     },
     "backup_route_ids": [
       "candidate-ceramic-vg32",
@@ -1579,7 +1579,7 @@
       "evidence_ids": [
         "candidate-c:2ea6cb6f8b0260e2de2057a5ad5009def4c1f31e4d023fb39167f9f9477367b1"
       ],
-      "rationale": "All three routes are INFEASIBLE on the same failed check (user-1-upper) across all sampled points, so none is a verified feasible lead; this is a screening recommendation for further investigation only. Within this coarse batch, candidate-c shows the most favorable comparable metrics: its best sampled point (candidate-c:2ea6cb6f...) has the lowest peak contact stress (1986 MPa) and longest basic life (6095 h) among all candidates, and its kappa (1.03) is the highest directory-viscosity diagnostic, though kappa cannot establish actual raceway film thickness or verified oil selection. candidate-a is intermediate (best 2027 MPa / 5560 h, kappa 0.77) and candidate-b is weakest (best 2121 MPa / 4010 h, kappa 0.58). Uncertainties remain: every sampled point fails the upper check, convergence is UNKNOWN, thermal balance and material suitability (M50 nominal properties, high-temperature fatigue) are unverified, and the free_clearance_um domain was empty. Geometry rejections were not reported. Recommend candidate-c for further search while retaining candidate-a and candidate-b as backups; no engineering certification is implied."
+      "rationale": "Model-selected screening priority. Coarse batch: 3 INFEASIBLE. Cited objective observations: candidate-c:2ea6cb6f8b0260e2de2057a5ad5009def4c1f31e4d023fb39167f9f9477367b1 (peak_contact_stress_mpa=1986 MPa, life_current_lp_basic_h=6095 h). Observed violations: user-1-upper."
     },
     "backup_route_ids": [
       "candidate-a",
@@ -2504,7 +2504,7 @@
       "evidence_ids": [
         "candidate-steel-vg32:03e23dc86a294c6ce299de06db40c66b72ff6230e03c7d107527a87646af4d7c"
       ],
-      "rationale": "All four legal routes are ACTIVE and only CONDITIONALLY_FEASIBLE (no FULLY_VERIFIED_FEASIBLE), so this is a screening recommendation, not certification. Within this batch, candidate-steel-vg32's best sampled point (03e23dc8...) gives the lowest power loss (550.7 W) while retaining a mid-range basic life (48.85 h), and its sibling e334a354... offers the highest life (65.69 h) at higher power (870.4 W). The steel-VG46 counterpart is nearly identical (560.8 W / 48.85 h) but slightly worse on power, and ceramic routes show lower life (11.76-24.48 h) at comparable or higher power, so steel-VG32 is the most balanced lead. Kappa values (1.63 low-speed, 2.31 high-speed) are directory-viscosity diagnostics only and do not establish raceway film thickness or verified oil selection. Uncertainties: all candidates carry unverified user-3-upper, convergence is UNKNOWN, geometry had 4 NO_CONDITIONAL_PROPOSAL rejections per route, and thermal balance is unverified; the coarse sample does not establish infeasibility of other routes, which remain backups."
+      "rationale": "Model-selected screening priority. Coarse batch: 3 CONDITIONALLY_FEASIBLE. Cited objective observations: candidate-steel-vg32:03e23dc86a294c6ce299de06db40c66b72ff6230e03c7d107527a87646af4d7c (power_loss_w=550.7 W, life_current_lp_basic_h=48.85 h)."
     },
     "backup_route_ids": [
       "candidate-ceramic-vg32",
