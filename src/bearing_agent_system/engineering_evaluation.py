@@ -19,10 +19,12 @@ from .design_task import (
     DIMENSIONS,
     CandidateParameters,
     ConstraintSpec,
+    DesignTaskBrief,
     LoadCase,
     Number,
     ObjectiveTerm,
     TaskModel,
+    TechnicalRoute,
 )
 from .dgb_geometry import DGBGeometryError
 from .physical_metrics import MetricEvidence, geometry_metrics, robas_metrics
@@ -218,6 +220,18 @@ def _signature(values: dict) -> str:
     return sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
 
+def task_signature(task: DesignTaskBrief) -> str:
+    return _signature(task.model_dump(mode="json"))
+
+
+def candidate_identity(route: TechnicalRoute, candidate: CandidateParameters) -> str:
+    config_signature = _signature({
+        "route_config": route.discrete_config.model_dump(mode="json"),
+        "candidate": candidate.model_dump(mode="json"),
+    })
+    return f"{route.route_id}:{config_signature}"
+
+
 def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidateParameters,
                        settings: PhysicalRunSettings, *,
                        full_evidence: bool = False) -> CandidateVerificationResult:
@@ -226,13 +240,9 @@ def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidatePa
     task = problem.task
     requirements = task.performance_requirements
     route = problem.route
-    config_signature = _signature({
-        "route_config": route.discrete_config.model_dump(mode="json"),
-        "candidate": candidate.model_dump(mode="json"),
-    })
-    candidate_id = f"{route.route_id}:{config_signature}"
-    task_signature = _signature(task.model_dump(mode="json"))
-    evaluation_id = _signature({"candidate_id": candidate_id, "task_signature": task_signature})
+    candidate_id = candidate_identity(route, candidate)
+    signature = task_signature(task)
+    evaluation_id = _signature({"candidate_id": candidate_id, "task_signature": signature})
     try:
         geometry = checked_geometry(candidate, problem.omega_hard)
     except (DGBGeometryError, DesignSpaceError) as exc:
@@ -293,7 +303,7 @@ def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidatePa
         qualification = "CONDITIONALLY_FEASIBLE"
     return CandidateVerificationResult(
         candidate_id=candidate_id, evaluation_id=evaluation_id, route_id=route.route_id,
-        task_signature=task_signature, candidate=candidate, cases=case_results,
+        task_signature=signature, candidate=candidate, cases=case_results,
         check_states=check_states, qualification=qualification,
         engineering_feasibility=engineering_feasibility, geometry_error=geometry_error,
         objectives=objectives, objectives_complete=objectives_complete,
