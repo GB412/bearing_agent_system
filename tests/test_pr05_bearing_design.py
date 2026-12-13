@@ -1,4 +1,6 @@
 import json
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +13,7 @@ from bearing_agent_system.bearing_design_task import (
     route_config,
 )
 from bearing_agent_system.design_space import (
+    DesignSpaceError,
     StageControl,
     build_route_problem,
     checked_geometry,
@@ -21,12 +24,14 @@ from bearing_agent_system.engineering_evaluation import (
     CaseEvaluation,
     PhysicalRunSettings,
     candidate_identity,
+    evaluate_candidate,
 )
 from bearing_agent_system.optimization_engine import (
     DGBBaselineEngine,
     StageLimits,
     propose_dgb_geometry,
 )
+from bearing_agent_system.requirement_agent import RequirementAgent
 from bearing_agent_system.requirement_models import RoutePreference, UserSource
 from examples.pr05_design_acceptance import gearbox_brief, loaded_brief
 
@@ -294,8 +299,59 @@ def test_fit_requires_traceable_fixed_number_and_nondefault_basis():
         route_config(task, changed, _OILS)
 
 
-@pytest.mark.parametrize("mismatch", [None, "task", "route", "configuration"])
-def test_revision_accepts_engine_stage_and_preserves_unchanged_route(tmp_path, monkeypatch, mismatch):
+def test_saved_g02_configuration_basis_response_compiles():
+    path = Path(__file__).resolve().parents[1] / "docs" / "pr05" / "closeout_model_decisions.json"
+    calls = json.loads(path.read_text(encoding="utf-8"))["holdout_recheck"]["G02-pallet-roller"]
+    fixture = json.loads((path.parent / "holdout_cases.json").read_text(encoding="utf-8"))[1]
+    response = SimpleNamespace(content=calls[0]["response"], usage_metadata={})
+    replay = SimpleNamespace(bind=lambda **kwargs: SimpleNamespace(invoke=lambda messages: response))
+    turn = RequirementAgent(replay, mode="autonomous").respond(fixture["message"])
+    assert turn.ready_for_design
+    raw = json.loads(calls[1]["response"])
+    draft = DesignProposal.model_validate(raw)
+    task = compile_task(turn.brief, draft, _OILS)
+    assert len(task.performance_requirements.objectives) == 2
+    assert len(task.performance_requirements.constraints) == 2
+    for row in draft.routes:
+        config = route_config(task, row, _OILS)
+        build_route_problem(
+            task, TechnicalRoute(route_id=row.route_id, discrete_config=config, source=row.rationale),
+            omega_llm=row.omega_llm, recommendation_source=row.rationale, stage_control=_CONTROL,
+        )
+        assert config.inner_fit_um == 50 and config.outer_fit_um == 10 and config.room_temperature_c == 25
+        raw_basis = next(entry["configuration_basis"] for entry in raw["routes"] if entry["route_id"] == row.route_id)
+        for field, text in row.configuration_basis.items():
+            assert text.splitlines() == [raw_basis[field]["reason"], raw_basis[field]["research_assumption"]]
+
+
+def test_configuration_explanation_cannot_supply_or_override_a_fit():
+    fact = RoutePreference(authority="USER_FIXED", selection="内圈配合量 +20 μm",
+                           source=UserSource(turn=2, message="内圈配合量 +20 μm"))
+    brief = loaded_brief().model_copy(update={"design_choices": {"inner_fit": fact}})
+    raw = proposal(loaded=True).model_dump(mode="json")
+    raw["fit_inputs"] = [{"field": "inner_fit_um", "quote": "+20 μm", "value": 20, "reason": "Fixed signed fit"}]
+    raw["routes"][0]["configuration_basis"] = {
+        "inner_fit_um": {"reason": "Study fit", "research_assumption": "Approximate", "value": 50},
+    }
+    draft = DesignProposal.model_validate(raw)
+    task = compile_task(brief, draft, _OILS)
+    assert route_config(task, draft.routes[0], _OILS).inner_fit_um == 20
+    raw["routes"][0]["inner_fit_um"] = 50
+    amended = DesignProposal.model_validate(raw).routes[0]
+    config = route_config(task, amended, _OILS)
+    with pytest.raises(ValueError, match="inner_fit_um"):
+        build_route_problem(task, TechnicalRoute(route_id=amended.route_id, discrete_config=config,
+                                                 source=amended.rationale),
+                            omega_llm=amended.omega_llm, recommendation_source=amended.rationale,
+                            stage_control=_CONTROL)
+
+
+@pytest.mark.parametrize("scenario", [
+    "populated", "single", "empty", "task", "route", "configuration", "settings",
+    "empty_duplicate", "empty_configuration", "empty_settings", "empty_serialized",
+    "serialized_stage", "serialized_candidate",
+])
+def test_revision_accepts_engine_stage_and_preserves_unchanged_route(tmp_path, monkeypatch, scenario):
     directory = tmp_path / "Resource"
     directory.mkdir()
     (directory / "lubricantDB.csv").write_text("oilName\nVG32\nVG46\n", encoding="utf-8")
@@ -328,28 +384,69 @@ def test_revision_accepts_engine_stage_and_preserves_unchanged_route(tmp_path, m
     new = stage.candidates[0]
     assert new.candidate_id not in {item.candidate_id for item in previous.lead.evidence.candidates}
     evidence = stage
-    if mismatch == "task":
+    expected_error = None
+    if scenario == "single":
+        evidence = new
+    if scenario in ("task", "route", "configuration", "empty_configuration"):
+        expected_error = "task, route and effective configuration"
+    if scenario in ("settings", "empty_settings", "serialized_candidate", "serialized_stage"):
+        expected_error = "physical run settings"
+    if scenario == "empty_serialized":
+        expected_error = "task and route provenance"
+    if scenario == "task":
         evidence = new.model_copy(update={"task_signature": "foreign task"})
-    if mismatch == "route":
+    if scenario == "route":
         evidence = new.model_copy(update={"route_id": "different route"})
-    if mismatch == "configuration":
+    if scenario == "configuration":
         route = previous.lead.problem.route
         changed = route.model_copy(update={
             "discrete_config": route.discrete_config.model_copy(update={"lubricant_id": "lubricant:VG46"}),
         })
         evidence = new.model_copy(update={"candidate_id": candidate_identity(changed, new.candidate)})
+    if scenario == "settings":
+        other = replace(settings, timeout_s=settings.timeout_s + 1)
+        evidence = evaluate_candidate(previous.lead.problem, new.candidate, other)
+    if scenario.startswith("empty"):
+        def stalled(*args):
+            if scenario == "empty_duplicate":
+                return new.candidate
+            raise DesignSpaceError("No valid proposal")
+
+        with monkeypatch.context() as patch:
+            patch.setattr("bearing_agent_system.optimization_engine._propose", stalled)
+            evidence, _ = engine.run_stage(previous.lead.problem, state, StageLimits(max_proposals=3, max_evaluations=1))
+        assert not evidence.candidates
+        if scenario == "empty_configuration":
+            signature, identifier, config = evidence.source_identity
+            evidence._source_identity = (signature, identifier, config.model_copy(update={"lubricant_id": "lubricant:VG46"}))
+        if scenario == "empty_settings":
+            settings = replace(settings, timeout_s=settings.timeout_s + 1)
+    if scenario == "serialized_candidate":
+        evidence = new
     feedback = DesignFeedback(route_id="steel", note="Use later candidate evidence", evidence=(evidence,))
-    feedback = DesignFeedback.model_validate_json(feedback.model_dump_json())
+    if "serialized" in scenario:
+        feedback = DesignFeedback.model_validate_json(feedback.model_dump_json())
     result = agent.design(brief, settings=settings, stage_control=_CONTROL, previous=previous, feedback=feedback)
-    if mismatch:
-        assert result.blockers and "task, route and effective configuration" in result.blockers[0]
-        assert result.lead is None and result.backup_route_ids == ("steel", "backup")
-        assert result.screens[1].evidence is previous.screens[1].evidence
+    if expected_error:
+        assert result.blockers and expected_error in result.blockers[0]
+        assert result.lead is None
+        if scenario != "empty_settings":
+            assert result.backup_route_ids == ("steel", "backup")
+            assert result.screens[1].evidence is previous.screens[1].evidence
         assert len(model.requests) == 2
         return
     assert result.lead and result.lead.problem.omega_init != previous.lead.problem.omega_init
     assert result.screens[1].evidence is previous.screens[1].evidence
     prompt = model.requests[2]["feedback"]
+    if scenario in ("empty", "empty_duplicate"):
+        assert prompt["stages"][0]["evaluations"] == 0
+        reason = "DUPLICATE" if scenario == "empty_duplicate" else "EMPTY_OR_INCOMPATIBLE_PROPOSAL"
+        assert prompt["stages"][0]["rejected"] == {reason: 3}
+        assert prompt["stages"][0]["stop_reason"] == "PROPOSAL_LIMIT"
+        return
+    if scenario == "single":
+        assert prompt["representative_candidates"][0]["candidate_id"] == new.candidate_id
+        return
     assert prompt["stages"][0]["stage_id"] == stage.stage_id
     assert prompt["stages"][0]["improved"] == stage.improved
     assert prompt["stages"][0]["stop_reason"] == stage.stop_reason

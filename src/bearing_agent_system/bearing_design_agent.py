@@ -180,23 +180,32 @@ def _summary(screen: RouteScreen) -> dict:
     }
 
 
-def _feedback_context(feedback: DesignFeedback, prior: RouteScreen) -> dict:
+def _feedback_context(feedback: DesignFeedback, prior: RouteScreen, settings: PhysicalRunSettings) -> dict:
     problem = prior.problem
     problem.check_consistency()
     signature = task_signature(problem.task)
-    known = {candidate.candidate_id: candidate for candidate in prior.evidence.candidates}
+    known = {candidate.candidate_id: candidate for candidate in prior.evidence.candidates
+             if candidate.run_settings == settings}
     supplied = {}
     stages = []
     for index, evidence in enumerate(feedback.evidence):
         candidates = evidence.candidates if isinstance(evidence, StageEvaluationSummary) else (evidence,)
-        if not candidates:
-            raise DesignInputError("Revision stage contains no candidate evidence to identify its route")
+        stage_source = evidence.source_identity if isinstance(evidence, OptimizationStage) else None
+        if stage_source is not None:
+            if stage_source != (signature, problem.route.route_id, problem.route.discrete_config):
+                raise DesignInputError("Revision stage does not match the task, route and effective configuration")
+            if evidence.run_settings != settings:
+                raise DesignInputError("Revision stage lacks matching in-process physical run settings")
+        elif not candidates:
+            raise DesignInputError("Revision stage lacks in-process task and route provenance")
         for candidate in candidates:
             if (candidate.task_signature != signature or candidate.route_id != problem.route.route_id
                     or candidate.candidate_id != candidate_identity(problem.route, candidate.candidate)
                     or candidate.evaluation_id != _signature({"candidate_id": candidate.candidate_id,
                                                                "task_signature": signature})):
                 raise DesignInputError("Revision evidence does not match the task, route and effective configuration")
+            if candidate.run_settings != settings:
+                raise DesignInputError("Revision evidence lacks matching in-process physical run settings")
             checked_geometry(candidate.candidate, problem.omega_hard)
             supplied[candidate.candidate_id] = candidate
         stage = summarize_stage(candidates, stage_id=evidence.stage_id if isinstance(evidence, StageEvaluationSummary)
@@ -204,8 +213,10 @@ def _feedback_context(feedback: DesignFeedback, prior: RouteScreen) -> dict:
         summary = stage.model_dump(mode="json", exclude={"candidates"})
         if isinstance(evidence, OptimizationStage):
             summary.update(evidence.model_dump(mode="json", include={
-                "proposals", "evaluations", "rejected", "improved", "stop_reason", "best_objectives",
+                "proposals", "evaluations", "rejected", "improved", "stop_reason",
             }))
+            if stage_source is not None:
+                summary.update(evidence.model_dump(mode="json", include={"best_objectives", "cumulative"}))
         stages.append(summary)
     available = known | supplied
     if not set(feedback.evidence_ids) <= available.keys():
@@ -297,7 +308,7 @@ class BearingDesignAgent:
                 prior = prior_by_id.get(feedback.route_id)
                 if prior is None:
                     raise DesignInputError("Revision feedback does not refer to a route on the current task")
-                feedback_context = _feedback_context(feedback, prior)
+                feedback_context = _feedback_context(feedback, prior, settings)
             records = _catalog_rows(settings.resources / "Resource" / "lubricantDB.csv", "oilName",
                                     "Invalid RoBAS lubricant directory")
             # Use the common bearing-oil entries. Unconfigured, non-oil and special-fluid placeholders
@@ -315,7 +326,8 @@ class BearingDesignAgent:
                 "research_profile": REFERENCE_PROFILE,
                 "limitations": _LIMITATIONS,
                 "frozen_task": retained_task.model_dump(mode="json") if retained_task else None,
-                "previous_routes": [_summary(row) for row in prior_by_id.values()] if feedback else [],
+                "previous_routes": [_summary(row) for row in prior_by_id.values()
+                                    if row._settings == settings] if feedback else [],
                 "feedback": feedback_context,
             }, DesignProposal)
             task = retained_task or compile_task(source, choice, oils)

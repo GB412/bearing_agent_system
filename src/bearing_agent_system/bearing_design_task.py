@@ -4,9 +4,9 @@ import json
 import re
 from hashlib import sha256
 from math import isclose
-from typing import Literal, get_args
+from typing import Annotated, Literal, get_args
 
-from pydantic import ConfigDict, Field
+from pydantic import BeforeValidator, ConfigDict, Field
 
 from .design_space import build_engineering_space
 from .design_task import (
@@ -116,6 +116,21 @@ class FitInput(TaskModel):
     reason: Text
 
 
+class _ConfigurationExplanation(TaskModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    reason: Text
+    research_assumption: Text | None = None
+
+
+def _configuration_explanation(value):
+    if isinstance(value, dict):
+        explanation = _ConfigurationExplanation.model_validate(value)
+        # Values in explanatory metadata never supply effective route parameters.
+        return "\n".join(filter(None, (explanation.reason, explanation.research_assumption)))
+    return value
+
+
 class RouteProposal(TaskModel):
     route_id: Text
     materials: dict[Literal["ball_material_id", "inner_ring_material_id", "outer_ring_material_id",
@@ -124,7 +139,9 @@ class RouteProposal(TaskModel):
     inner_fit_um: Number | None = None
     outer_fit_um: Number | None = None
     room_temperature_c: Number | None = None
-    configuration_basis: dict[_ROUTE_BASIS_FIELDS, Text] = Field(default_factory=dict)
+    configuration_basis: dict[
+        _ROUTE_BASIS_FIELDS, Annotated[Text, BeforeValidator(_configuration_explanation)]
+    ] = Field(default_factory=dict)
     omega_llm: dict[GeometryField, Interval]
     rationale: Text
 
