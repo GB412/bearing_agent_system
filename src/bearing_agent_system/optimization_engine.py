@@ -70,6 +70,7 @@ class OptimizationStage(StageEvaluationSummary):
     stop_reason: str
     _source_identity: tuple[str, str, RouteConfig] | None = PrivateAttr(default=None)
     _run_settings: PhysicalRunSettings | None = PrivateAttr(default=None)
+    _source_search_space: tuple[GeometrySpace, GeometrySpace] | None = PrivateAttr(default=None)
 
     @property
     def source_identity(self) -> tuple[str, str, RouteConfig] | None:
@@ -79,6 +80,11 @@ class OptimizationStage(StageEvaluationSummary):
     @property
     def run_settings(self) -> PhysicalRunSettings | None:
         return self._run_settings
+
+    def matches_search_space(self, problem: RouteOptimizationProblem) -> bool | None:
+        if self._source_search_space is None:
+            return None
+        return self._source_search_space == (problem.omega_hard, problem.omega_init)
 
 
 class OptimizationEngine(Protocol[State]):
@@ -308,4 +314,5 @@ class DGBBaselineEngine:
         )
         outcome._source_identity = (task_signature(problem.task), problem.route.route_id, problem.route.discrete_config)
         outcome._run_settings = state._settings
+        outcome._source_search_space = (state._problem.omega_hard, state._problem.omega_init)
         return outcome, state

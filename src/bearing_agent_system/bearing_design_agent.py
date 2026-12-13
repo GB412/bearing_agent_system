@@ -32,11 +32,10 @@ from .engineering_evaluation import (
     CandidateVerificationResult,
     PhysicalRunSettings,
     StageEvaluationSummary,
-    _signature,
-    candidate_identity,
     evaluate_samples,
     summarize_stage,
     task_signature,
+    verify_candidate_evidence,
 )
 from .lubrication import viscosity_ratio
 from .optimization_engine import OptimizationStage, propose_dgb_geometry
@@ -199,13 +198,7 @@ def _feedback_context(feedback: DesignFeedback, prior: RouteScreen, settings: Ph
         elif not candidates:
             raise DesignInputError("Revision stage lacks in-process task and route provenance")
         for candidate in candidates:
-            if (candidate.task_signature != signature or candidate.route_id != problem.route.route_id
-                    or candidate.candidate_id != candidate_identity(problem.route, candidate.candidate)
-                    or candidate.evaluation_id != _signature({"candidate_id": candidate.candidate_id,
-                                                               "task_signature": signature})):
-                raise DesignInputError("Revision evidence does not match the task, route and effective configuration")
-            if candidate.run_settings != settings:
-                raise DesignInputError("Revision evidence lacks matching in-process physical run settings")
+            verify_candidate_evidence(candidate, problem, settings)
             checked_geometry(candidate.candidate, problem.omega_hard)
             supplied[candidate.candidate_id] = candidate
         stage = summarize_stage(candidates, stage_id=evidence.stage_id if isinstance(evidence, StageEvaluationSummary)

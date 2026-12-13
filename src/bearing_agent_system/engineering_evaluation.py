@@ -240,6 +240,19 @@ def candidate_identity(route: TechnicalRoute, candidate: CandidateParameters) ->
     return f"{route.route_id}:{config_signature}"
 
 
+def verify_candidate_evidence(candidate: CandidateVerificationResult, problem: RouteOptimizationProblem,
+                              settings: PhysicalRunSettings) -> None:
+    """Check identity and in-process provenance before sharing an evaluation."""
+    signature = task_signature(problem.task)
+    if (candidate.task_signature != signature or candidate.route_id != problem.route.route_id
+            or candidate.candidate_id != candidate_identity(problem.route, candidate.candidate)
+            or candidate.evaluation_id != _signature({"candidate_id": candidate.candidate_id,
+                                                       "task_signature": signature})):
+        raise ValueError("Candidate evidence does not match the task, route and effective configuration")
+    if candidate.run_settings != settings:
+        raise ValueError("Candidate evidence lacks matching in-process physical run settings")
+
+
 def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidateParameters,
                        settings: PhysicalRunSettings, *,
                        full_evidence: bool = False) -> CandidateVerificationResult:
