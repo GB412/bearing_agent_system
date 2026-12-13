@@ -194,11 +194,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--free-clearance-um", type=float, help="RoBAS freeIntCls in micrometres")
     parser.add_argument("--outer-fit-um", type=float, help="Signed RoBAS raceFit1 in micrometres")
     parser.add_argument("--inner-fit-um", type=float, help="Signed RoBAS raceFit2 in micrometres")
+    parser.add_argument("--require-sourced-materials", action="store_true",
+                        help="Reject unverified CSV and inherited material records before solving")
     args = parser.parse_args(argv)
     common = dict(resources=args.resources, output_dir=args.out, timeout_s=args.timeout,
                   cache_dir=args.cache_dir)
     profile = DGBProfile(free_clearance_um=args.free_clearance_um, outer_fit_um=args.outer_fit_um,
-                         inner_fit_um=args.inner_fit_um)
+                         inner_fit_um=args.inner_fit_um,
+                         require_sourced_materials=args.require_sourced_materials)
     try:
         if args.brief:
             if not (args.candidate and args.reference_data):
@@ -213,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.candidate or args.reference_data:
                 parser.error("--candidate and --reference-data only apply to --brief")
             if profile != DGBProfile():
-                parser.error("Clearance and fit overrides only apply to --brief")
+                parser.error("Clearance, fit and material checks only apply to --brief")
             result = solve_data(input_path=args.input, **common)
     except (ValueError, OSError) as exc:
         parser.exit(2, f"RoBAS calculation failed: {exc}\n")

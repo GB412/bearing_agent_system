@@ -47,6 +47,14 @@ def main():
         (folder / "cli_stdout.json").write_bytes(process.stdout)
         (folder / "cli_stderr.txt").write_bytes(process.stderr)
         assert process.returncode == expected_exit, (name, process.stderr, process.stdout[:400])
+        if expected_exit == 2:
+            reason = process.stderr.decode("utf-8")
+            assert "Sourced materials required for every component" in reason
+            assert "LEGACY_UNVERIFIED" in reason and "INHERITED_UNVERIFIED" in reason
+            assert not process.stdout and not list(folder.glob("run-*"))
+            runs[name] = {"command": command, "cli_exit": process.returncode, "reason": reason,
+                          "solver_launched_for_request": False}
+            return
         result = json.loads(process.stdout)
         receipt = read(Path(result["run_directory"]) / "solver_probe_report.json")
         runs[name] = {"command": command, "cli_exit": process.returncode, "result": result,
@@ -78,6 +86,13 @@ def main():
     assert observations["rolling_contact_lubricant_model"]["value"] == "MIL-L-7808"
     assert observations["film_ratio_at_heaviest_loaded_element"]["metrics"]["inner_race"]["value"] == 1.59
     assert base["metrics"]["basic_life_hours"]["IH"]["bearing"]["status"] == "IH_LIMIT_SPECIAL"
+    assert base["metrics"]["basic_life_hours"]["Current LP"]["bearing"]["value"] == 2.123e7
+    assert base["metrics"]["basic_life_hours"]["GZ"]["bearing"]["value"] == 4.992e7
+    first_ball = parsed["contacts"][0]
+    assert first_ball["inner"]["film_temperature"]["value"] == 80.15
+    assert first_ball["outer"]["outer_contact_edge_depth"]["value"] == 0.003196
+    assert first_ball["inner"]["outer_contact_edge_depth"]["value"] == 0.003067
+    assert first_ball["outer"]["inner_contact_edge_chord"]["value"] == -0.003432
 
     for name, changes, geom in (
         ("radial_5500n", {"operating.radial_load_n": 5500}, None),
@@ -98,6 +113,9 @@ def main():
     materials = read(material_dir / "input_manifest.json")["material_sources_by_record"]
     assert materials["rec 8.1"]["status"] == "SOURCED_NOMINAL"
     assert materials["rec 8.5"]["status"] == "LEGACY_UNVERIFIED"
+    assert materials["rec 8.3"]["status"] == "INHERITED_UNVERIFIED"
+    # This request would otherwise hit the already populated baseline cache.
+    run("sourced_policy_refuses_legacy", profile=("--require-sourced-materials",), expected_exit=2)
 
     for field, value, output_um in (("free-clearance", 5, -107.3),
                                     ("outer-fit", 0, -104.6), ("inner-fit", 0, -112.3)):

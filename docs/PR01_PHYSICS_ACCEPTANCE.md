@@ -16,7 +16,33 @@
 
 现有 CSV 条目标为 `LEGACY_UNVERIFIED`。其中“高碳铬轴承钢”的 52 GPa 和 7340 kg/m³ 与默认表锡基合金行相同，“氮化硅”的 71 GPa 和 2770 kg/m³ 与默认表铝合金行相同。保留原始行供追溯和回归。当前实算新材料案例仍保留旧保持架材料、轴与壳体设置和模板的疲劳模型参数，因此该案例也不代表整套轴承已校准。
 
-目录油品的工作温度动力黏度只更新模板启用的保持架兜孔和引导界面 `pocVis` 与 `gsVis`。两组对照在 OUT 中均打印 MIL-L-7808 滚道模型。随油品改变的功耗只能在这个混合设置内解释，不能据此称滚道的牵引、膜厚、热输出均适用于目录油品。准静态模式使用给定套圈温度，接触油膜温度与轴承整体稳态温度分别处理。
+**正式设计的材料准入。** 结构化计算的 `--require-sourced-materials`（Python 为 `DGBProfile(require_sourced_materials=True)`）在生成最终 DATA、查询缓存及启动 EXE 之前检查所有部件。它拒绝 `LEGACY_UNVERIFIED` 的目录记录以及 `INHERITED_UNVERIFIED` 的模板材料（含未指定的轴和壳体）。未来正式寻优须默认启用此检查并独立验证所选物性在该工况的适用性。`SOURCED_NOMINAL` 只代表名义值有据可查。现有材料集合尚不足以使整套基准通过正式准入，缺项保持待核实。历史 CLI、原始 DATA 重放和现有 Direct Search 可继续用于原样回归；带未核定来源的结构化输入标为 `REGRESSION_OR_EXPLORATION_ONLY`，其排名不能当作正式设计结果。原始 DATA 不携带物性来源，统一按重放证据使用。
+
+目录油品在规定工作温度下换算出的动力黏度（Pa·s）仅在对应界面的选项为 2 时写入 `rec 10.6` 的 `pocVis`（保持架兜孔）和 `gsVis`（保持架—套圈引导面）。基准 OUT 第 178–179 行分别打印 Cage Pocket 和 Cage/Race Land。目录派生的密度、比热等只记录，未覆盖滚道油模型或换热配置。VG32、VG46 两组均打印 `MIL-L-7808`。当前只能比较目录黏度输入对上述界面和同一混合配置总功耗的影响。滚道牵引、膜厚、接触温度及寿命修正对所选目录油品的适用性待验证。准静态给定套圈温度不能替代整体稳态温度预测。
+
+## 游隙字段的实际口径
+
+| 字段 | 定义、单位与映射 | 当前证据边界 |
+|---|---|---|
+| `freeIntCls` | 求解器的初始内部游隙输入。C# 的 `FreeIntCls` 属性以 mm 表示，底层字段以 m 写入 `rec 5A`。当前 CLI 以 μm 输入并除以 10⁶。 | 已核对实际写入和回显。负值的全部含义、可用范围及与测量游隙的精确换算未核定。 |
+| `DIA PLAY` | OUT 几何区给上述输入的直径方向游隙回显，单位 m。基准为 0，输入 5 μm 时回显 `5.00000E−06 m`，未观察到倍数转换。 | 回显只确认这个输入在该配置下的口径。 |
+| `geometry_clearance_mm` | 现有 C0 表按轴承孔径取区间中点。在 d = 50 mm 时为 0.017 mm。该数值仅进入名义几何派生，外圈沟径为节圆加球径再加此量，并继而计算挡边。 | 它与 RoBAS 的 `freeIntCls` 分开。显式更改后者时，几何游隙及几何派生未变。 |
+| `Internal Clearance` | OUT 的 Applied Parameters 区输出，单位 m，结构化保留原数值。报告值对应当前配合、给定温度及工况。基准为 −112.3 μm，单独输入 `freeIntCls = 5 μm` 后为 −107.3 μm。 | 内部装配、热状态、变形所用方程，以及能否与设计规范的径向游隙或预紧量直接换算，仍待验证。负值保留为计算观察。 |
+
+源头可对照本机 RoBAS 的 `Core/BallBearing/BallBearingGeometry.cs:117`、`BallBearingAnalysis.cs:100,498-500`，以及本项目 [几何实现](../src/bearing_agent_system/dgb_geometry.py)。
+
+## 指标可用于什么判断
+
+下列指标已对照基准 OUT 的原始字段。当前可输出诊断证据或在同模型、同物性及同工况下做探索对照。正式优化目标或硬约束须另行确认物理定义、适用范围和工程阈值。缺失、无效及哨兵格不可拿来补默认值或作为达标证据。
+
+| 指标 | 提取口径与单位 | 当前可否直接用作正式目标或硬约束 |
+|---|---|---|
+| LAMDA | OUT 第 589 行，STLE 段按外圈、内圈、滚动体的顺序报告最重载滚动体的无量纲值，分别为 2.150、1.590、2.150。 | 暂不可。未证实等于全体接触的最小膜厚比。受滚道实际油模型限制。 |
+| Current LP 与 GZ 寿命 | 逐模型、逐部件保存。基本寿命 `basic_life` 及 Tallian、STLE 修正寿命 `modified_life` 均为 h；`life_factors` 无量纲。基准整套基本寿命分别为 2.123×10⁷ h 和 4.992×10⁷ h。 | 暂不可。可同模型对照。正式使用前应明确模型、部件、修正方式、材料及疲劳常数的适用性，并独立校核工况。不能从候选的多个模型中挑数值最大的当达标。 |
+| 最高油膜温度 | 原表 `Lub Film Temp` 为 K，`film_temperature` 按 K − 273.15 转成 °C，按球和滚道保存。基准已报告接触中的最高值为第 1 球内滚道 353.3 K，即 80.15 °C。 | 暂不可。可比较明确负载接触的有效报告值。须事先定义接触集合和数据完整性，且此量不能代理轴承整体稳态温度。 |
+| 挡边距离 | `outer_contact_edge_depth` 是原表 `Outer Contact Edge Depth from Shoulder`，两列按外圈、内圈归档，单位 m。基准第 1 球为 0.003196 / 0.003067 m。紧接着的 `inner_contact_edge_chord` 是另一组弦向距离，保留原符号。 | 暂不可。还需要验证符号和接触截断的临界关系，以及加工公差下的允许值。只报告原始距离或用于几何诊断。 |
+
+GZ/LP 的公式背景见 [Gupta 与 Zaretsky 的论文](https://www.pradeepkguptainc.com/Documents/Papers/GuptaZaretsky_2018.pdf)。这里的验收仅判断 EXE 报告中表、列和单位的提取是否准确。
 
 ## 真实 Windows 验收
 
@@ -32,7 +58,7 @@ $reference = 'D:/RotorStudio/robas_dgb_validation/runs/agent_only_acceptance/fin
   --out 'D:/RotorStudio/bearing_mvp_acceptance/pr01_replay_new'
 ```
 
-每次使用尚不存在的输出目录。完整运行通过。12 个 CLI 请求含 11 次真实 EXE 调用，其中 9 次退出 0、2 次退出 408。其余一次为独立进程提交的同输入缓存命中。
+每次使用尚不存在的输出目录。最终复算覆盖 13 个 CLI 请求，含 11 次真实 EXE 调用，其中 9 次退出 0、2 次退出 408。其余两次分别为独立进程命中缓存，以及在预热缓存存在时仍拒绝未核定材料的正式准入请求。
 
 | 对照 | 真实观察 |
 |---|---|
@@ -44,10 +70,10 @@ $reference = 'D:/RotorStudio/robas_dgb_validation/runs/agent_only_acceptance/fin
 | 缓存 | 同一 DATA 再次提交时返回 HIT，指向原始回执，不产生新的进程日志。单工况输入或求解器身份变化的缓存失效另有覆盖。 |
 | 非零退出 | 同基准设置初始游隙 25 μm，两次均为 MISS 并分别退出 408。部分 OUT、DATA、求解回执及含 HG1S 越界的进程日志保留，两个请求均无可用指标。 |
 
-本机证据目录为 `D:/RotorStudio/bearing_mvp_acceptance/pr01_1797149018188`，`acceptance.json` 逐项记录命令、退出状态、EXE 哈希、缓存和文件路径。基准旧审查目录及提交均保留。授权本地资源、原始大体积产物及 EXE 通过本机路径提供。
+最终本机证据目录为 `D:/RotorStudio/bearing_mvp_acceptance/pr01_final_1797149960570`，`acceptance.json` 逐项记录命令、退出状态、EXE 哈希、缓存和文件路径。此前的 `pr01_1797149018188` 和基准审查目录仍可用于对照。
 
 ## 软件回归与自审
 
-Windows 本机设置 `ROBAS_DGB_REFERENCE_DATA` 为上述模板后，运行 `python -B -m pytest -p no:cacheprovider -m 'not live' -q`，432 项通过，5 项付费 API 测试未执行，17 条依赖弃用提示。`ruff check --no-cache .` 与 `git diff --check` 通过。自动化夹具用于验证模板映射、解析和损坏缓存等分支，真实 EXE 证据见上表。
+Windows 本机设置 `ROBAS_DGB_REFERENCE_DATA` 为上述模板后，运行 `python -B -m pytest -p no:cacheprovider -m 'not live' -q`，433 项通过，5 项付费 API 测试未执行，17 条依赖弃用提示。`ruff check --no-cache .` 与 `git diff --check` 通过。自动化夹具用于验证模板映射、解析、材料准入和损坏缓存等分支，真实 EXE 证据见上表。
 
 自审核对了输入字段、单位、原始文件哈希与 408 分支。消除了原有材料写入两份循环及寿命哨兵的重复处理。现有几何、搜索和流程入口均予复用。可由后续阶段调用当前单工况接口；候选资格、多工况目标聚合、优化与 Agent 调度属于后续 PR。本报告交由用户验收。

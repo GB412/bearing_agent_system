@@ -157,6 +157,17 @@ def test_sourced_grade_requires_its_own_id_and_preserves_legacy_records(source_f
     assert sources["rec 8.2.1"]["status"] == "LEGACY_UNVERIFIED"
 
 
+def test_formal_material_policy_rejects_unverified_and_inherited_properties(source_files):
+    design = brief()
+    for part in ("ball_id", "inner_ring_id", "outer_ring_id"):
+        getattr(design.engineering.materials, part).value = "material:100Cr6-IBC"
+    replay = build(source_files, design=design)
+    assert replay.manifest["material_use"] == "REGRESSION_OR_EXPLORATION_ONLY"
+    assert replay.manifest["material_sources_by_record"]["rec 8.3"]["status"] == "INHERITED_UNVERIFIED"
+    with pytest.raises(RoBASInputError, match=r"rec 8\.5 \(LEGACY_UNVERIFIED\).*rec 8\.3 \(INHERITED_UNVERIFIED\)"):
+        build(source_files, design=design, profile=DGBProfile(require_sourced_materials=True))
+
+
 def test_builder_maps_original_fields_and_never_mutates_reference(source_files, tmp_path):
     before = source_files[0].read_bytes()
     result = build(source_files)

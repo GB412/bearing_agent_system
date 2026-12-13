@@ -238,6 +238,7 @@ class DGBProfile:
     free_clearance_um: float | None = None
     outer_fit_um: float | None = None
     inner_fit_um: float | None = None
+    require_sourced_materials: bool = False
 
 
 @dataclass(frozen=True)
@@ -456,6 +457,17 @@ def build_dgb_data(
                 raise RoBASInputError(f"Missing material property {name}.{field}") from exc
             set_field(record, field, n, origin)
 
+    inherited_materials = [record for identifier, record in optional_materials
+                           if identifier is None]
+    for record in inherited_materials:
+        material_sources[record] = {
+            "status": "INHERITED_UNVERIFIED", "reference": str(reference),
+        }
+    unsourced = [f"{record} ({source['status']})" for record, source in material_sources.items()
+                 if source["status"] != "SOURCED_NOMINAL"]
+    if profile.require_sourced_materials and unsourced:
+        raise RoBASInputError("Sourced materials required for every component: " + ", ".join(unsourced))
+
     lubrication_mode = _confirmed(brief, "engineering.lubrication.mode")
     if lubrication_mode != "oil":
         raise RoBASInputError("V1 original profile supports oil lubrication only")
@@ -524,9 +536,8 @@ def build_dgb_data(
         "mapped_field_count": len(provenance),
         "material_names_by_record": material_names,
         "material_sources_by_record": material_sources,
-        "inherited_material_records": [
-            record for profile_id, record in optional_materials if profile_id is None
-        ],
+        "inherited_material_records": inherited_materials,
+        "material_use": "REGRESSION_OR_EXPLORATION_ONLY" if unsourced else "SOURCED_NOMINAL_ONLY",
         "lubricant_catalog_record": oil,
         "lubricant_properties_at_work_temperature": oil_properties,
         "lubricant_data_mode": ("cage_interface_viscosity_at_work_temperature" if oil_fields
