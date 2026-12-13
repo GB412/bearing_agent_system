@@ -81,6 +81,7 @@ class OptimizationEngine(Protocol[State]):
 @dataclass
 class BaselineState:
     _problem: RouteOptimizationProblem
+    _settings: PhysicalRunSettings
     _rng: Random
     _history: dict[tuple, CandidateVerificationResult] = field(default_factory=dict)
     _counts: SearchCounts = field(default_factory=SearchCounts)
@@ -151,7 +152,7 @@ def _effective_key(problem: RouteOptimizationProblem, candidate: CandidateParame
 
 
 def _violation(result: CandidateVerificationResult, constraints: dict) -> float | None:
-    """Largest known relative failure. Unknown checks contribute no score."""
+    """Anchor heuristic over observed failures, which can omit unchecked cases."""
     if result.qualification != "INFEASIBLE" or any(case.state == "INVALID" for case in result.cases):
         return None
     violations = []
@@ -180,6 +181,12 @@ def _best(history, fronts) -> dict[str, tuple[float, ...]]:
     }
 
 
+def _front_vectors(history, fronts) -> set[tuple]:
+    by_id = {r.candidate_id: r for r in history}
+    return {(qualification, tuple(obj.value for obj in by_id[cid].objectives))
+            for qualification, ids in fronts.items() for cid in ids}
+
+
 class DGBBaselineEngine:
     def __init__(self, settings: PhysicalRunSettings):
         self.settings = settings
@@ -190,12 +197,14 @@ class DGBBaselineEngine:
         problem.check_consistency()
         if problem.route.route_status != "ACTIVE":
             raise DesignSpaceError("Search requires an active route")
-        state = BaselineState(problem.model_copy(deep=True), Random(seed))
+        state = BaselineState(problem.model_copy(deep=True), self.settings, Random(seed))
         signature = task_signature(problem.task)
         for result in coarse_results:
             if (result.task_signature != signature or result.route_id != problem.route.route_id
                     or result.candidate_id != candidate_identity(problem.route, result.candidate)):
                 raise ValueError("Coarse result belongs to a different task or route")
+            if result.run_settings != state._settings:
+                raise ValueError("Coarse result lacks matching in-process physical run settings")
             key = _effective_key(problem, result.candidate)
             state._history.setdefault(key, result)
         state._imported = len(state._history)
@@ -207,10 +216,12 @@ class DGBBaselineEngine:
         problem.check_consistency()
         if problem != state._problem:
             raise ValueError("Optimization problem changed; start a new search")
+        if self.settings != state._settings:
+            raise ValueError("Physical run settings changed; start a new search")
 
         history = tuple(state._history.values())
         previous_fronts = pareto_fronts(history)
-        previous_best = _best(history, previous_fronts)
+        previous_vectors = _front_vectors(history, previous_fronts)
         constraints = {spec.constraint_id: spec for spec in problem.task.performance_requirements.constraints}
         front_ids = {cid for ids in previous_fronts.values() for cid in ids}
         anchors = [r.candidate for r in history if r.candidate_id in front_ids]
@@ -220,12 +231,14 @@ class DGBBaselineEngine:
             anchors = [candidate for _, _, candidate in sorted(ranked)[:3]]
 
         first_stage = state._counts.stages == 0
+        initial_stall_limit = max(1, limits.max_proposals // 2)
+        last_initial = -1
         rejected: Counter[str] = Counter()
         sources: Counter[str] = Counter()
         results = []
         for attempt in range(limits.max_proposals):
             anchor = None
-            if first_stage and (sources["INITIAL"] or attempt < max(1, limits.max_proposals // 2)):
+            if first_stage and attempt - last_initial <= initial_stall_limit:
                 source, space = "INITIAL", problem.omega_init
             else:
                 source, space = "GLOBAL", problem.omega_hard
@@ -244,10 +257,12 @@ class DGBBaselineEngine:
             if key in state._history:
                 rejected["DUPLICATE"] += 1
                 continue
-            result = evaluate_candidate(problem, candidate, self.settings)
+            result = evaluate_candidate(problem, candidate, state._settings)
             state._history[key] = result
             results.append(result)
             sources[source] += 1
+            if source == "INITIAL":
+                last_initial = attempt
             if len(results) == limits.max_evaluations:
                 break
 
@@ -267,9 +282,11 @@ class DGBBaselineEngine:
             if result.qualification not in _QUALIFIED:
                 examples.setdefault(result.qualification, result)
         return OptimizationStage(
-            **stage.model_dump(), proposals=proposals, evaluations=len(results), rejected=dict(rejected),
+            **stage.model_dump(exclude={"candidates"}), candidates=stage.candidates,
+            proposals=proposals, evaluations=len(results), rejected=dict(rejected),
             evaluated_sources=dict(sources), imported=state._imported, cumulative=state._counts,
-            global_pareto=fronts, best_objectives=best, improved=best != previous_best,
+            global_pareto=fronts, best_objectives=best,
+            improved=bool(_front_vectors(history, fronts) - previous_vectors),
             failure_examples=tuple(examples.values()),
             stop_reason="EVALUATION_LIMIT" if len(results) == limits.max_evaluations else "PROPOSAL_LIMIT",
         ), state

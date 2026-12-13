@@ -12,6 +12,52 @@
     "solver_launches": 6,
     "cache_hits": 0
   },
+  "initial_fallback": {
+    "stage_id": "stage-1",
+    "solver_launches": 0,
+    "cache_hits": 4,
+    "qualifications": {
+      "CONDITIONALLY_FEASIBLE": 2
+    },
+    "failed_checks": {},
+    "calculation_issues": {},
+    "pareto": {
+      "FULLY_VERIFIED_FEASIBLE": [],
+      "CONDITIONALLY_FEASIBLE": [
+        "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05"
+      ]
+    },
+    "proposals": 14,
+    "evaluations": 2,
+    "rejected": {
+      "DUPLICATE": 12
+    },
+    "evaluated_sources": {
+      "INITIAL": 1,
+      "GLOBAL": 1
+    },
+    "imported": 0,
+    "cumulative": {
+      "stages": 1,
+      "proposals": 14,
+      "evaluations": 2,
+      "solver_launches": 0,
+      "cache_hits": 4
+    },
+    "global_pareto": {
+      "FULLY_VERIFIED_FEASIBLE": [],
+      "CONDITIONALLY_FEASIBLE": [
+        "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05"
+      ]
+    },
+    "best_objectives": {
+      "CONDITIONALLY_FEASIBLE": [
+        190875.7526279558
+      ]
+    },
+    "improved": true,
+    "stop_reason": "EVALUATION_LIMIT"
+  },
   "solver_exit_codes": [
     [
       408,

@@ -8,6 +8,8 @@ from math import fsum, isclose, isfinite
 from pathlib import Path
 from typing import Literal
 
+from pydantic import PrivateAttr
+
 from .design_space import (
     DesignSpaceError,
     RouteOptimizationProblem,
@@ -92,6 +94,12 @@ class CandidateVerificationResult(TaskModel):
     objectives: tuple[ObjectiveValue, ...]
     objectives_complete: bool
     geometry_error: str | None = None
+    _run_settings: PhysicalRunSettings | None = PrivateAttr(default=None)
+
+    @property
+    def run_settings(self) -> PhysicalRunSettings | None:
+        """Settings of an in-process evaluation, separate from its report."""
+        return self._run_settings
 
 
 class StageEvaluationSummary(TaskModel):
@@ -301,13 +309,15 @@ def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidatePa
         qualification = "FULLY_VERIFIED_FEASIBLE"
     else:
         qualification = "CONDITIONALLY_FEASIBLE"
-    return CandidateVerificationResult(
+    result = CandidateVerificationResult(
         candidate_id=candidate_id, evaluation_id=evaluation_id, route_id=route.route_id,
         task_signature=signature, candidate=candidate, cases=case_results,
         check_states=check_states, qualification=qualification,
         engineering_feasibility=engineering_feasibility, geometry_error=geometry_error,
         objectives=objectives, objectives_complete=objectives_complete,
     )
+    result._run_settings = settings
+    return result
 
 
 def pareto_fronts(results: tuple[CandidateVerificationResult, ...]) -> dict[str, tuple[str, ...]]:

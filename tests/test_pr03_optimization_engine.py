@@ -1,9 +1,11 @@
 from collections.abc import Callable
+from dataclasses import replace
 from random import Random
 
 import pytest
 from test_pr02_engineering import sample_solver as sample_solver
 
+from bearing_agent_system import optimization_engine
 from bearing_agent_system.design_space import (
     DesignSpaceError,
     build_route_problem,
@@ -13,6 +15,7 @@ from bearing_agent_system.design_space import (
 from bearing_agent_system.design_task import CandidateParameters, DesignTaskBrief
 from bearing_agent_system.dgb_geometry import DGBGeometryError
 from bearing_agent_system.engineering_evaluation import (
+    CandidateVerificationResult,
     evaluate_candidate,
     pareto_fronts,
     summarize_stage,
@@ -59,6 +62,69 @@ def test_repeatable_resume_expansion_and_zero_improvement(sample_solver):
     assert empty.proposals == empty.rejected["DUPLICATE"] == 8
     assert empty.evaluations == 0 and not empty.improved and empty.solver_launches == 0
     assert empty.stop_reason == "PROPOSAL_LIMIT" and len(calls) == 8
+
+
+def test_first_stage_recovers_after_initial_candidate_and_subsequent_duplicates(sample_solver):
+    settings, calls = sample_solver
+    problem = expansion_problem()
+    engine = DGBBaselineEngine(settings)
+    stage, _ = engine.run_stage(
+        problem, engine.start(problem, 308), StageLimits(max_proposals=24, max_evaluations=2),
+    )
+    assert [r.candidate.D_mm for r in stage.candidates] == [110, 107.29]
+    assert stage.evaluated_sources == {"INITIAL": 1, "GLOBAL": 1}
+    assert stage.rejected["DUPLICATE"] >= 12
+    assert stage.proposals <= 24 and len(calls) == 4
+
+
+def test_new_pareto_trade_off_improves_even_with_same_extremes(sample_solver, monkeypatch):
+    settings, _ = sample_solver
+    problem = route_problem(gearbox_task(), "m50")
+    anchor = coarse_sample(problem).candidates[0]
+    proposals = iter([anchor.model_copy(update={"D_mm": 108 + i / 10}) for i in range(5)])
+    outcomes = iter([(1, 4), (4, 1), (2, 2), (2, 2), (3, 3)])
+
+    def evaluate(problem, candidate, settings):
+        result = evaluate_candidate(problem, candidate, settings)
+        values = next(outcomes)
+        return result.model_copy(update={"objectives": tuple(
+            obj.model_copy(update={"value": val}) for obj, val in zip(result.objectives, values, strict=True)
+        )})
+
+    monkeypatch.setattr(optimization_engine, "_propose", lambda *_: next(proposals))
+    monkeypatch.setattr(optimization_engine, "evaluate_candidate", evaluate)
+    engine = DGBBaselineEngine(settings)
+    state = engine.start(problem, 308)
+    stages = []
+    for _ in range(5):
+        stage, state = engine.run_stage(problem, state, StageLimits(max_proposals=1, max_evaluations=1))
+        stages.append(stage)
+    assert stages[1].best_objectives == stages[2].best_objectives
+    assert [stage.improved for stage in stages] == [True, True, True, False, False]
+    assert [len(stage.global_pareto["CONDITIONALLY_FEASIBLE"]) for stage in stages] == [1, 2, 3, 4, 4]
+
+
+def test_physical_settings_stay_bound_to_state_and_in_process_coarse_results(sample_solver):
+    settings, calls = sample_solver
+    problem = expansion_problem()
+    candidate = coarse_sample(problem).candidates[0]
+    original = evaluate_candidate(problem, candidate, settings)
+    other = DGBBaselineEngine(replace(settings, timeout_s=settings.timeout_s + 1))
+    with pytest.raises(ValueError, match="matching in-process physical run settings"):
+        other.start(problem, 308, coarse_results=(original,))
+    restored_report = CandidateVerificationResult.model_validate_json(original.model_dump_json())
+    engine = DGBBaselineEngine(settings)
+    with pytest.raises(ValueError, match="matching in-process physical run settings"):
+        engine.start(problem, 308, coarse_results=(restored_report,))
+
+    state = engine.start(problem, 308, coarse_results=(original,))
+    limits = StageLimits(max_proposals=24, max_evaluations=1)
+    with pytest.raises(ValueError, match="Physical run settings changed"):
+        other.run_stage(problem, state, limits)
+    assert len(calls) == 2
+    observed, _ = DGBBaselineEngine(replace(settings)).run_stage(problem, state, limits)
+    assert observed.candidates[0].run_settings == settings and observed.imported == 1
+    assert len(calls) == 4
 
 
 def test_import_deduplicates_source_rounded_geometry_and_checks_identity(sample_solver):

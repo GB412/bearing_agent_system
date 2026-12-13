@@ -95,6 +95,13 @@ def main():
     assert all(any(s.global_pareto.values()) for s in expansion)
     assert expansion[1].candidates[0].objectives[0].value < expansion[0].candidates[0].objectives[0].value
 
+    fallback, _ = engine.run_stage(
+        control, engine.start(control, seed), StageLimits(max_proposals=24, max_evaluations=2),
+    )
+    assert [row.candidate.D_mm for row in fallback.candidates] == [110, 107.29]
+    assert fallback.evaluated_sources == {"INITIAL": 1, "GLOBAL": 1}
+    assert fallback.solver_launches == 0 and fallback.cache_hits == 4
+
     changed = expansion_problem(minimum_life_h=10_000)
     try:
         engine.run_stage(changed, old_state, small_limits)
@@ -123,6 +130,7 @@ def main():
     _write(root / "changed-problem.json", changed.model_dump(mode="json"))
     _write(root / "abnormal-problem.json", abnormal.model_dump(mode="json"))
     _write(root / "coarse.json", coarse.model_dump(mode="json"))
+    _write(root / "initial-fallback.json", fallback.model_dump(mode="json"))
     for label, group in (("baseline", stages), ("warm-replay", replay),
                          ("expansion", expansion), ("life-threshold", failures), ("solver-exit", exits)):
         for stage in group:
@@ -134,6 +142,7 @@ def main():
         "reference_sha256": _hash_file(settings.reference_data),
         "coarse": {"evaluations": len(coarse.candidates), "solver_launches": coarse.solver_launches,
                    "cache_hits": coarse.cache_hits},
+        "initial_fallback": fallback.model_dump(exclude={"candidates", "failure_examples"}),
         "solver_exit_codes": [[case.process_exit_code for c in stage.candidates for case in c.cases]
                               for stage in exits],
         **{label: [stage.model_dump(exclude={"candidates", "failure_examples"}) for stage in group]
