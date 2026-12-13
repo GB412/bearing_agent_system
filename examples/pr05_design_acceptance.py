@@ -173,16 +173,18 @@ def _gearbox(root, agent, settings, control, assess):
     alternative = compared[0].problem.route.discrete_config.ball_material_id if compared else None
     feedback = DesignFeedback(
         route_id=lead.problem.route.route_id,
-        evidence_ids=tuple(c.candidate_id for c in lead.evidence.candidates[:1]),
+        evidence_ids=tuple(c.candidate_id for c in stage.candidates[:1]), evidence=(stage,),
         note=f"保留任务及安装限制。请进一步研究已许可的备选球材 {alternative}，"
-             "结合上轮样品修订几何推荐。保持当前软限。",
+             "结合优化阶段样品修订主攻路线的几何推荐或增设一条不同的路线；其余仍合法路线请沿用。",
     )
     revision = agent.design(brief, settings=settings, stage_control=control, previous=result, feedback=feedback)
     _write(root / "revision.json", revision.model_dump(mode="json"))
     assess("P5-07_revision", revision.lead and task_signature(revision.task) == task_signature(result.task)
            and any(row.problem.omega_hard == lead.problem.omega_hard
-                   and (row.problem.route.discrete_config != lead.problem.route.discrete_config
-                        or row.problem.omega_llm != lead.problem.omega_llm) for row in revision.screens))
+                   and (row.problem.omega_llm != lead.problem.omega_llm
+                        or row.problem.route.discrete_config != lead.problem.route.discrete_config)
+                   for row in revision.screens if row.problem.route.route_id not in result.backup_route_ids)
+           and {row.problem.route.route_id for row in revision.screens} >= set(result.backup_route_ids))
 
 
 def main():

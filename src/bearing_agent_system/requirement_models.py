@@ -16,7 +16,7 @@ InternalField = Literal["Dw_mm", "Z", "Dpw_mm", "fi", "fo", "free_clearance_mm"]
 ChoiceField = Literal[
     "inner_ring_material", "outer_ring_material", "ball_material", "cage_material",
     "shaft_material", "housing_material", "materials", "lubrication_mode", "lubricant",
-    "internal_geometry", "reference_temperature",
+    "internal_geometry", "reference_temperature", "inner_fit", "outer_fit", "assembly_temperature",
 ]
 RequirementMetric = Literal[
     "life_h", "power_loss_w", "peak_contact_stress_mpa", "bearing_temperature_limit_c",

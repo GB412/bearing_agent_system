@@ -1,5 +1,7 @@
 # PR-05 方案设计 Agent 联合验收
 
+独立审查后的修订、留出首测和复验见 [PR-05 合并前整改验收](PR05_CLOSEOUT.md)。下文保留初版验收记录。
+
 基线 `16e157badc96390e773440185c37644d59d17361`，开发分支 `codex/pr05-bearing-design-agent`，集成目标 `feature/mvp-multi-agent-workflow`。本阶段交付独立 `BearingDesignAgent.design()`、可直接运行的实算验收入口，以及给 PR-03 的已校验任务、路线和同进程粗筛结果。
 
 ## 施工与边界

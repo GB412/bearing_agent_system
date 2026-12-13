@@ -64,7 +64,7 @@ _LABELS = {
     "inner_speed_rpm": "轴承内圈转速", "outer_speed_rpm": "外圈转速或是否固定",
     "radial_load_n": "单轴承径向载荷", "axial_load_n": "单轴承轴向载荷",
 }
-PROMPT_VERSION = "requirement-v12"
+PROMPT_VERSION = "requirement-v14"
 _SYSTEM = """你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
 JSON 使用 edits 数组、questions 数组（最多两个，按重要性排序）及 reply 字符串。
 对已知字段使用问题对象，例如 {"text":"安装内径是多少毫米？","target":{"field":"d_mm"},"unit":"mm"}。
@@ -117,6 +117,11 @@ authorization="explicit"。
 命题。如果两个相反选项都可能而无法确定「对」指哪个，针对该项追问。
 环境、进油、轴承工作、用户指定的固体参考条件和位置未明的温度要分开。授权后续构造参考温度
 使用 reference_temperature 的 AGENT_DECIDED。环境与油温不可转成固体温度。
+用户明确给出轴/内圈配合、座/外圈配合或装配基准温度时，分别用 inner_fit、outer_fit、
+assembly_temperature 保存用户原文作为 text。保留规范代号、正负号、范围、阈值和单位，不代为换算。
+同一句列出多个独立优化偏好时，分别写 preference 提议，保留原有顺序与取舍。用户在明确备选范围内
+让设计自行决定，仍按 USER_BOUNDED 保存全部原词 options；只有未限定选项的委托才用 AGENT_DECIDED。
+整组材料的宽泛类别同样按原词保留，让设计阶段处理部件适用性。
 寿命、功耗等明确硬要求写实际指标和比较边界，愿望和取舍作为偏好文本。不生成数学目标和代表工况。
 牌号或材料选项用用户原词，备选写 USER_BOUNDED 和 options。替换或撤回旧偏好用 target 指明现有偏好文本。
 把本轮增量合到旧需求后，只对阻塞交接的未知项提问。问题只写 questions，不能在 reply 另追加追问。
