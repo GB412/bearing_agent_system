@@ -163,6 +163,52 @@ def _old_run(path, settings, profile=None):
     )
 
 
+def _research_replay(root, task, anchor, settings):
+    """Reuse the real matched points to verify a declared life/power trade-off."""
+    life = "life_current_lp_basic_h"
+    data = task.model_dump(mode="json")
+    requirement = data["performance_requirements"]
+    requirement["objectives"][0] = {
+        "metric": life, "direction": "MAX", "case_aggregation": "WORST_CASE",
+        "scope": "RESEARCH", "preference_source": "Declared Current LP basic life comparison",
+    }
+    requirement["constraints"] = [{
+        "constraint_id": "model-minimum-life", "metric": life, "unit": "h", "operator": ">=",
+        "threshold": 500, "verifiable_by_robas": True, "scope": "RESEARCH",
+        "source": "Explicit model-only demonstration threshold",
+    }]
+    research_task = DesignTaskBrief.model_validate(data)
+    results = tuple(evaluate_candidate(route_problem(research_task, route_id), anchor, settings)
+                    for route_id in ROUTES)
+    stage = summarize_stage(results, stage_id="research-life-power")
+    assert stage.solver_launches == 0 and stage.cache_hits == 6
+    assert all(r.qualification == "FULLY_VERIFIED_FEASIBLE" and r.objectives_complete
+               and r.engineering_feasibility == "UNVERIFIED" for r in results)
+    front = stage.pareto["FULLY_VERIFIED_FEASIBLE"]
+    assert len(front) >= 2
+    _write(root / "research-life-power.json", stage.model_dump(mode="json"))
+
+    requirement["constraints"][0]["threshold"] = 10_000
+    restricted = route_problem(DesignTaskBrief.model_validate(data), "all-steel")
+    shortfall = evaluate_candidate(restricted, anchor, settings)
+    assert shortfall.check_states == {"model-minimum-life": "FAIL"}
+    assert shortfall.qualification == "INFEASIBLE" and shortfall.engineering_feasibility == "UNVERIFIED"
+    assert [case.state for case in shortfall.cases] == ["EVALUATED", "SKIPPED"]
+    assert shortfall.cases[0].cache_status == "HIT"
+    _write(root / "research-life-shortfall.json", shortfall.model_dump(mode="json"))
+    return {
+        "metric": life, "research_limit_h": 500, "cache_hits": stage.cache_hits + 1,
+        "cohort": {r.route_id: {"worst_life_h": r.objectives[0].value,
+                                "worst_power_w": r.objectives[1].value,
+                                "qualification": r.qualification,
+                                "engineering_feasibility": r.engineering_feasibility,
+                                "pareto": r.candidate_id in front}
+                   for r in results},
+        "shortfall": {"threshold_h": 10_000, "observed_h": shortfall.cases[0].checks[0].observed,
+                      "state": shortfall.check_states["model-minimum-life"]},
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("resources", "reference-data", "legacy-baseline", "legacy-sourced", "out"):
@@ -226,6 +272,7 @@ def main():
     combined = summarize_stage(tuple(results), stage_id="pr02-multi-route")
     assert combined.pareto["CONDITIONALLY_FEASIBLE"]
     _write(root / "stage-all.json", combined.model_dump(mode="json"))
+    research = _research_replay(root, task, anchor, settings)
 
     sourced = "material:C45-OVAKO"
     replay = _old_run(args.legacy_sourced, settings, DGBProfile(
@@ -281,6 +328,7 @@ def main():
                         "request": request.relative_to(root).as_posix()},
         "legacy_408": failures, "legacy_baseline_byte_hash_match": True,
         "short_circuit": [case.state for case in short.cases],
+        "research_replay": research,
         "evidence": evidence, "evidence_archive_sha256": _hash_file(root / "representative_evidence.zip"),
     })
     print(root / "acceptance.json")

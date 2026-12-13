@@ -21,6 +21,7 @@ from .design_task import (
 )
 from .dgb_geometry import (
     C0_BORE_LIMITS_MM,
+    CAGE_POCKET_EDGE_ALLOWANCE_MM,
     GEOMETRY_RULE_ID,
     DerivedDGBGeometry,
     DGBGeometryError,
@@ -73,6 +74,8 @@ class RouteOptimizationProblem(TaskModel):
         task = (DesignTaskBrief.model_validate_json(task_json)
                 if self._task_at_construction is None else self.task)
         route = TechnicalRoute.model_validate(self.route.model_dump())
+        if self.omega_llm != _recommendations(task, self.omega_llm):
+            raise DesignSpaceError("Problem recommendation is missing declared preferences")
         hard, initial, _ = _problem_spaces(task, route, self.omega_llm)
         if self.omega_hard != hard or self.omega_init != initial:
             raise DesignSpaceError("Problem spaces differ from the task and recommendation")
@@ -107,8 +110,8 @@ def approve_soft_bound(
     """Apply a recorded user decision, then rebuild the problem when needed."""
     collection = "envelope_specs" if field in DIMENSIONS else "internal_specs"
     specs = getattr(task, collection)
-    spec = specs[field]
-    if spec.authority != Authority.USER_SOFT_BOUND:
+    spec = specs.get(field)
+    if spec is None or spec.authority != Authority.USER_SOFT_BOUND:
         raise DesignSpaceError(f"{field} is not a user soft bound")
     if not interval.encloses(spec):
         raise DesignSpaceError(f"{field}: approval must preserve the existing permitted interval")
@@ -122,10 +125,12 @@ def approve_soft_bound(
     )
 
 
-def _domain(space: GeometrySpace, field: GeometryField, lower: float, upper: float) -> None:
+def _domain(space: GeometrySpace, field: GeometryField, lower: float, upper: float, *,
+            preferred: tuple[float, ...] | None = None) -> None:
     """Intersect a newly constructed domain with an interval and solver precision."""
-    previous = space.bounds[field]
-    lower, upper = max(lower, previous.lower), min(upper, previous.upper)
+    previous = space.bounds.get(field)
+    if previous is not None:
+        lower, upper = max(lower, previous.lower), min(upper, previous.upper)
     if lower > upper:
         raise DesignSpaceError(f"{field}: empty interval")
     bounds = Interval(lower=lower, upper=upper)
@@ -134,14 +139,87 @@ def _domain(space: GeometrySpace, field: GeometryField, lower: float, upper: flo
         first, last = source_precision_ticks(lower, upper, scale)
         if first > last:
             raise DesignSpaceError(f"{field}: no value at solver precision")
-    if field in space.discrete_values:
-        choices = tuple(value for value in space.discrete_values[field]
+    current_choices = space.discrete_values.get(field)
+    choices = current_choices
+    if preferred is not None:
+        choices = tuple(value for value in preferred if current_choices is None or value in current_choices)
+    if choices is not None:
+        choices = tuple(value for value in choices
                         if bounds.contains(value)
                         and (field not in _DIGITS or round(value * scale) / scale == value))
         if not choices:
             raise DesignSpaceError(f"{field}: no admissible discrete choices")
         space.discrete_values[field] = choices
     space.bounds[field] = bounds
+
+
+def _authorized(spec: VariableSpec) -> Interval | None:
+    if spec.authority == Authority.AGENT_DECIDED:
+        return spec.absolute_bounds
+    return Interval(lower=spec.lower, upper=spec.upper)
+
+
+def _effective_limits(space: GeometrySpace, field: GeometryField) -> tuple[float, float]:
+    choices = space.discrete_values.get(field)
+    if choices:
+        return choices[0], choices[-1]
+    interval = space.bounds[field]
+    scale = 10 ** _DIGITS[field]
+    first, last = source_precision_ticks(interval.lower, interval.upper, scale)
+    return first / scale, last / scale
+
+
+def build_engineering_space(task: DesignTaskBrief) -> GeometrySpace:
+    """Build conservative projections of the exact DGB geometry and DATA checks."""
+    specs = task.envelope_specs | task.internal_specs
+    authorized = {key: interval for key, spec in specs.items()
+                  if (interval := _authorized(spec)) is not None}
+    hard = GeometrySpace(
+        bounds=authorized,
+        discrete_values={key: tuple(sorted(set(spec.discrete_values)))
+                         for key, spec in specs.items()
+                         if spec.authority != Authority.AGENT_DECIDED and spec.discrete_values is not None},
+    )
+    if not all(field in authorized for field in DIMENSIONS):
+        raise DesignSpaceError("Each envelope dimension needs a user range or absolute bounds")
+    for field in ("D_mm", "B_mm"):
+        _domain(hard, field, nextafter(0, 1), hard.bounds[field].upper)
+    min_bore, max_bore = C0_BORE_LIMITS_MM
+    # The C0 table applies to the bore after rounding to 0.01 mm.
+    _domain(hard, "d_mm", nextafter(min_bore - 0.005, 0), nextafter(max_bore - 0.005, float("inf")))
+    d_min, _ = _effective_limits(hard, "d_mm")
+    _, d_outer_max = _effective_limits(hard, "D_mm")
+    _, width_max = _effective_limits(hard, "B_mm")
+    diametral_span = d_outer_max - d_min
+    if diametral_span <= 0:
+        raise DesignSpaceError("No envelope can satisfy d_mm < D_mm")
+
+    # P - 2fi*w > d and P + 2fo*w < D, with both curvatures > 0.5.
+    # The effective cage width is at least pocket + 2.5 mm, less up to
+    # half a 0.01 mm width tick. A valid pocket is larger than the ball.
+    ball_max = min(diametral_span / 2, width_max - CAGE_POCKET_EDGE_ALLOWANCE_MM + 0.005)
+    # Widen the projections by half an input tick to retain raw values that
+    # round onto legal effective points. The exact curved domain is checked later.
+    _domain(hard, "Dw_mm", nextafter(0, 1), nextafter(ball_max + 0.0005, float("inf")))
+    ball_min, _ = _effective_limits(hard, "Dw_mm")
+    _domain(hard, "Dpw_mm", nextafter(d_min + ball_min - 0.005, 0),
+            nextafter(d_outer_max - ball_min + 0.005, float("inf")))
+    for field in ("fi", "fo"):
+        _domain(hard, field, nextafter(0.5, 1), nextafter(diametral_span / (2 * ball_min), float("inf")))
+    _domain(hard, "Z", 3, 64)
+    clearance = specs.get("free_clearance_um")
+    if clearance is None or clearance.authority == Authority.AGENT_DECIDED:
+        study = task.clearance_study_bounds_um
+        _domain(hard, "free_clearance_um", study.lower, study.upper)
+    return hard
+
+
+def _recommendations(
+    task: DesignTaskBrief, omega_llm: dict[GeometryField, Interval],
+) -> dict[GeometryField, Interval]:
+    specs = task.envelope_specs | task.internal_specs
+    return {key: Interval(lower=spec.lower, upper=spec.upper) for key, spec in specs.items()
+            if spec.authority == Authority.AGENT_DECIDED} | omega_llm
 
 
 def _problem_spaces(
@@ -151,26 +229,17 @@ def _problem_spaces(
         allowed = task.route_choices[name].allowed_values
         if allowed and value not in allowed:
             raise DesignSpaceError(f"Route {route.route_id} conflicts with task choice {name}")
-    specs = task.envelope_specs | task.internal_specs
-    hard = GeometrySpace(
-        bounds={key: Interval(lower=spec.lower, upper=spec.upper) for key, spec in specs.items()},
-        discrete_values={key: tuple(sorted(set(spec.discrete_values)))
-                         for key, spec in specs.items() if spec.discrete_values is not None},
-    )
-    for field in ("D_mm", "B_mm", "Dw_mm", "Dpw_mm"):
-        _domain(hard, field, nextafter(0, 1), hard.bounds[field].upper)
-    min_bore, max_bore = C0_BORE_LIMITS_MM
-    _domain(hard, "d_mm", min_bore, nextafter(max_bore, 0))
-    for field in ("fi", "fo"):
-        _domain(hard, field, nextafter(0.5, 1), hard.bounds[field].upper)
-    _domain(hard, "Z", 3, 64)
-    if hard.bounds["d_mm"].lower >= hard.bounds["D_mm"].upper:
-        raise DesignSpaceError("No envelope can satisfy d_mm < D_mm")
+    hard = build_engineering_space(task)
     initial = hard.model_copy(deep=True)
     notes = []
+    specs = task.envelope_specs | task.internal_specs
     for field, proposal in omega_llm.items():
+        spec = specs.get(field)
+        preferred = (tuple(sorted(set(spec.discrete_values)))
+                     if spec and spec.authority == Authority.AGENT_DECIDED and spec.discrete_values
+                     else None)
         try:
-            _domain(initial, field, proposal.lower, proposal.upper)
+            _domain(initial, field, proposal.lower, proposal.upper, preferred=preferred)
         except DesignSpaceError as exc:
             notes.append(f"{exc}; retained legal domain for {field}")
     return hard, initial, tuple(notes)
@@ -181,6 +250,7 @@ def build_route_problem(
     omega_llm: dict[GeometryField, Interval], recommendation_source: str, stage_control: StageControl,
 ) -> RouteOptimizationProblem:
     """Construct legal and recommended mixed-variable domains without an LLM."""
+    omega_llm = _recommendations(task, omega_llm)
     hard, initial, notes = _problem_spaces(task, route, omega_llm)
     return RouteOptimizationProblem(
         task=task, route=route, omega_hard=hard, omega_llm=omega_llm, omega_init=initial,

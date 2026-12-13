@@ -84,10 +84,10 @@
           "value": -5.353e-05,
           "unit": "m",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:summary.internal_clearance",
           "aggregation": "printed signed working clearance",
-          "limitation": "Separate from initial DIA PLAY and groove-geometry clearance",
+          "limitation": "Depends on prescribed solid temperatures and fits. Separate from initial DIA PLAY and groove-geometry clearance; service clearance unverified",
           "line": 564,
           "contact": null
         },
@@ -120,10 +120,10 @@
           "value": 83.65,
           "unit": "degC",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:contacts[].outer|inner.film_temperature",
           "aggregation": "MAX of loaded outer/inner contacts",
-          "limitation": "Local contact oil film result under prescribed solid temperature, not a bulk thermal balance",
+          "limitation": "Local contact oil film result under prescribed solid temperatures and the built-in rolling-contact oil model. Whole-bearing thermal balance is not solved",
           "line": 421,
           "contact": "inner, rolling element 1"
         },
@@ -312,7 +312,7 @@
           "value": 988.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.basic_life.Current LP.bearing",
           "aggregation": "printed bearing life, Current LP, basic",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -324,7 +324,7 @@
           "value": 2094.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.Current LP.tallian_bearing",
           "aggregation": "printed bearing life, Current LP, tallian",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -336,7 +336,7 @@
           "value": 2957.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.Current LP.stle_bearing",
           "aggregation": "printed bearing life, Current LP, stle",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -348,7 +348,7 @@
           "value": 687.9,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.basic_life.GZ.bearing",
           "aggregation": "printed bearing life, GZ, basic",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -360,7 +360,7 @@
           "value": 3162.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.GZ.tallian_bearing",
           "aggregation": "printed bearing life, GZ, tallian",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -372,7 +372,7 @@
           "value": 3493.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.GZ.stle_bearing",
           "aggregation": "printed bearing life, GZ, stle",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -416,7 +416,7 @@
           "contact": null
         }
       },
-      "run": "runs/run-db7c1341c0a74b679a0eaa7647fa8a05"
+      "run": "runs/run-0b0681f7e71d40c0a3dedd8da7a3b072"
     },
     "hybrid": {
       "density_echo_kg_m3": [
@@ -499,10 +499,10 @@
           "value": -3.175e-05,
           "unit": "m",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:summary.internal_clearance",
           "aggregation": "printed signed working clearance",
-          "limitation": "Separate from initial DIA PLAY and groove-geometry clearance",
+          "limitation": "Depends on prescribed solid temperatures and fits. Separate from initial DIA PLAY and groove-geometry clearance; service clearance unverified",
           "line": 564,
           "contact": null
         },
@@ -535,10 +535,10 @@
           "value": 83.75,
           "unit": "degC",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:contacts[].outer|inner.film_temperature",
           "aggregation": "MAX of loaded outer/inner contacts",
-          "limitation": "Local contact oil film result under prescribed solid temperature, not a bulk thermal balance",
+          "limitation": "Local contact oil film result under prescribed solid temperatures and the built-in rolling-contact oil model. Whole-bearing thermal balance is not solved",
           "line": 421,
           "contact": "inner, rolling element 1"
         },
@@ -727,7 +727,7 @@
           "value": 556.5,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.basic_life.Current LP.bearing",
           "aggregation": "printed bearing life, Current LP, basic",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -739,7 +739,7 @@
           "value": 1169.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.Current LP.tallian_bearing",
           "aggregation": "printed bearing life, Current LP, tallian",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -751,7 +751,7 @@
           "value": 1658.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.Current LP.stle_bearing",
           "aggregation": "printed bearing life, Current LP, stle",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -763,7 +763,7 @@
           "value": 498.2,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.basic_life.GZ.bearing",
           "aggregation": "printed bearing life, GZ, basic",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -775,7 +775,7 @@
           "value": 2151.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.GZ.tallian_bearing",
           "aggregation": "printed bearing life, GZ, tallian",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -787,7 +787,7 @@
           "value": 2444.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.GZ.stle_bearing",
           "aggregation": "printed bearing life, GZ, stle",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -831,7 +831,7 @@
           "contact": null
         }
       },
-      "run": "runs/run-7ca0fa44a0bf45039a6272de0724607f"
+      "run": "runs/run-cdc685e3713143bebfaac6d479fc14af"
     },
     "m50": {
       "density_echo_kg_m3": [
@@ -914,10 +914,10 @@
           "value": -5.332e-05,
           "unit": "m",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:summary.internal_clearance",
           "aggregation": "printed signed working clearance",
-          "limitation": "Separate from initial DIA PLAY and groove-geometry clearance",
+          "limitation": "Depends on prescribed solid temperatures and fits. Separate from initial DIA PLAY and groove-geometry clearance; service clearance unverified",
           "line": 564,
           "contact": null
         },
@@ -950,10 +950,10 @@
           "value": 83.05,
           "unit": "degC",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:contacts[].outer|inner.film_temperature",
           "aggregation": "MAX of loaded outer/inner contacts",
-          "limitation": "Local contact oil film result under prescribed solid temperature, not a bulk thermal balance",
+          "limitation": "Local contact oil film result under prescribed solid temperatures and the built-in rolling-contact oil model. Whole-bearing thermal balance is not solved",
           "line": 421,
           "contact": "inner, rolling element 1"
         },
@@ -1142,7 +1142,7 @@
           "value": 1316.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.basic_life.Current LP.bearing",
           "aggregation": "printed bearing life, Current LP, basic",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -1154,7 +1154,7 @@
           "value": 2787.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.Current LP.tallian_bearing",
           "aggregation": "printed bearing life, Current LP, tallian",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -1166,7 +1166,7 @@
           "value": 3958.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.Current LP.stle_bearing",
           "aggregation": "printed bearing life, Current LP, stle",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -1178,7 +1178,7 @@
           "value": 875.7,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.basic_life.GZ.bearing",
           "aggregation": "printed bearing life, GZ, basic",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -1190,7 +1190,7 @@
           "value": 4175.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.GZ.tallian_bearing",
           "aggregation": "printed bearing life, GZ, tallian",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -1202,7 +1202,7 @@
           "value": 4568.0,
           "unit": "h",
           "status": "VALID",
-          "use": "DIAGNOSTIC",
+          "use": "MODEL_RESEARCH",
           "source": "parsed_results.json:model_tables.modified_life.GZ.stle_bearing",
           "aggregation": "printed bearing life, GZ, stle",
           "limitation": "Built-in fatigue model, material and operating applicability unverified",
@@ -1246,7 +1246,7 @@
           "contact": null
         }
       },
-      "run": "runs/run-a5832014c1d647898f0c98ab96fe81b1"
+      "run": "runs/run-641279908eee43c18a01abbc3c06d492"
     }
   },
   "kappa": {
@@ -1304,18 +1304,18 @@
   "cross_entry": {
     "cache": "HIT",
     "data_sha256": "c1ed80b6ce383ca31bdcbd415a0b800f10523768a21c9037a6ee7f31a429c693",
-    "request": "runs/run-6dbaf39d20f54d86bd5bcc52897d3a27"
+    "request": "runs/run-02153910ce6346ee982c25fdf7a8bf76"
   },
   "legacy_408": [
     {
       "exit_code": 408,
       "cache": "MISS",
-      "run": "runs/run-944cec0fd8b245b2bbc4c9b49d1c7f7c"
+      "run": "runs/run-4484555eeff2400cb5ef32cbe1617eb4"
     },
     {
       "exit_code": 408,
       "cache": "MISS",
-      "run": "runs/run-f524362bae014f1b987941770ff1d623"
+      "run": "runs/run-f440c06bcbd64028a6d17932cd80d2c4"
     }
   ],
   "legacy_baseline_byte_hash_match": true,
@@ -1323,6 +1323,39 @@
     "EVALUATED",
     "SKIPPED"
   ],
+  "research_replay": {
+    "metric": "life_current_lp_basic_h",
+    "research_limit_h": 500,
+    "cache_hits": 7,
+    "cohort": {
+      "all-steel": {
+        "worst_life_h": 988.0,
+        "worst_power_w": 83.58,
+        "qualification": "FULLY_VERIFIED_FEASIBLE",
+        "engineering_feasibility": "UNVERIFIED",
+        "pareto": false
+      },
+      "hybrid": {
+        "worst_life_h": 556.5,
+        "worst_power_w": 63.39,
+        "qualification": "FULLY_VERIFIED_FEASIBLE",
+        "engineering_feasibility": "UNVERIFIED",
+        "pareto": true
+      },
+      "m50": {
+        "worst_life_h": 1316.0,
+        "worst_power_w": 71.29,
+        "qualification": "FULLY_VERIFIED_FEASIBLE",
+        "engineering_feasibility": "UNVERIFIED",
+        "pareto": true
+      }
+    },
+    "shortfall": {
+      "threshold_h": 10000,
+      "observed_h": 988.0,
+      "state": "FAIL"
+    }
+  },
   "evidence": {
     "legacy-baseline/DATA.txt": {
       "sha256": "9da4c613be40926e14232f0f3aad3d2685c94025fe2681282c717b0f18097223",
@@ -1345,12 +1378,12 @@
       "bytes": 17730
     },
     "legacy-baseline/solver_probe_report.json": {
-      "sha256": "94d9575b46b00d225cfa9344847a6db0a1e453377a368f299830e2cf5f3c4f1e",
-      "bytes": 1564
+      "sha256": "ab8f62dbf438a5aac04881f4a41bd76d4d84aafc9cee4817d444e58932ef3265",
+      "bytes": 1566
     },
     "legacy-baseline/evaluation.json": {
-      "sha256": "8314d8c2d23c019d8ea222c08ab9906db22e7032c76783d3e6b76a6f9a679990",
-      "bytes": 4325
+      "sha256": "7ccef88f3dac78160a96a4318c80fb405ad52793df79cb38e9393cd6255dabdf",
+      "bytes": 4329
     },
     "all-steel-nominal/DATA.txt": {
       "sha256": "c1ed80b6ce383ca31bdcbd415a0b800f10523768a21c9037a6ee7f31a429c693",
@@ -1373,12 +1406,12 @@
       "bytes": 21176
     },
     "all-steel-nominal/solver_probe_report.json": {
-      "sha256": "abdc024a9955852181d3be70a2f73996cd4d2eb658f01585d29a0f19486e071c",
-      "bytes": 1564
+      "sha256": "ced20e84a0236f75ca52ea237833f032e4e7131950d44fb2597b2013eb0a1cdf",
+      "bytes": 1566
     },
     "all-steel-nominal/evaluation.json": {
-      "sha256": "d86d30c73b248a1f0b787eacfc3d965837858ff5d7e1590de07a8660c74a4584",
-      "bytes": 4267
+      "sha256": "bad2220d4d93a8cbd26f2a627178c527464d7c0852d3f13b540aac6516cab92a",
+      "bytes": 4271
     },
     "all-steel-nominal/physical_point.json": {
       "sha256": "66ff8d10f042cf31c2e39bb0cb188ef35b23464ebd708926043f83f53e850ff0",
@@ -1405,12 +1438,12 @@
       "bytes": 21010
     },
     "hybrid-nominal/solver_probe_report.json": {
-      "sha256": "7c57a2d645f46bf1a4496ee55bd6d4cc61e9a7c5d287ca650dc515924ac8ed63",
-      "bytes": 1565
+      "sha256": "fe56c50675107f89f1257a24aa3f2c7a1ee2d873ca19379847a3c4cfdb7097e8",
+      "bytes": 1566
     },
     "hybrid-nominal/evaluation.json": {
-      "sha256": "8206bd2ed0fef4e4ea1a141916c876a6a6726114ba54ac3adf05c72c7f219b3c",
-      "bytes": 4263
+      "sha256": "b0fe9960e8d1cd8fa6a81b21f251fe96e31ebb041c8486a060669a4fadc7cca3",
+      "bytes": 4266
     },
     "hybrid-nominal/physical_point.json": {
       "sha256": "d19d60bfa6b0ed56570edaa04fbb235a4fca73d5b71d2f37953494cb61f851ad",
@@ -1437,12 +1470,12 @@
       "bytes": 25742
     },
     "m50-nominal/solver_probe_report.json": {
-      "sha256": "3ebf69b90006022e707af93e9963d4080d7cfc7f9c6afadbd9329ab3c758d085",
-      "bytes": 1565
+      "sha256": "1f718021c46195bf5d5bf1f12fec0da560fcf5db4bbd4455b2cd47b94646c8ea",
+      "bytes": 1566
     },
     "m50-nominal/evaluation.json": {
-      "sha256": "f24534f4783d577a5f1d7e51b1ff1c7e1e51f09a76bebf1447359470e09143c5",
-      "bytes": 4270
+      "sha256": "e9c60ebda3e63a353ac1b3b1dcf543cc29a9dfef5f9c70ef8bbdd961ee07930e",
+      "bytes": 4273
     },
     "m50-nominal/physical_point.json": {
       "sha256": "2f841b16b89160bc2c48b5ba8c6ce4fd8b87ee91f6b52fc82cdfaf47228f45b7",
@@ -1461,8 +1494,8 @@
       "bytes": 21160
     },
     "cross-entry-cache-hit/evaluation.json": {
-      "sha256": "5dcb805df9b7574843bc3aeffb71655e5354a038af198361010e774ca43be39f",
-      "bytes": 4267
+      "sha256": "cddf41c85760499b22a34bf6f6c04b1e6fafe967d697e88485ca3f8c2e8a6429",
+      "bytes": 4271
     },
     "legacy-408-1/DATA.txt": {
       "sha256": "c6838f525d4a671a2c0aed613f4ae22a5ade181cd5f065b584c150a26c484ad0",
@@ -1473,7 +1506,7 @@
       "bytes": 24016
     },
     "legacy-408-1/process.log": {
-      "sha256": "1064d84ebc0546654446b573a8b247b7567d8e556f1b111d36ef669373b7c1ed",
+      "sha256": "53b2e2de5562a458165df8e11eda5b9e9c64e9c81c0389c15f2917489b01c28e",
       "bytes": 1250
     },
     "legacy-408-1/input_manifest.json": {
@@ -1481,12 +1514,12 @@
       "bytes": 17931
     },
     "legacy-408-1/solver_probe_report.json": {
-      "sha256": "1f94d4fde6fd14c4c0cd10647ab444242d445b6e246c1e46d87f62044d108c3a",
-      "bytes": 1387
+      "sha256": "35ae377247045c1ff9eec01302ceaa2a5c62437db84338d9c2a65a3772221799",
+      "bytes": 1388
     },
     "legacy-408-1/evaluation.json": {
-      "sha256": "13d0f38c2a22794a8f0917c00c95e171682824fc6b0e8ab3b09f759368d3fdae",
-      "bytes": 901
+      "sha256": "97cfe0b5d095a3f8e7d16842bf5376fa7d0da6eac2869a5234200ce8ab332588",
+      "bytes": 904
     },
     "legacy-408-2/DATA.txt": {
       "sha256": "c6838f525d4a671a2c0aed613f4ae22a5ade181cd5f065b584c150a26c484ad0",
@@ -1497,7 +1530,7 @@
       "bytes": 24016
     },
     "legacy-408-2/process.log": {
-      "sha256": "1064d84ebc0546654446b573a8b247b7567d8e556f1b111d36ef669373b7c1ed",
+      "sha256": "53b2e2de5562a458165df8e11eda5b9e9c64e9c81c0389c15f2917489b01c28e",
       "bytes": 1250
     },
     "legacy-408-2/input_manifest.json": {
@@ -1505,13 +1538,13 @@
       "bytes": 17931
     },
     "legacy-408-2/solver_probe_report.json": {
-      "sha256": "3361d975489346a7585a5687ce4f9c2e261fc428fd2fad8968ae9c369646d8af",
-      "bytes": 1387
+      "sha256": "4176e523cfd75728c7724362329712b6357fac65c3d2e2f6d85094eb902248ac",
+      "bytes": 1388
     },
     "legacy-408-2/evaluation.json": {
-      "sha256": "829a570a829e059113b6f62bde8f5dbe935b1b75260e782bee46500da7185b79",
-      "bytes": 901
+      "sha256": "3452903029f7584525d6bd1b33e126cf45bfe965e424a5e7316539450bbb192d",
+      "bytes": 904
     }
   },
-  "evidence_archive_sha256": "326e7efc7fc8e9d85a4f8f4f5f3833c57c8a0281635004abac467fd15cd1e5b1"
+  "evidence_archive_sha256": "7679d8d6f96f40294e1d87a64c7ab4af54356712818dfd314d5fb04e687fe85f"
 }

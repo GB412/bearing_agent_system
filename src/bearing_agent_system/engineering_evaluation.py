@@ -156,6 +156,8 @@ def _checks(specs: tuple[ConstraintSpec, ...], metrics: dict[str, MetricEvidence
 
 def _objective(term: ObjectiveTerm, cases: tuple[CaseEvaluation, ...],
                operating_cases: tuple[LoadCase, ...]) -> ObjectiveValue:
+    if term.case_aggregation == "TIME_WEIGHTED" and term.metric != "power_loss_w":
+        return ObjectiveValue(objective=term, reason="Time-weighting is defined only for power")
     selected = [case for case in cases if term.target_case_id in (None, case.case_id)]
     evidence = [case.metrics.get(term.metric) for case in selected]
     if not evidence or any(obs is None or not _usable(obs, term.scope) for obs in evidence):
@@ -169,8 +171,6 @@ def _objective(term: ObjectiveTerm, cases: tuple[CaseEvaluation, ...],
     elif term.case_aggregation == "WORST_CASE":
         value = max(values) if term.direction == "MIN" else min(values)
     else:
-        if term.metric != "power_loss_w":
-            return ObjectiveValue(objective=term, reason="Time-weighting is defined only for power")
         weights = [case.duty_weight for case in operating_cases]
         if any(weight is None for weight in weights) or not isclose(fsum(weights), 1.0, abs_tol=1e-9):
             return ObjectiveValue(objective=term, reason="Time weights must be present and sum to 1")
@@ -266,7 +266,9 @@ def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidatePa
     engineering = tuple(check for check in checks if check.scope == "ENGINEERING")
     if geometry_error or any(check.state == "FAIL" for check in engineering):
         engineering_feasibility = "FAILED"
-    elif engineering and all(check.state == "PASS" for check in engineering):
+    elif engineering and len(engineering) == len(checks) and all(
+        check.state == "PASS" for check in engineering
+    ):
         engineering_feasibility = "TASK_CONSTRAINTS_VERIFIED"
     else:
         engineering_feasibility = "UNVERIFIED"
@@ -283,8 +285,9 @@ def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidatePa
         qualification = "UNVERIFIED"
     elif not objectives_complete:
         qualification = "OBJECTIVES_UNAVAILABLE"
-    elif (all(case.state == "EVALUATED" for case in cases) and checks
-          and all(check.state == "PASS" and check.scope == "ENGINEERING" for check in checks)):
+    elif all(case.state == "EVALUATED" for case in cases) and all(
+        check.state == "PASS" for check in checks
+    ):
         qualification = "FULLY_VERIFIED_FEASIBLE"
     else:
         qualification = "CONDITIONALLY_FEASIBLE"

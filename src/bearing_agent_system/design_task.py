@@ -191,14 +191,17 @@ class PerformanceRequirements(TaskModel):
 class DesignTaskBrief(TaskModel):
     """Resolved specification for building an engineering optimization problem.
 
-    Initial requirement gathering may leave internal ranges and mathematical
-    objectives open. The complete ranges and objectives are required at this handoff.
+    This handoff requires mathematical objectives and resolved operating cases.
+    Omitted internal geometry domains are derived when building the problem.
     """
 
     task_id: Text
     envelope_specs: dict[Literal["d_mm", "D_mm", "B_mm"], VariableSpec]
     internal_specs: dict[Literal["Dw_mm", "Z", "Dpw_mm", "fi", "fo", "free_clearance_um"],
-                         VariableSpec]
+                         VariableSpec] = Field(default_factory=dict)
+    # The endpoint values were exercised in PR-01. This is an explicit study
+    # window for a delegated clearance, not a solver or physical limit.
+    clearance_study_bounds_um: Interval = Interval(lower=0, upper=5)
     operating_cases: tuple[LoadCase, ...] = Field(min_length=1)
     operating_ranges: dict[CaseField, OperatingRange] = Field(default_factory=dict)
     route_choices: dict[RouteField, RouteChoice]
@@ -209,8 +212,6 @@ class DesignTaskBrief(TaskModel):
     def task_consistency(self):
         if set(self.envelope_specs) != set(DIMENSIONS):
             raise ValueError("Task requires d_mm, D_mm and B_mm specifications")
-        if set(self.internal_specs) != {*CANDIDATE_FIELDS, "free_clearance_um"}:
-            raise ValueError("Task requires declared domains for all internal geometry variables")
         if set(self.route_choices) != set(RouteConfig.model_fields):
             raise ValueError("Task requires explicit permission for each route choice")
         case_ids = {case.case_id for case in self.operating_cases}

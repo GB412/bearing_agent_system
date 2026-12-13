@@ -27,6 +27,7 @@ _C0_TABLE = (
     (180, 200, 36, 53),
 )
 C0_BORE_LIMITS_MM = (_C0_TABLE[0][0], _C0_TABLE[-1][1])
+CAGE_POCKET_EDGE_ALLOWANCE_MM = 2.5
 
 
 def source_precision_ticks(lower: float, upper: float, scale: int) -> tuple[int, int]:
@@ -120,8 +121,8 @@ def _pocket_and_width(ball: float, width: float) -> tuple[float, float]:
     """StraightPocketCage getters, using source-rounded ball and bearing dimensions."""
     pocket = _dotnet_round(1.004 * ball + 0.12, 1)
     cage_width = width - (0.6 * ball + 0.5)
-    if cage_width - pocket < 2.5:
-        cage_width = pocket + 2.5
+    if cage_width - pocket < CAGE_POCKET_EDGE_ALLOWANCE_MM:
+        cage_width = pocket + CAGE_POCKET_EDGE_ALLOWANCE_MM
     return pocket, _dotnet_round(cage_width, 2)
 
 

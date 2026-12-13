@@ -1,4 +1,5 @@
 import json
+from itertools import product
 from math import pi
 
 import pytest
@@ -9,13 +10,16 @@ from bearing_agent_system.design_space import (
     DesignSpaceError,
     RouteOptimizationProblem,
     approve_soft_bound,
+    build_engineering_space,
     build_route_problem,
     checked_geometry,
     coarse_sample,
 )
-from bearing_agent_system.design_task import DesignTaskBrief, Interval
-from bearing_agent_system.dgb_geometry import DGBGeometryError
+from bearing_agent_system.design_task import CandidateParameters, DesignTaskBrief, Interval
+from bearing_agent_system.dgb_geometry import DGBGeometryError, derive_dgb_geometry
 from bearing_agent_system.lubrication import viscosity_ratio
+from bearing_agent_system.physical_metrics import robas_metrics
+from bearing_agent_system.robas_dgb_input import supports_dgb_data_geometry
 from examples.pr02_engineering_acceptance import gearbox_task, route_problem
 
 
@@ -88,7 +92,7 @@ def test_integer_domain_rounded_locks_and_geometry_fallback():
     assert recommended.omega_init.bounds["Z"] == problem.omega_hard.bounds["Z"]
     assert len(recommended.recommendation_notes) == 2
     data = problem.task.model_dump(mode="json")
-    data["internal_specs"]["Z"].update(lower=6.1, upper=6.9)
+    data["internal_specs"]["Z"].update(lower=6.1, upper=6.9, authority="USER_BOUNDED")
     with pytest.raises(DesignSpaceError, match="solver precision"):
         route_problem(DesignTaskBrief.model_validate(data), "all-steel")
     data = problem.task.model_dump(mode="json")
@@ -96,14 +100,117 @@ def test_integer_domain_rounded_locks_and_geometry_fallback():
     with pytest.raises(DesignSpaceError, match="solver precision"):
         route_problem(DesignTaskBrief.model_validate(data), "all-steel")
     data = problem.task.model_dump(mode="json")
-    data["internal_specs"]["Dpw_mm"].update(lower=60, upper=75)
+    data["internal_specs"]["Dpw_mm"].update(lower=70, upper=82, authority="USER_BOUNDED")
+    data["internal_specs"]["Dw_mm"]["authority"] = "USER_BOUNDED"
+    data["internal_specs"]["fi"].update(upper=0.95, authority="USER_BOUNDED")
+    data["internal_specs"]["fo"]["authority"] = "USER_BOUNDED"
     wide = route_problem(DesignTaskBrief.model_validate(data), "all-steel")
-    obstructed = _rebuild(wide, omega_llm={"Dpw_mm": Interval(lower=60, upper=60)})
+    obstructed = _rebuild(wide, omega_llm={
+        "Dpw_mm": Interval(lower=74, upper=74), "fi": Interval(lower=0.9, upper=0.9),
+    })
     batch = coarse_sample(obstructed)
     assert batch.space_used == "OMEGA_HARD" and batch.candidates
     assert batch == coarse_sample(obstructed)
     with pytest.raises(DGBGeometryError):
-        checked_geometry(batch.candidates[0].model_copy(update={"Dpw_mm": 60}), wide.omega_hard)
+        checked_geometry(batch.candidates[0].model_copy(update={"Dpw_mm": 74, "fi": 0.9}),
+                         wide.omega_hard)
+
+
+def _geometry(outside, width, ball, pitch, *, bore=50.0, count=6, fi=0.52, fo=0.52):
+    return CandidateParameters(d_mm=bore, D_mm=outside, B_mm=width, Dw_mm=ball, Dpw_mm=pitch,
+                               Z=count, fi=fi, fo=fo, free_clearance_um=0)
+
+
+def test_agent_recommendations_are_not_permission_limits():
+    task = gearbox_task()
+    problem = route_problem(task, "all-steel")
+    assert problem.omega_llm["Dw_mm"] == Interval(lower=22, upper=22.5)
+    assert "Dw_mm" not in problem.omega_hard.discrete_values
+    assert problem.omega_init.discrete_values["Dw_mm"] == (22, 22.5)
+    outside_recommendation = _geometry(109, 27, 20, 76)
+    checked_geometry(outside_recommendation, problem.omega_hard)
+    with pytest.raises(DesignSpaceError, match="outside the active domain"):
+        checked_geometry(outside_recommendation, problem.omega_init)
+    data = task.model_dump(mode="json")
+    data["internal_specs"]["Dw_mm"]["authority"] = "USER_BOUNDED"
+    fixed_choices = route_problem(DesignTaskBrief.model_validate(data), "all-steel")
+    assert fixed_choices.omega_hard.discrete_values["Dw_mm"] == (22, 22.5)
+    assert fixed_choices.omega_hard.bounds["d_mm"] == Interval(lower=50, upper=50)
+    with pytest.raises(DesignSpaceError, match="outside the active domain"):
+        checked_geometry(outside_recommendation, fixed_choices.omega_hard)
+
+
+def test_engineering_domains_rebuild_after_outer_diameter_and_width_approval():
+    data = gearbox_task().model_dump(mode="json")
+    data["internal_specs"] = {}
+    data["envelope_specs"]["D_mm"].update(
+        lower=98, upper=100, absolute_bounds={"lower": 98, "upper": 112},
+    )
+    data["envelope_specs"]["B_mm"].update(
+        lower=24, upper=30, authority="USER_SOFT_BOUND", absolute_bounds={"lower": 24, "upper": 35},
+    )
+    data["performance_requirements"]["constraints"][0]["threshold"] = 112
+    original = DesignTaskBrief.model_validate(data)
+    before = build_engineering_space(original)
+    wider = approve_soft_bound(original, "D_mm", Interval(lower=98, upper=112),
+                               approval_source="Controlled 112 mm outer diameter study")
+    after = build_engineering_space(wider)
+    assert after.bounds["Dw_mm"].upper > before.bounds["Dw_mm"].upper
+    assert after.bounds["Dpw_mm"].upper > before.bounds["Dpw_mm"].upper
+    assert after.bounds["Z"] == Interval(lower=3, upper=64)
+    assert after.bounds["free_clearance_um"] == Interval(lower=0, upper=5)
+    with pytest.raises(DesignSpaceError, match="not a user soft bound"):
+        approve_soft_bound(original, "Dw_mm", Interval(lower=1, upper=31), approval_source="Test")
+    original_point = _geometry(100, 27, 18, 74)
+    assert checked_geometry(original_point, before) == checked_geometry(original_point, after)
+    for point, projected in [(_geometry(112, 30, 27, 80), "Dw_mm"),
+                             (_geometry(112, 27, 8, 101), "Dpw_mm")]:
+        assert getattr(point, projected) > before.bounds[projected].upper
+        checked_geometry(point, after)
+    taller = approve_soft_bound(wider, "B_mm", Interval(lower=24, upper=35),
+                                approval_source="Controlled width study")
+    after_width = build_engineering_space(taller)
+    assert after_width.bounds["Dw_mm"].upper > after.bounds["Dw_mm"].upper
+    checked_geometry(_geometry(112, 35, 29, 81), after_width)
+    checked_geometry(original_point, after_width)
+    with pytest.raises(DesignSpaceError, match="d_mm"):
+        checked_geometry(original_point.model_copy(update={"d_mm": 51}), after_width)
+
+    data["internal_specs"] = {
+        "Dw_mm": {"lower": 18, "upper": 18, "authority": "USER_FIXED", "source": "Ball lock"},
+        "Dpw_mm": {"lower": 73, "upper": 75, "authority": "USER_BOUNDED", "source": "Pitch range"},
+    }
+    locked = approve_soft_bound(DesignTaskBrief.model_validate(data), "D_mm",
+                                Interval(lower=98, upper=112), approval_source="Housing approval")
+    locked_space = build_engineering_space(locked)
+    assert locked_space.bounds["Dw_mm"] == Interval(lower=18, upper=18)
+    assert locked_space.bounds["Dpw_mm"] == Interval(lower=73, upper=75)
+
+
+def test_projections_keep_geometries_accepted_by_source_rules_after_rounding():
+    data = gearbox_task().model_dump(mode="json")
+    data["internal_specs"] = {}
+    data["envelope_specs"]["d_mm"].update(lower=9.99, upper=50, authority="USER_BOUNDED")
+    data["envelope_specs"]["D_mm"].update(
+        lower=98, upper=112, absolute_bounds={"lower": 98, "upper": 112},
+    )
+    data["envelope_specs"]["B_mm"].update(lower=24, upper=35)
+    hard = build_engineering_space(DesignTaskBrief.model_validate(data))
+    legal = 0
+    for bore, outside, width, ball, pitch, count, fi in product(
+        (9.996, 20, 50), (98.002, 111.998), (24.001, 34.999), (7.9996, 20.0004, 29),
+        (38.996, 73.996, 101.004), (3, 6, 10), (0.50001, 0.52, 0.75),
+    ):
+        candidate = _geometry(outside, width, ball, pitch, bore=bore, count=count, fi=fi)
+        values = candidate.model_dump()
+        try:
+            geometry = derive_dgb_geometry(values, values)
+        except DGBGeometryError:
+            continue
+        if supports_dgb_data_geometry(geometry):
+            assert checked_geometry(candidate, hard) == geometry
+            legal += 1
+    assert legal >= 30
 
 
 @pytest.mark.parametrize(("space", "section", "field", "value"), [
@@ -140,7 +247,7 @@ def test_restore_checks_route_permissions_against_original_task():
         RouteOptimizationProblem.restore(changed, task=fixed)
 
 
-def _observations(power):
+def _observations(power, life):
     stress = {"value": 1200, "unit": "MPa", "status": "VALID"}
     load = {"value": 10, "unit": "N", "status": "VALID"}
     film = {"value": 92.3, "unit": "degC", "status": "VALID", "line": 13}
@@ -154,7 +261,25 @@ def _observations(power):
             "churning_loss_fraction": {"value": 0.1, "unit": "1", "status": "VALID"},
             "film_ratio_at_heaviest_loaded_element": {"metrics": {}},
         },
-        "model_tables": [],
+        "model_tables": [
+            {"id": "basic_life", "rows": [
+                {"model": model, "line": line, "metrics": {
+                    "bearing": {"value": value, "unit": "h", "status": "VALID"},
+                }} for model, line, value in (
+                    ("Original LP", 100, life * 3), ("Current LP", 101, life),
+                    ("GZ", 102, life * 2), ("IH", 103, 9.999e99),
+                )
+            ]},
+            {"id": "modified_life", "rows": [
+                {"model": "Current LP", "line": 110, "metrics": {
+                    "tallian_bearing": {"value": life / 2, "unit": "h", "status": "VALID"},
+                }},
+                {"model": "GZ", "line": 111, "metrics": {
+                    "tallian_bearing": {"value": 9.999e99, "unit": "h", "status": "VALID"},
+                    "stle_bearing": {"value": life * 1.5, "unit": "h", "status": "VALID"},
+                }},
+            ]},
+        ],
     }
 
 
@@ -178,7 +303,8 @@ def sample_solver(tmp_path, monkeypatch):
                   "status": "PROCESS_NONZERO_EXIT" if failed else "PARSED"}
         if not failed:
             (folder / "parsed_results.json").write_text(
-                json.dumps(_observations(15 if not nominal else point.dimensions["B_mm"] * 2)),
+                json.dumps(_observations(15 if not nominal else point.dimensions["B_mm"] * 2,
+                                         point.dimensions["B_mm"] * (80 if nominal else 100))),
                 encoding="utf-8",
             )
         return report
@@ -190,6 +316,93 @@ def sample_solver(tmp_path, monkeypatch):
 def _number_objective(metric, direction, aggregation, **options):
     return {"metric": metric, "direction": direction, "scope": "RESEARCH",
             "case_aggregation": aggregation, "preference_source": "test", **options}
+
+
+def _research_limit(metric, unit, operator, threshold):
+    return {"constraint_id": metric, "metric": metric, "unit": unit, "operator": operator,
+            "threshold": threshold, "verifiable_by_robas": True, "scope": "RESEARCH",
+            "source": "Declared model threshold"}
+
+
+def test_fixed_model_life_and_power_form_a_model_verified_pareto_front(sample_solver):
+    settings, _ = sample_solver
+    life = "life_current_lp_basic_h"
+    task = _task(
+        constraints=[_research_limit(life, "h", ">=", 2000),
+                     _research_limit("working_clearance_m", "m", ">=", -0.00003),
+                     _research_limit("peak_local_film_temperature_c", "degC", "<=", 95)],
+        objectives=[_number_objective(life, "MAX", "WORST_CASE"),
+                    _number_objective("power_loss_w", "MIN", "WORST_CASE"),
+                    _number_objective("life_gz_stle_h", "MAX", "TARGET_CASE", target_case_id="nominal"),
+                    _number_objective("working_clearance_m", "MAX", "WORST_CASE"),
+                    _number_objective("peak_local_film_temperature_c", "MIN", "WORST_CASE")],
+    )
+    problem = route_problem(task, "all-steel")
+    results = tuple(evaluation.evaluate_candidate(problem, _geometry(109, width, 22, 74), settings)
+                    for width in (26, 28))
+    for result, width in zip(results, (26, 28), strict=True):
+        assert result.qualification == "FULLY_VERIFIED_FEASIBLE" and result.objectives_complete
+        assert result.engineering_feasibility == "UNVERIFIED"
+        assert all(case.convergence_status == "UNKNOWN" for case in result.cases)
+        assert set(result.check_states.values()) == {"PASS"}
+        assert [value.value for value in result.objectives] == [
+            width * 80, width * 2, width * 120, -0.00002, 92.3,
+        ]
+    assert set(evaluation.pareto_fronts(results)["FULLY_VERIFIED_FEASIBLE"]) == {
+        result.candidate_id for result in results
+    }
+
+
+def test_life_shortfall_and_steady_temperature_have_different_outcomes(sample_solver):
+    settings, _ = sample_solver
+    life = "life_current_lp_basic_h"
+    objective = [_number_objective("power_loss_w", "MIN", "WORST_CASE")]
+    conditions = _task(constraints=[_research_limit(life, "h", ">=", 3500)], objectives=objective)
+    lower_life = route_problem(conditions, "all-steel")
+    result = evaluation.evaluate_candidate(lower_life, _geometry(109, 26, 22, 74), settings)
+    assert result.qualification == "INFEASIBLE" and result.check_states[life] == "FAIL"
+    assert result.cases[0].checks[0].observed == 2080
+    assert result.cases[1].state == "SKIPPED" and result.engineering_feasibility == "UNVERIFIED"
+
+    steady = _research_limit("steady_bearing_temperature_c", "degC", "<=", 100)
+    thermal = route_problem(_task(constraints=[steady], objectives=objective), "all-steel")
+    result = evaluation.evaluate_candidate(thermal, _geometry(109, 26, 22, 74), settings)
+    assert result.qualification == "CONDITIONALLY_FEASIBLE"
+    assert result.check_states[steady["metric"]] == "UNVERIFIED"
+    assert result.cases[0].metrics[steady["metric"]].value is None
+    assert result.cases[0].metrics["peak_local_film_temperature_c"].value == 92.3
+
+    objective_only = route_problem(_task(constraints=[], objectives=objective), "all-steel")
+    result = evaluation.evaluate_candidate(objective_only, _geometry(109, 26, 22, 74), settings)
+    assert result.qualification == "FULLY_VERIFIED_FEASIBLE" and result.objectives_complete
+    assert result.check_states == {} and result.engineering_feasibility == "UNVERIFIED"
+
+    objective_only_data = objective_only.task.model_dump(mode="json")
+    objective_only_data["operating_cases"][1]["temperature_kind"] = "AMBIENT"
+    objective_only_data["performance_requirements"]["objectives"][0].update(
+        case_aggregation="TARGET_CASE", target_case_id="nominal",
+    )
+    partial = route_problem(DesignTaskBrief.model_validate(objective_only_data), "all-steel")
+    result = evaluation.evaluate_candidate(partial, _geometry(109, 26, 22, 74), settings)
+    assert result.objectives_complete and result.qualification == "CONDITIONALLY_FEASIBLE"
+    assert result.cases[1].state == "UNVERIFIED"
+
+
+def test_life_extraction_keeps_the_named_model_and_drops_unusable_numbers():
+    parsed = _observations(15, 500)
+    parsed["model_tables"][1]["rows"][0]["metrics"]["stle_bearing"] = {
+        "value": float("inf"), "unit": "h", "status": "VALID",
+    }
+    metrics = robas_metrics(parsed)
+    assert metrics["life_current_lp_basic_h"].value == 500
+    assert metrics["life_current_lp_tallian_h"].value == 250
+    assert metrics["life_gz_basic_h"].value == 1000
+    assert metrics["life_gz_stle_h"].value == 750
+    assert metrics["life_gz_stle_h"].use == "MODEL_RESEARCH"
+    assert metrics["life_gz_tallian_h"].status == "LIFE_LIMIT_SPECIAL"
+    assert metrics["life_gz_tallian_h"].value is None
+    assert metrics["life_current_lp_stle_h"].value is None
+    assert metrics["life_original_lp_basic_h"].use == "DIAGNOSTIC"
 
 
 def test_aggregation_and_objective_coverage(sample_solver):
@@ -215,7 +428,7 @@ def test_aggregation_and_objective_coverage(sample_solver):
     assert result.engineering_feasibility == "UNVERIFIED"
     metrics = result.cases[0].metrics
     assert metrics["peak_local_film_temperature_c"].line == 13
-    assert metrics["peak_local_film_temperature_c"].use == "DIAGNOSTIC"
+    assert metrics["peak_local_film_temperature_c"].use == "MODEL_RESEARCH"
     assert metrics["working_clearance_m"].value < 0
     assert metrics["film_ratio_rolling_element"].value is None
     changed = problem.task.model_dump(mode="json")
@@ -300,7 +513,7 @@ def test_passed_constraints_do_not_make_missing_objectives_deliverable(sample_so
     settings, _ = sample_solver
     task = _task(
         constraints=[gearbox_task().performance_requirements.constraints[0]],
-        objectives=[_number_objective("life_current_lp_basic_h", "MAX", "WORST_CASE")],
+        objectives=[_number_objective("life_current_lp_stle_h", "MAX", "WORST_CASE")],
     )
     problem = route_problem(task, "all-steel")
     result = evaluation.evaluate_candidate(problem, coarse_sample(problem).candidates[0], settings)

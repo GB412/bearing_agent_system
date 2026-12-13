@@ -94,8 +94,9 @@ def robas_metrics(parsed: dict) -> dict[str, MetricEvidence]:
                                 limitation=convergence),
         "working_clearance_m": _metric(
             summary["internal_clearance"], source="summary.internal_clearance", unit="m",
-            use="DIAGNOSTIC", aggregation="printed signed working clearance",
-            limitation="Separate from initial DIA PLAY and groove-geometry clearance",
+            use="MODEL_RESEARCH", aggregation="printed signed working clearance",
+            limitation="Depends on prescribed solid temperatures and fits. Separate from initial "
+                       "DIA PLAY and groove-geometry clearance; service clearance unverified",
         ),
         "churning_loss_fraction": _metric(
             summary["churning_loss_fraction"], source="summary.churning_loss_fraction", unit="1",
@@ -106,8 +107,9 @@ def robas_metrics(parsed: dict) -> dict[str, MetricEvidence]:
             parsed, "stress", "MPa", "MODEL_RESEARCH", convergence,
         ),
         "peak_local_film_temperature_c": _contact_extreme(
-            parsed, "film_temperature", "degC", "DIAGNOSTIC",
-            "Local contact oil film result under prescribed solid temperature, not a bulk thermal balance",
+            parsed, "film_temperature", "degC", "MODEL_RESEARCH",
+            "Local contact oil film result under prescribed solid temperatures and the built-in "
+            "rolling-contact oil model. Whole-bearing thermal balance is not solved",
             loaded_only=True,
         ),
         "steady_bearing_temperature_c": MetricEvidence(
@@ -142,12 +144,16 @@ def robas_metrics(parsed: dict) -> dict[str, MetricEvidence]:
               for table in parsed["model_tables"]}
     for model, suffix in (("Original LP", "original_lp"), ("Current LP", "current_lp"),
                           ("GZ", "gz"), ("IH", "ih")):
+        use = "MODEL_RESEARCH" if model in ("Current LP", "GZ") else "DIAGNOSTIC"
         for method, table, column in (("basic", "basic_life", "bearing"),
                                       ("tallian", "modified_life", "tallian_bearing"),
                                       ("stle", "modified_life", "stle_bearing")):
             row = tables.get(table, {}).get(model, {})
+            observation = row.get("metrics", {}).get(column, {})
+            if observation.get("value") == 9.999e99:
+                observation = observation | {"status": "LIFE_LIMIT_SPECIAL", "value": None}
             metrics[f"life_{suffix}_{method}_h"] = _metric(
-                row.get("metrics", {}).get(column, {}), unit="h", use="DIAGNOSTIC",
+                observation, unit="h", use=use,
                 source=f"model_tables.{table}.{model}.{column}", line=row.get("line"),
                 aggregation=f"printed bearing life, {model}, {method}",
                 limitation="Built-in fatigue model, material and operating applicability unverified",
