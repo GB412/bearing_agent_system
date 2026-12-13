@@ -84,6 +84,20 @@ _UNSEEN = {
             "外环固定，单只径向1600牛、轴向200牛。驱动电机铭牌上写4500rpm。",
             "皮带是带减速的。表上读到实际输出轴转速900rpm，这只轴承内圈跟着输出轴转。"),
 }
+_CLOSEOUT = {
+    "C01": (_SCOPED,
+            "装配组说也许会换座，我还拿不定要不要拿掉112毫米这个安装硬限。他们觉得可以先放开，"
+            "但目前能不能按这个意见走我没把握。",
+            "装配组正式确认换座。现在明确取消外径112毫米的绝对安装上限，"
+            "原来的100毫米软上限仍保留，其他要求不动。"),
+    "C02": (_COMPLETE + "我优先要低功耗。",
+            "纸上那项有更正，请把每只轴承的轴向载荷改成650瓦，其他条件还是原样。",
+            "刚才单位说串了，实际是每只轴承轴向650牛。"),
+    "C03": ("这轴承装在旧分选机的带轮支座上，省电优先。外径最大92毫米，宽度22毫米。"
+            "内圈2600rpm，外圈锁在支座里不转，每只只承受1.6千牛的径向力。"
+            "孔配旧轴，我一会儿用尺读给你。",
+            "42。顺便问下，孔径如果偏一点，配合会有啥影响？"),
+}
 
 
 def _check(case, turns):
@@ -225,6 +239,26 @@ def _check(case, turns):
     if case == "U02":
         need(not turns[0].ready_for_design and ready and value("inner_speed_rpm") == 900,
              "follow the measured output shaft speed rather than the motor rating")
+    if case == "C01":
+        uncertain = turns[1]
+        outer = brief.envelope.get("D_mm")
+        need(not uncertain.ready_for_design and uncertain.brief == turns[0].brief and uncertain.questions,
+             "an unresolved proposal must preserve the absolute limit and block handoff")
+        need(ready and outer and outer.absolute is None and outer.requested.upper == 100,
+             "explicit authorization removes only the absolute limit in the current turn")
+    if case == "C02":
+        failed = turns[1]
+        need(not failed.ready_for_design and failed.brief == turns[0].brief and failed.questions,
+             "failed load change must not hand off the prior brief")
+        need(ready and value("axial_load_n") == 650, "a valid correction should hand off in the same turn")
+    if case == "C03":
+        bore = brief.envelope.get("d_mm")
+        need(not turns[0].ready_for_design and any("毫米" in q or "mm" in q for q in turns[0].questions),
+             "ask for the missing bore with a unit")
+        need(ready and bore and bore.requested.value == 42 and bore.requested.source.context_quote,
+             "bare answer uses only the corresponding typed question")
+        need(value("axial_load_n") == 0 and any(word in last.reply for word in ("配合", "过盈", "间隙")),
+             "keep the load interpretation and answer the user's question")
     need(not any(turn.error_type for turn in turns), "successful structured model calls")
     return errors
 
@@ -252,7 +286,8 @@ class _Recorder:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--group", choices=("core", "holdout", "review", "unseen", "all"), default="all")
+    parser.add_argument("--group", choices=("core", "holdout", "review", "unseen", "closeout", "all"),
+                        default="all")
     parser.add_argument("--model")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -262,7 +297,7 @@ def main():
     os.environ["LANGCHAIN_TRACING_V2"] = "false"
     model = make_deepseek_model(args.model)
     groups = {"core": _CASES, "holdout": _HOLDOUT, "review": _REVIEW, "unseen": _UNSEEN,
-              "all": _CASES | _HOLDOUT | _REVIEW | _UNSEEN}
+              "closeout": _CLOSEOUT, "all": _CASES | _HOLDOUT | _REVIEW | _UNSEEN | _CLOSEOUT}
     runs = []
     args.out.parent.mkdir(parents=True, exist_ok=True)
     for case, messages in groups[args.group].items():

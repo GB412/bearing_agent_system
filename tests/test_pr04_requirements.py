@@ -34,6 +34,10 @@ def _turn(*edits, questions=()):
     return {"edits": list(edits), "questions": list(questions)}
 
 
+def _question(text, field, unit, **ref):
+    return {"text": text, "target": {"field": field, **ref}, "unit": unit}
+
+
 _MESSAGE = ("我在齿轮箱用。内径50mm，外径110mm，宽27mm。内圈6000rpm，外圈固定。"
             "单轴承径向5kN，无轴向载荷。环境45℃，进油55℃。优先功耗。")
 _EDITED = (
@@ -89,8 +93,9 @@ def test_soft_boundary_revision_conflict_recovery_and_same_context_unit():
         _turn(*[e for e in _EDITED if e["field"] != "D_mm"],
               _bound("D_mm", 100, authority="USER_SOFT_BOUND", quote="外径最好不超过100mm"),
               _bound("D_mm", 112, scope="absolute", quote="绝对安装上限112mm")),
-        _turn(), _turn(_bound("D_mm", 108, authority="USER_SOFT_BOUND", operation="replace")),
-        _turn(_bound("D_mm", 115, authority="USER_SOFT_BOUND", operation="replace"),
+        _turn(), _turn(_bound("D_mm", 108, authority="USER_SOFT_BOUND", operation="replace",
+                             authorization="explicit")),
+        _turn(_bound("D_mm", 115, authority="USER_SOFT_BOUND", operation="replace", authorization="explicit"),
               _num("radial_load_n", 4, "kN", operation="replace")),
         {"resolve_conflicts": ["D_mm"], "resolution_quote": "先撤回刚才115的设想"},
     ))
@@ -143,7 +148,7 @@ def test_zero_from_current_language_and_short_confirmation_needs_real_sources():
     agent = RequirementAgent(_Model(
         _turn(_num("outer_speed_rpm", 0, "rpm", implicit_zero=True, quote="外圈固定"),
               _num("axial_load_n", 0, "N", implicit_zero=True, quote=None),
-              questions=(question,)),
+              questions=(_question(question, "outer_speed_rpm", "rpm"),)),
         _turn(_num("outer_speed_rpm", 0, "rpm", implicit_zero=True, quote="是的。", context_quote=question),
               _num("axial_load_n", 0, "N", implicit_zero=True, quote="它就是纯径向吃力的")),
     ))
@@ -211,7 +216,7 @@ def test_short_number_uses_quoted_context_and_preserves_answer_with_update():
     question = "安装内径是多少毫米？"
     update = _turn(_num("d_mm", 50, "mm", quote="50", context_quote=question))
     update["reply"] = "孔径与轴配合有关。"
-    agent = RequirementAgent(_Model(_turn(questions=(question,)), update))
+    agent = RequirementAgent(_Model(_turn(questions=(_question(question, "d_mm", "mm"),)), update))
     agent.respond("我得找一下孔径。")
     result = agent.respond("50。这个尺寸是干嘛的？")
     assert result.brief.envelope["d_mm"].requested.value == 50
@@ -258,3 +263,104 @@ def test_open_envelope_can_be_delegated_but_unresolved_interface_still_blocks():
 def test_interaction_modes_actually_change_the_question_limit(mode, count):
     agent = RequirementAgent(_Model(_turn(questions=("用在哪里？", "孔径是多少毫米？"))), mode=mode)
     assert len(agent.respond("想弄个轴承。").questions) == count
+
+
+def test_real_quote_with_ambiguous_authorization_does_not_release_absolute_limit():
+    question = "请明确是取消112毫米安装极限，还是暂时保留？"
+    speculative = _turn({"field": "D_mm", "scope": "absolute", "operation": "remove",
+                         "authorization": "explicit", "quote": "取消112毫米的安装极限"})
+    speculative["clarification"] = {"question": question, "quote": "是否要取消112毫米的安装极限",
+                                    "targets": [{"field": "D_mm", "scope": "absolute"}]}
+    agent = RequirementAgent(_Model(
+        _turn(*_EDITED, _bound("D_mm", 112, scope="absolute")), speculative, _turn(),
+        _turn({"field": "D_mm", "scope": "absolute", "operation": "remove",
+               "authorization": "explicit", "quote": "正式取消外径的绝对安装上限"}),
+    ))
+    baseline = agent.respond(_MESSAGE + "绝对安装上限112mm。")
+    pending = agent.respond("我还在考虑是否要取消112毫米的安装极限。")
+    assert not pending.ready_for_design and pending.brief == baseline.brief
+    assert pending.questions == (question,) and pending.rejected
+    assert not agent.respond("我会问问安装组。").ready_for_design
+    released = agent.respond("安装组确认换机座，正式取消外径的绝对安装上限，工作外径仍按之前的。")
+    assert released.ready_for_design and released.brief.envelope["D_mm"].absolute is None
+    assert released.brief.envelope["D_mm"].requested.value == 110
+
+
+@pytest.mark.parametrize(("proposed", "quote"), [
+    ({"field": "B_mm", "authority": "AGENT_DECIDED", "operation": "replace"}, "宽度要不要交给设计"),
+    ({"field": "materials", "authority": "USER_BOUNDED", "options": ["M50", "GCr15"], "operation": "replace"},
+     "材料考虑加个GCr15，原来是M50，还没定"),
+])
+def test_real_quote_without_explicit_authorization_cannot_unlock_or_expand(proposed, quote):
+    agent = RequirementAgent(_Model(
+        _turn(*_EDITED, {"field": "materials", "authority": "USER_FIXED", "text": "M50"}),
+        _turn(proposed),
+    ))
+    old = agent.respond(_MESSAGE + "材料用M50。")
+    blocked = agent.respond(quote)
+    assert not blocked.ready_for_design and blocked.brief == old.brief
+    assert blocked.rejected and blocked.questions
+
+
+def test_failed_critical_edits_keep_old_values_unready_until_each_is_addressed():
+    agent = RequirementAgent(_Model(
+        _turn(*_EDITED),
+        _turn(_num("axial_load_n", 600, "W", operation="replace", quote="轴向改600W"),
+              _num("inner_speed_rpm", 7200, "N", operation="replace", quote="内圈改7200N")),
+        _turn(_num("axial_load_n", 600, "N", operation="replace")),
+        {"clarification_resolved": True, "resolution_quote": "我只是问载荷"},
+        {"clarification_withdrawn": True, "resolution_quote": "转速这项不用改"},
+    ))
+    baseline = agent.respond(_MESSAGE)
+    failed = agent.respond("轴向改600W，内圈改7200N。")
+    assert not failed.ready_for_design and failed.brief == baseline.brief
+    partial = agent.respond("轴向载荷是600牛。")
+    assert partial.changed == ("axial_load_n",) and not partial.ready_for_design
+    unrelated = agent.respond("我只是问载荷。")
+    assert not unrelated.ready_for_design and unrelated.brief == partial.brief
+    restored = agent.respond("转速这项不用改，继续沿用6000rpm。")
+    assert restored.ready_for_design and restored.brief == partial.brief
+
+
+def test_short_answer_to_failed_load_clarification_uses_its_field_and_unit():
+    prompt = "请重述尚未生效的单轴承轴向载荷（N）修改，或明确保留原要求。"
+    agent = RequirementAgent(_Model(
+        _turn(*_EDITED),
+        _turn(_num("axial_load_n", 650, "W", operation="replace")),
+        _turn(_num("axial_load_n", 650, None, operation="replace", quote="650", context_quote=prompt)),
+    ))
+    agent.respond(_MESSAGE)
+    failed = agent.respond("轴向改650W。")
+    assert failed.questions == (prompt,) and not failed.ready_for_design
+    corrected = agent.respond("650")
+    assert corrected.ready_for_design
+    assert corrected.brief.operating["default"].facts["axial_load_n"].value == 650
+
+
+@pytest.mark.parametrize(("field", "unit", "case"), [
+    ("D_mm", "mm", None),
+    ("d_mm", "cm", None),
+    ("inner_speed_rpm", "rpm", "另一个工况"),
+])
+def test_short_answer_cannot_borrow_a_question_for_another_field_unit_or_case(field, unit, case):
+    question = ("热机时内圈是多少 rpm？" if case else "轴承孔径是多少毫米？")
+    ref = (_question(question, "inner_speed_rpm", "rpm", case="热机")
+           if case else _question(question, "d_mm", "mm"))
+    agent = RequirementAgent(_Model(
+        _turn(questions=(ref,)),
+        _turn(_num(field, 50, unit, case=case, quote="50", context_quote=question)),
+    ))
+    agent.respond("我查一下。")
+    result = agent.respond("50")
+    assert not result.changed and result.rejected
+
+
+def test_historical_number_without_matching_question_cannot_be_reused_for_load():
+    question = "安装外径能取80毫米吗？"
+    agent = RequirementAgent(_Model(
+        _turn(questions=(_question(question, "D_mm", "mm"),)),
+        _turn(_num("radial_load_n", 80, "N", quote="可以", context_quote=question)),
+    ))
+    agent.respond("旧壳体就这么大。")
+    result = agent.respond("可以")
+    assert result.rejected and not result.brief.operating

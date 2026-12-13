@@ -106,6 +106,18 @@ class RequirementBrief(TaskModel):
                      if size.requested and size.requested.authority == Authority.AGENT_DECIDED)
 
 
+class EditRef(TaskModel):
+    field: Text
+    case: Text | None = None
+    scope: Literal["active", "absolute"] = "active"
+
+
+class RequirementQuestion(TaskModel):
+    text: Text
+    target: EditRef | None = None
+    unit: Text | None = None
+
+
 class ProposedEdit(Quantity):
     """Untrusted, current-turn JSON update proposed by the model."""
 
@@ -117,6 +129,7 @@ class ProposedEdit(Quantity):
     case: Text | None = None
     scope: Literal["active", "absolute"] = "active"
     authority: Authority | None = None
+    authorization: Literal["explicit", "ambiguous"] | None = None
     unit: Text | None = None
     text: Text | None = None
     target: Text | None = None
@@ -126,23 +139,34 @@ class ProposedEdit(Quantity):
 class Clarification(TaskModel):
     question: Text
     quote: Text
+    targets: tuple[EditRef, ...] = ()
+    unit: Text | None = None
 
 
 class TurnDraft(TaskModel):
     edits: tuple[dict[str, Any], ...] = ()
-    questions: tuple[Text, ...] = Field(default=(), max_length=2)
+    questions: tuple[RequirementQuestion, ...] = Field(default=(), max_length=2)
     resolve_conflicts: tuple[Dimension, ...] = ()
     clarification: Clarification | None = None
     clarification_resolved: bool = False
+    clarification_withdrawn: bool = False
     resolution_quote: Text | None = None
     reply: str = ""
 
     @field_validator("questions", mode="before")
     @classmethod
     def question_text(cls, value):
-        if isinstance(value, list):
-            return [item.get("text") or item.get("question") if isinstance(item, dict) else item for item in value]
-        return value
+        if not isinstance(value, list):
+            return value
+        questions = []
+        for item in value:
+            if isinstance(item, str):
+                item = {"text": item}
+            elif isinstance(item, dict):
+                item = {"text": item.get("text") or item.get("question"),
+                        "target": item.get("target"), "unit": item.get("unit")}
+            questions.append(item)
+        return questions
 
 
 class RejectedEdit(TaskModel):

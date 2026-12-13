@@ -10,7 +10,9 @@ from .design_task import Authority
 from .parameter_catalog import UNIT_FACTORS, FieldSpec, _normalize_number
 from .requirement_models import (
     ChoiceField,
+    Clarification,
     Dimension,
+    EditRef,
     InternalField,
     NumericFact,
     OperatingConditions,
@@ -20,6 +22,7 @@ from .requirement_models import (
     RejectedEdit,
     RequirementBrief,
     RequirementMetric,
+    RequirementQuestion,
     RequirementTurn,
     RoutePreference,
     SizeRequirement,
@@ -38,6 +41,7 @@ _LOADS = ("radial_load_n", "axial_load_n")
 _THERMAL = ("ambient_temperature_c", "oil_inlet_temperature_c",
             "bearing_temperature_c", "requested_reference_temperature_c")
 _METRIC_UNITS = dict(zip(_METRICS, ("h", "W", "MPa", "degC", "mm", "mm", "N"), strict=True))
+_KEY_FIELDS = (*_DIMS, *_SPEEDS, *_LOADS, *_METRICS, *_CHOICES, *_INTERNAL, "application", "preference")
 _ALIASES = {
     unit: unicodedata.normalize("NFKC", unit) for group in UNIT_FACTORS.values() for unit in group
 }
@@ -60,9 +64,12 @@ _LABELS = {
     "inner_speed_rpm": "轴承内圈转速", "outer_speed_rpm": "外圈转速或是否固定",
     "radial_load_n": "单轴承径向载荷", "axial_load_n": "单轴承轴向载荷",
 }
-PROMPT_VERSION = "requirement-v10"
+PROMPT_VERSION = "requirement-v12"
 _SYSTEM = """你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
-JSON 使用 edits 数组、questions 字符串数组（最多两个，按重要性排序）及 reply 字符串。
+JSON 使用 edits 数组、questions 数组（最多两个，按重要性排序）及 reply 字符串。
+对已知字段使用问题对象，例如 {"text":"安装内径是多少毫米？","target":{"field":"d_mm"},"unit":"mm"}。
+工况和绝对边界另在 target 写 case 或 scope；只问外圈是否静止也标 field="outer_speed_rpm", unit="rpm"。
+无明确字段的开放问题仍可用字符串。
 示例：用户「内径固定50毫米，外径最多90毫米，外圈固定，想省电」，输出
 {"edits":[{"field":"d_mm","operation":"set","value":50,"unit":"mm","authority":"USER_FIXED","quote":"内径固定50毫米"},
 {"field":"D_mm","operation":"set","upper":90,"unit":"mm","authority":"USER_BOUNDED","quote":"外径最多90毫米"},
@@ -70,11 +77,20 @@ JSON 使用 edits 数组、questions 字符串数组（最多两个，按重要�
 {"field":"preference","operation":"set","text":"降低功耗","quote":"想省电"}],"questions":[],"reply":""}。
 每条 edit 要有 quote，逐字引用本轮用户表达该事实、变更或授权的最小完整片段，保留否定、假设和限定词。
 若本轮是简答、单位沿用、根据前文绑定工况，或确认曾提过的选项，另加 context_quote，逐字引用
-近期对话中支持对应关系的片段。上下文只帮助解释本轮用户表态，不能代替其授权。
+近期对话中支持对应关系的片段。如短答缺数值或单位，用上一轮相应参数问题中的原话，
+同一字段、工况和上下限层才可承接，不能从无关历史补数值或单位。询问用户确认先前数值时，把该值和单位
+写在问题中。上下文只帮助解释本轮用户表态，不能代替其授权。
 例：上一轮问「安装内径是多少毫米？」，本轮「50」，则写 quote="50"、context_quote="安装内径是多少毫米？"，
 value=50、unit="mm"。本轮明确接受上一轮的数值时，引用那句含数值的对话。
 新项用 set。明确更正或改授权用 replace，明确撤回已存要求用 remove。假设、比较、否定建议、
 尚未决定和暂不修改都不写入，回答咨询放 reply。不要因用户引用了一个数就视为接受。
+解除既有锁定、撤销或扩大安装硬限、放宽已有区间/软限或可选范围时，只有用户当轮明确同意具体改动，
+才附 authorization="explicit" 和支持该授权的当前原话。数值更正和普通补充照常直接提交。
+若听到的是提议、条件性许可或授权对象含糊，保留旧值，用 clarification 提问。只要能确定待澄清参数，
+就在 targets 中标出具体字段、工况或边界，例如 [{"field":"D_mm","scope":"absolute"}]；需要补数的
+问题同时填写 unit。不要把可追溯引用当作授权。用户本轮解决上一条澄清时，同时提交实际修改和
+clarification_resolved=true、resolution_quote=本轮答复原话。若用户明确撤回尚未生效的关键修改，
+使用 clarification_withdrawn=true 同样附 resolution_quote；未解决的问题不要标为解决。
 明确撤回未写入的冲突要求时，例如「48的说法作废，还是之前外径」，输出
 {"edits":[],"resolve_conflicts":["D_mm"],"clarification_resolved":true,"resolution_quote":"48的说法作废","questions":[],"reply":""}。
 之前的外径仍在需求书中，无需删除、恢复或重写。解除语义澄清也需要本轮 resolution_quote。
@@ -86,7 +102,8 @@ value=50、unit="mm"。本轮明确接受上一轮的数值时，引用那句含
 在原话片段保留数值和量纲，数字按常识展开，如「1.2万转」填 12000 rpm，「两万小时」填 20000 h。未知不可猜。
 确定值 USER_FIXED、硬范围 USER_BOUNDED、可协商的尺寸 USER_SOFT_BOUND、估计值 USER_APPROXIMATE。
 当前尺寸写 active，明确的绝对安装边界另写 scope="absolute"。修改软限不等于授权撤销安装极限。
-例如外径软限从100放到108，写 operation="replace", upper=108, authority="USER_SOFT_BOUND"。
+例如用户明确把外径软限从100放到108，写 operation="replace", upper=108, authority="USER_SOFT_BOUND",
+authorization="explicit"。
 「绝对上限还是原来」表示沿用已保存条目，不产生编辑。
 明确委托的尺寸、材料、润滑或内部参数可写 AGENT_DECIDED，不附推荐数值或方案。
 如果用户明确委托包络尺寸且应用允许从头设计，给出委托即可；如果有现成的轴、座或空间约束，
@@ -94,7 +111,8 @@ value=50、unit="mm"。本轮明确接受上一轮的数值时，引用那句含
 工况默认组省略 case；多工况以已有标签续写，只有明确共享的条件才放默认组。
 铭牌、驱动设备额定或最高转速只说明设备信息。用户说明它与本轴承内圈的实际转速相同或已给出对应关系，
 才可写内圈转速；否则保留工况备注并询问关系。整机载荷也不自动当成单只轴承载荷。
-当用户明确表达载荷或转速为零但没有说数值（含纯径向或确认外圈固定），必须加 implicit_zero=true 和 value=0。
+明确只有径向载荷时，轴向载荷为零；仅列出了径向载荷值但没有排除轴向力时，轴向载荷仍未知。
+当用户明确表达载荷或转速为零但没有直接报数值，必须加 implicit_zero=true 和 value=0。
 有一个待确认命题时，问单一是非题，例如「车间确认外圈是固定的吗？」。简答「对」要引用此前的明确
 命题。如果两个相反选项都可能而无法确定「对」指哪个，针对该项追问。
 环境、进油、轴承工作、用户指定的固体参考条件和位置未明的温度要分开。授权后续构造参考温度
@@ -167,7 +185,16 @@ def _expected_unit(name: str) -> str | None:
                                          ("_n", "N"), ("_c", "degC")) if name.endswith(suffix)), None)
 
 
-def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | None) -> NumericFact:
+def _ref(field, case=None, scope="active") -> EditRef:
+    if field in _OPERATING:
+        case = case if case != "default" else None
+    elif field not in _METRICS:
+        case = None
+    return EditRef(field=field, case=case, scope=scope if field in _DIMS else "active")
+
+
+def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | None,
+             question: RequirementQuestion | None) -> NumericFact:
     expected = _expected_unit(edit.field)
     authority = edit.authority
     if not edit.has_number:
@@ -189,23 +216,28 @@ def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | Non
 
     if edit.implicit_zero and (edit.value != 0 or edit.field not in (*_SPEEDS, *_LOADS)):
         raise ValueError("语义零值只适用于用户明确说明的载荷或转速")
-    reported = _unit(edit.unit, expected) or (expected if edit.implicit_zero else None)
+    if edit.implicit_zero and edit.context_quote and not question:
+        raise ValueError("简短确认需要对应上轮的同一工况问题")
+    asked_unit = _unit(question.unit, expected) if question else None
+    bare_number = _NUMBER.fullmatch(unicodedata.normalize("NFKC", edit.quote).rstrip("。.!?"))
+    inherited_unit = asked_unit or (
+        previous.reported_unit if previous and not edit.context_quote and not bare_number else None
+    )
+    reported = _unit(edit.unit, expected) or inherited_unit or (expected if edit.implicit_zero else None)
     if expected and reported is None:
         raise ValueError("需要明确单位")
 
     spec = FieldSpec("number", expected)
     tokens = _numbers(edit.quote)
-    if not tokens and edit.context_quote and not edit.implicit_zero:
+    if not tokens and question and edit.context_quote and not edit.implicit_zero:
         tokens = _numbers(edit.context_quote)
-    contextual_unit = (edit.context_quote is not None or
-                       previous is not None and previous.reported_unit == reported)
     supported_units = UNIT_FACTORS.get(expected, {})
     shared_units = {unit for _, unit in tokens if unit is not None}
     shared_unit = next(iter(shared_units)) if len(shared_units) == 1 else None
     evidence = []
     for raw, unit in tokens:
         if unit is None:
-            unit = shared_unit or (reported if contextual_unit and not shared_units else None)
+            unit = shared_unit or (inherited_unit if not shared_units else None)
         if (unit in supported_units or expected == "degC" and unit == "K"
                 or expected is None and unit is None):
             evidence.append(_normalize_number(raw, unit, spec))
@@ -232,6 +264,27 @@ def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | Non
     return NumericFact(**new, authority=authority, unit=expected, reported_unit=reported, source=source)
 
 
+def _relaxes(previous, candidate) -> bool:
+    if isinstance(previous, NumericFact) and previous.authority in (
+        Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.USER_SOFT_BOUND,
+    ):
+        if candidate is None or candidate.authority in (None, Authority.AGENT_DECIDED, Authority.USER_APPROXIMATE):
+            return True
+        if previous.authority == Authority.USER_FIXED:
+            return candidate.authority != Authority.USER_FIXED
+        if previous.authority == Authority.USER_BOUNDED and candidate.authority == Authority.USER_SOFT_BOUND:
+            return True
+        lo, hi = previous.bounds()
+        new_lo, new_hi = candidate.bounds()
+        return ((lo is not None and (new_lo is None or new_lo < lo))
+                or (hi is not None and (new_hi is None or new_hi > hi)))
+    if isinstance(previous, RoutePreference) and previous.authority != Authority.AGENT_DECIDED:
+        if candidate is None or candidate.authority == Authority.AGENT_DECIDED:
+            return True
+        return bool(candidate.options and not set(candidate.options) <= set(previous.options or (previous.selection,)))
+    return False
+
+
 def _replace(previous, candidate, edit: ProposedEdit):
     if previous is not None and candidate is not None:
         if previous.model_dump(exclude={"source", "reported_unit"}) == candidate.model_dump(
@@ -243,6 +296,8 @@ def _replace(previous, candidate, edit: ProposedEdit):
             raise ValueError("已有用户要求，修改需要明确更正或授权")
     if edit.operation == "remove" and previous is None:
         raise ValueError("没有对应的现有要求可撤回")
+    if _relaxes(previous, candidate) and edit.authorization != "explicit":
+        raise ValueError("放宽已有范围或解除限制需要用户明确授权")
     return candidate
 
 
@@ -255,15 +310,18 @@ def _entry(mapping, name, value):
     return edited
 
 
-def _apply(brief: RequirementBrief, edit: ProposedEdit, source: UserSource):
+def _apply(brief: RequirementBrief, edit: ProposedEdit, source: UserSource,
+           question: RequirementQuestion | None = None):
     name = edit.field
     case = edit.case or "default"
     removing = edit.operation == "remove"
+    if edit.authorization == "ambiguous":
+        raise ValueError("请先澄清用户授权的具体改动")
     if removing and (edit.has_number or edit.options):
         raise ValueError("撤回应指向已存条目，不能带拟删除的数值或选项")
 
     def number(previous):
-        return _replace(previous, None if removing else _numeric(edit, source, previous), edit)
+        return _replace(previous, None if removing else _numeric(edit, source, previous, question), edit)
 
     if edit.scope == "absolute" and (name not in _DIMS or not removing and not edit.has_number):
         raise ValueError("绝对装配边界必须有实际尺寸限制")
@@ -388,6 +446,22 @@ def _blockers(brief: RequirementBrief, conflict: tuple[str, ...]) -> tuple[str, 
     return tuple(needed)
 
 
+def _failed_change(targets: tuple[EditRef, ...], quote: str) -> Clarification:
+    names = []
+    for target in targets:
+        name = _LABELS.get(target.field, target.field)
+        if target.scope == "absolute":
+            name += "的绝对安装边界"
+        if target.case:
+            name = f"{target.case}工况的{name}"
+        names.append(name)
+    unit = _expected_unit(targets[0].field) if len(targets) == 1 else None
+    if unit:
+        names[0] += f"（{unit}）"
+    return Clarification(question=f"请重述尚未生效的{'、'.join(names)}修改，或明确保留原要求。",
+                         quote=quote, targets=targets, unit=unit)
+
+
 class RequirementAgent:
     """One in-process conversation. Model proposals never mutate the brief directly."""
 
@@ -400,6 +474,7 @@ class RequirementAgent:
         self._history = []
         self._conflict = ()
         self._clarification = None
+        self._questions: tuple[RequirementQuestion, ...] = ()
         self._turn = 0
 
     def status(self) -> tuple[str, ...]:
@@ -413,6 +488,7 @@ class RequirementAgent:
         context = {"mode": self.mode, "brief": self.brief.model_dump(mode="json"),
                    "blockers": self.status(), "clarification_hint": clarification_hint,
                    "pending_clarification": self._clarification.model_dump() if self._clarification else None,
+                   "last_questions": [q.model_dump() for q in self._questions],
                    "fields": (*_DIMS, *_OPERATING, *_INTERNAL, *_CHOICES, *_METRICS,
                               "application", "case_note", "preference")}
         messages = [{"role": "system", "content": _SYSTEM + "\n" + _MODE_PROMPTS[self.mode]
@@ -434,9 +510,23 @@ class RequirementAgent:
         accepted = []
         changed_fields = []
         rejected = []
+        failed: list[EditRef] = []
         conflicting_assertions = set()
+        was_ready = not _blockers(previous, ())
+        clarification = draft.clarification
+        if clarification and clarification.quote not in message:
+            clarification = None
         resolution_supported = draft.resolution_quote is not None and draft.resolution_quote in message
         requested_resolutions = set(draft.resolve_conflicts) if resolution_supported else set()
+
+        def reject(proposal, exc):
+            name = proposal.get("field")
+            rejected.append(RejectedEdit(field=str(name or "unknown"), reason=str(exc).splitlines()[0]))
+            if name in _KEY_FIELDS and (was_ready or proposal.get("operation") in ("replace", "remove")):
+                case = proposal.get("case")
+                failed.append(_ref(name, case if isinstance(case, str) and case.strip() else None,
+                                   "absolute" if proposal.get("scope") == "absolute" else "active"))
+
         for proposed in draft.edits:
             name = proposed.get("field")
             if (name in ("application", "case_note", "preference", *_CHOICES)
@@ -452,24 +542,34 @@ class RequirementAgent:
                     edit = edit.model_copy(update={"quote": edit.context_quote, "context_quote": None})
                 if edit.operation == "remove" and edit.field in self._conflict:
                     raise ValueError("请先明确撤回的是冲突提议还是原有尺寸要求")
+                target = _ref(edit.field, edit.case, edit.scope)
+                question = next((q for q in self._questions if q.target and edit.context_quote
+                                 and edit.context_quote in q.text
+                                 and _ref(q.target.field, q.target.case, q.target.scope) == target), None)
+                if edit.authorization == "explicit" and (
+                    (edit.context_quote and question is None)
+                    or (clarification and (not clarification.targets or target in clarification.targets))
+                ):
+                    edit = edit.model_copy(update={"authorization": None})
                 source = UserSource(turn=self._turn, message=message, quote=edit.quote,
                                     context_quote=edit.context_quote)
             except ValueError as exc:
-                rejected.append(RejectedEdit(field=str(name or "unknown"), reason=str(exc).splitlines()[0]))
+                reject(proposed, exc)
                 continue
             try:
-                next_brief = _apply(updated, edit, source)
+                next_brief = _apply(updated, edit, source, question)
                 if next_brief != updated:
                     changed_fields.append(edit.field)
-                    accepted.append(edit)
+                if next_brief != updated or edit.operation == "replace":
+                    accepted.append(target)
                 updated = next_brief
             except ValueError as exc:
-                rejected.append(RejectedEdit(field=str(name or "unknown"), reason=str(exc).splitlines()[0]))
+                reject(proposed, exc)
                 if name in _DIMS and edit.operation == "set":
                     # Diagnose a grounded contradiction without accepting an unauthorized change.
-                    comparison = edit.model_copy(update={"operation": "replace"})
+                    comparison = edit.model_copy(update={"operation": "replace", "authorization": "explicit"})
                     try:
-                        trial = _apply(updated, comparison, source)
+                        trial = _apply(updated, comparison, source, question)
                     except ValueError:
                         continue
                     conflicting_assertions.update(_geometry_conflict(trial))
@@ -482,7 +582,7 @@ class RequirementAgent:
                 rejected.append(RejectedEdit(field=dim, reason="外形边界冲突，保留此前的要求"))
             updated = updated.model_copy(update={"envelope": envelope})
             self._conflict = conflict
-        elif (any(edit.field in self._conflict for edit in accepted)
+        elif (any(target.field in self._conflict for target in accepted)
               or requested_resolutions.intersection(self._conflict)):
             self._conflict = ()
         changed = tuple(dict.fromkeys(field for field in changed_fields if field not in conflict))
@@ -490,22 +590,41 @@ class RequirementAgent:
             self.brief = updated.model_copy(update={"revision": previous.revision + 1})
         else:
             changed = ()
-        if resolution_supported and draft.clarification_resolved and not rejected:
-            self._clarification = None
-        if not conflict and draft.clarification and draft.clarification.quote in message:
-            self._clarification = draft.clarification
+        pending = self._clarification
+        if pending and resolution_supported and not rejected and (
+            draft.clarification_withdrawn or (draft.clarification_resolved and not pending.targets)
+        ):
+            pending = None
+        if pending and pending.targets:
+            remaining = tuple(t for t in pending.targets if t not in accepted or t.field in conflict)
+            if remaining != pending.targets:
+                pending = _failed_change(remaining, pending.quote) if remaining else None
+        failed = [t for t in failed if t.field not in conflict]
+        if failed:
+            targets = tuple(dict.fromkeys([*(pending.targets if pending else ()), *failed]))
+            if clarification and (not clarification.targets or set(targets) <= set(clarification.targets)):
+                pending = clarification.model_copy(update={"targets": targets})
+            else:
+                pending = _failed_change(targets, message)
+        self._clarification = pending or (clarification if not conflict else None)
         blockers = self.status()
         topic_limit = 1 if self.mode == "autonomous" else 2
         if self._conflict:
-            questions = (blockers[0] + "。",)
+            chosen = (RequirementQuestion(text=blockers[0] + "。"),)
         elif self._clarification:
-            questions = (self._clarification.question,)
+            chosen = (next((q for q in draft.questions if q.text == self._clarification.question),
+                           RequirementQuestion(text=self._clarification.question,
+                                               target=(self._clarification.targets[0]
+                                                       if len(self._clarification.targets) == 1 else None),
+                                               unit=self._clarification.unit)),)
         elif not blockers:
-            questions = draft.questions[:topic_limit] if clarification_hint else ()
+            chosen = draft.questions[:topic_limit] if clarification_hint else ()
         else:
-            questions = draft.questions[:min(len(blockers), topic_limit)] or (
-                "还需明确" + "、".join(blockers[:topic_limit]) + "。",
+            chosen = draft.questions[:min(len(blockers), topic_limit)] or (
+                RequirementQuestion(text="还需明确" + "、".join(blockers[:topic_limit]) + "。"),
             )
+        self._questions = chosen
+        questions = tuple(q.text for q in chosen)
         # A draft may describe a rejected change as accepted. Use only the verified feedback for that turn.
         reply = "有要求未能写入，请核对本轮回执。" if rejected else draft.reply.strip()
         if not blockers and (changed or not reply):
