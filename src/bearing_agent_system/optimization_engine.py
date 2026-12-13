@@ -6,7 +6,7 @@ from math import asin, floor, isfinite, nextafter, pi
 from random import Random
 from typing import Protocol, TypeVar
 
-from pydantic import PositiveInt, model_validator
+from pydantic import PositiveInt, PrivateAttr, model_validator
 
 from .design_space import (
     _DIGITS,
@@ -15,7 +15,7 @@ from .design_space import (
     RouteOptimizationProblem,
     checked_geometry,
 )
-from .design_task import CandidateParameters, GeometryField, TaskModel
+from .design_task import CandidateParameters, GeometryField, RouteConfig, TaskModel
 from .dgb_geometry import (
     CAGE_POCKET_EDGE_ALLOWANCE_MM,
     DGBGeometryError,
@@ -68,6 +68,17 @@ class OptimizationStage(StageEvaluationSummary):
     improved: bool
     failure_examples: tuple[CandidateVerificationResult, ...]
     stop_reason: str
+    _source_identity: tuple[str, str, RouteConfig] | None = PrivateAttr(default=None)
+    _run_settings: PhysicalRunSettings | None = PrivateAttr(default=None)
+
+    @property
+    def source_identity(self) -> tuple[str, str, RouteConfig] | None:
+        """In-process route and task provenance, including stages with no new evaluations."""
+        return self._source_identity
+
+    @property
+    def run_settings(self) -> PhysicalRunSettings | None:
+        return self._run_settings
 
 
 class OptimizationEngine(Protocol[State]):
@@ -139,6 +150,11 @@ def _propose(space: GeometrySpace, rng: Random, anchor: CandidateParameters | No
     clearance = _pick(space, "free_clearance_um", rng, center, lower=-float("inf"))
     return CandidateParameters(d_mm=d, D_mm=outside, B_mm=width, Dw_mm=ball, Dpw_mm=pitch,
                                Z=int(count), fi=fi, fo=fo, free_clearance_um=clearance)
+
+
+def propose_dgb_geometry(space: GeometrySpace, rng: Random) -> CandidateParameters:
+    """Draw a global proposal using the baseline engine's conditional geometry."""
+    return _propose(space, rng, None)
 
 
 def _effective_key(problem: RouteOptimizationProblem, candidate: CandidateParameters) -> tuple:
@@ -281,7 +297,7 @@ class DGBBaselineEngine:
         for result in results:
             if result.qualification not in _QUALIFIED:
                 examples.setdefault(result.qualification, result)
-        return OptimizationStage(
+        outcome = OptimizationStage(
             **stage.model_dump(exclude={"candidates"}), candidates=stage.candidates,
             proposals=proposals, evaluations=len(results), rejected=dict(rejected),
             evaluated_sources=dict(sources), imported=state._imported, cumulative=state._counts,
@@ -289,4 +305,7 @@ class DGBBaselineEngine:
             improved=bool(_front_vectors(history, fronts) - previous_vectors),
             failure_examples=tuple(examples.values()),
             stop_reason="EVALUATION_LIMIT" if len(results) == limits.max_evaluations else "PROPOSAL_LIMIT",
-        ), state
+        )
+        outcome._source_identity = (task_signature(problem.task), problem.route.route_id, problem.route.discrete_config)
+        outcome._run_settings = state._settings
+        return outcome, state

@@ -1,0 +1,199 @@
+{
+  "regression_v4": {
+    "acceptance": {
+      "checks": {
+        "P5-03_permissions": false,
+        "P5-04_real_routes": false,
+        "P5-05_multicase_objectives": false,
+        "P5-04_cache_replay": false,
+        "P5-06_engine_handoff": false,
+        "P5-07_revision": false,
+        "P5-01_application_specific": false,
+        "P5-02_research_envelope": false,
+        "P5-05_real_threshold_elimination": false
+      },
+      "calls": 2,
+      "usage": {
+        "input_tokens": 17700,
+        "output_tokens": 2817,
+        "total_tokens": 20517
+      },
+      "model": "deepseek-flash",
+      "prompt_version": "bearing-design-v4",
+      "group": "all"
+    },
+    "calls": 2,
+    "usage": {
+      "input_tokens": 17700,
+      "output_tokens": 2817,
+      "total_tokens": 20517
+    },
+    "runs": {
+      ".": {
+        "requests": 0,
+        "exe_launches": 0,
+        "cache_hits": 0
+      }
+    }
+  },
+  "regression_v5": {
+    "acceptance": {
+      "checks": {
+        "P5-03_permissions": true,
+        "P5-04_real_routes": true,
+        "P5-05_multicase_objectives": true,
+        "P5-06_engine_handoff": true,
+        "P5-04_cache_replay": true,
+        "P5-04_paired_geometry": true,
+        "P5-07_revision": true,
+        "P5-01_application_specific": true,
+        "P5-02_research_envelope": true,
+        "P5-05_real_threshold_elimination": true
+      },
+      "calls": 6,
+      "usage": {
+        "input_tokens": 93833,
+        "output_tokens": 5006,
+        "total_tokens": 98839
+      },
+      "model": "deepseek-flash",
+      "prompt_version": "bearing-design-v5",
+      "group": "all"
+    },
+    "calls": 6,
+    "usage": {
+      "input_tokens": 93833,
+      "output_tokens": 5006,
+      "total_tokens": 98839
+    },
+    "runs": {
+      ".": {
+        "requests": 59,
+        "exe_launches": 49,
+        "cache_hits": 10
+      }
+    }
+  },
+  "holdout_first": {
+    "acceptance": {
+      "fixture_sha256": "0f0509c54253431be5de09a21c03e7c7a1143b10110e0537c4bc32d949f98105",
+      "prompt_version": "bearing-design-v4",
+      "model": "deepseek-flash",
+      "checks": {
+        "G01-centrifuge-drive": {
+          "real_PR04_ready": true,
+          "multiple_preference_sources": false,
+          "design_task_compiled": true,
+          "hard_requirements_preserved": true,
+          "objectives_from_user": true,
+          "thermal_assumption_without_user_authorization": true,
+          "whole_group_filtered_by_part": false,
+          "real_robas": true,
+          "valid_fixed_geometry": true,
+          "engine_handoff": true
+        },
+        "G02-pallet-roller": {
+          "real_PR04_ready": true,
+          "multiple_preference_sources": false,
+          "design_task_compiled": true,
+          "hard_requirements_preserved": true,
+          "objectives_from_user": true,
+          "thermal_assumption_without_user_authorization": true,
+          "fixed_material_proxy": true,
+          "real_robas": true,
+          "valid_fixed_geometry": true,
+          "engine_handoff": true
+        }
+      }
+    },
+    "calls": 6,
+    "usage": {
+      "input_tokens": 29127,
+      "output_tokens": 4224,
+      "total_tokens": 33351
+    },
+    "runs": {
+      "G01-centrifuge-drive": {
+        "requests": 14,
+        "exe_launches": 14,
+        "cache_hits": 0
+      },
+      "G02-pallet-roller": {
+        "requests": 5,
+        "exe_launches": 5,
+        "cache_hits": 0
+      }
+    }
+  },
+  "holdout_recheck": {
+    "acceptance": {
+      "fixture_sha256": "0f0509c54253431be5de09a21c03e7c7a1143b10110e0537c4bc32d949f98105",
+      "prompt_version": "bearing-design-v5",
+      "model": "deepseek-flash",
+      "checks": {
+        "G01-centrifuge-drive": {
+          "real_PR04_ready": true,
+          "multiple_preference_sources": true,
+          "design_task_compiled": true,
+          "hard_requirements_preserved": true,
+          "objectives_from_user": true,
+          "thermal_assumption_without_user_authorization": true,
+          "whole_group_filtered_by_part": true,
+          "real_robas": true,
+          "valid_fixed_geometry": true,
+          "engine_handoff": true
+        },
+        "G02-pallet-roller": {
+          "real_PR04_ready": true,
+          "multiple_preference_sources": true,
+          "design_task_compiled": false
+        }
+      }
+    },
+    "calls": 5,
+    "usage": {
+      "input_tokens": 27757,
+      "output_tokens": 4368,
+      "total_tokens": 32125
+    },
+    "runs": {
+      "G01-centrifuge-drive": {
+        "requests": 14,
+        "exe_launches": 14,
+        "cache_hits": 0
+      }
+    }
+  },
+  "final_replay": {
+    "acceptance": {
+      "checks": {
+        "P5-03_permissions": true,
+        "P5-05_multicase_objectives": true,
+        "P5-04_cache_replay": true,
+        "P5-04_paired_geometry": true,
+        "P5-07_revision": true,
+        "gearbox.json": true,
+        "loaded.json": true,
+        "revision.json": true,
+        "matched_model_responses": true
+      },
+      "requests": 59,
+      "launches": 0,
+      "model_calls": 0
+    },
+    "calls": 0,
+    "usage": {},
+    "runs": {
+      ".": {
+        "requests": 59,
+        "exe_launches": 0,
+        "cache_hits": 59
+      }
+    }
+  },
+  "archive": {
+    "filename": "pr05_closeout_evidence.zip",
+    "files": 1193,
+    "sha256": "785a019ecb1b32159920379a3266235c201373239769f70fec3136fac2a5ebf9"
+  }
+}

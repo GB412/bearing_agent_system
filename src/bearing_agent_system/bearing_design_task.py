@@ -1,0 +1,600 @@
+"""Compile a design proposal against the original user requirements."""
+
+import json
+import re
+from hashlib import sha256
+from math import isclose
+from typing import Annotated, Literal, get_args
+
+from pydantic import BeforeValidator, ConfigDict, Field
+
+from .design_space import build_engineering_space
+from .design_task import (
+    DIMENSIONS,
+    Authority,
+    CandidateParameters,
+    ConstraintSpec,
+    DesignTaskBrief,
+    GeometryField,
+    Interval,
+    LoadCase,
+    Number,
+    ObjectiveTerm,
+    OperatingBasis,
+    OperatingRange,
+    PerformanceRequirements,
+    RouteChoice,
+    RouteConfig,
+    TaskModel,
+    Text,
+    VariableSpec,
+)
+from .dgb_geometry import C0_BORE_LIMITS_MM, CAGE_POCKET_EDGE_ALLOWANCE_MM
+from .requirement_agent import _numbers
+from .requirement_models import Dimension, RequirementBrief, UserSource
+from .robas_dgb_input import _SOURCED_MATERIALS
+
+_OPERATING = {"radial_load_n": "N", "axial_load_n": "N",
+              "inner_speed_rpm": "rpm", "outer_speed_rpm": "rpm"}
+_MATERIAL_PARTS = {
+    "ball_material_id": "rec 8.1", "outer_ring_material_id": "rec 8.2.1",
+    "inner_ring_material_id": "rec 8.2.2", "shaft_material_id": "rec 8.3",
+    "housing_material_id": "rec 8.4", "cage_material_id": "rec 8.5",
+}
+_RACES_AND_BALL = ("ball_material_id", "inner_ring_material_id", "outer_ring_material_id")
+_SUPPORT = ("shaft_material_id", "housing_material_id", "cage_material_id")
+_ALIASES = {
+    "100cr6": ("100Cr6-IBC", "ALIAS"), "gcr15": ("100Cr6-IBC", "NOMINAL_PROXY"),
+    "m50": ("M50-VIMVAR-NOMINAL", "ALIAS"), "vim-var m50": ("M50-VIMVAR-NOMINAL", "ALIAS"),
+    "si3n4": ("Si3N4-JTEKT", "ALIAS"), "氮化硅": ("Si3N4-JTEKT", "ALIAS"),
+    "氮化硅陶瓷": ("Si3N4-JTEKT", "ALIAS"),
+    "c45": ("C45-OVAKO", "ALIAS"), "45钢": ("C45-OVAKO", "NOMINAL_PROXY"),
+}
+_FAMILIES = {"100Cr6-IBC": "conventional bearing steel", "M50-VIMVAR-NOMINAL": "high-temperature bearing steel",
+             "Si3N4-JTEKT": "ceramic", "C45-OVAKO": "structural steel"}
+_CATEGORY_ALIASES = {
+    "陶瓷": ("ceramic",), "陶瓷球": ("ceramic",), "ceramic": ("ceramic",),
+    "轴承钢": ("conventional bearing steel", "high-temperature bearing steel"),
+    "普通轴承钢": ("conventional bearing steel",), "常规轴承钢": ("conventional bearing steel",),
+    "高碳铬轴承钢": ("conventional bearing steel",),
+    "高温轴承钢": ("high-temperature bearing steel",), "高温钢": ("high-temperature bearing steel",),
+}
+_REFERENCE_FIT = {"inner_fit_um": 50.0, "outer_fit_um": 10.0, "room_temperature_c": 25.0}
+_FIT_CHOICES = {"inner_fit_um": "inner_fit", "outer_fit_um": "outer_fit", "room_temperature_c": "assembly_temperature"}
+_ROUTE_BASIS_FIELDS = Literal["inner_fit_um", "outer_fit_um", "room_temperature_c",
+                              "shaft_material_id", "housing_material_id", "cage_material_id"]
+REFERENCE_PROFILE = "PR-02 common-geometry Windows RoBAS research profile"
+LIFE_METRICS = tuple(f"life_{model}_{method}_h" for model in ("current_lp", "gz")
+                     for method in ("basic", "tallian", "stle"))
+_GEOMETRY_OBJECTIVES = ("bore_diameter_mm", "outside_diameter_mm", "width_mm", "envelope_volume_mm3")
+RESEARCH_OBJECTIVES = ("power_loss_w", "peak_contact_stress_mpa", "peak_local_film_temperature_c",
+                       "working_clearance_m", *LIFE_METRICS)
+
+
+class DesignInputError(ValueError):
+    """The proposal cannot be compiled without changing the user task or scope."""
+
+
+class MaterialNotApplicable(DesignInputError):
+    """A known material is unavailable for the selected bearing component."""
+
+
+class StudyBound(Interval):
+    source: Text
+
+
+class CaseProposal(TaskModel):
+    case_id: Text
+    source_case: Text = "default"
+    points: dict[Literal["radial_load_n", "axial_load_n", "inner_speed_rpm", "outer_speed_rpm"], Number]
+    solid_temperature_c: Number | None = None
+    rationale: Text
+    duty_weight: Number | None = None
+    duty_quote: Text | None = None
+
+
+class ObjectiveProposal(TaskModel):
+    metric: Text
+    direction: Literal["MIN", "MAX"]
+    aggregation: Literal["TARGET_CASE", "WORST_CASE", "TIME_WEIGHTED"]
+    case_id: Text | None = None
+    preference_index: int = Field(ge=0)
+    reason: Text
+
+
+class PreferenceTreatment(TaskModel):
+    preference_index: int = Field(ge=0)
+    kind: Literal["OBJECTIVE", "CONSTRAINT", "QUALITATIVE", "UNQUANTIFIABLE"]
+    reason: Text
+    constraint_ids: tuple[Text, ...] = ()
+
+
+class FitInput(TaskModel):
+    field: Literal["inner_fit_um", "outer_fit_um", "room_temperature_c"]
+    quote: Text
+    value: Number | None = None
+    reason: Text
+
+
+class _ConfigurationExplanation(TaskModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    reason: Text
+    research_assumption: Text | None = None
+
+
+def _configuration_explanation(value):
+    if isinstance(value, dict):
+        explanation = _ConfigurationExplanation.model_validate(value)
+        # Values in explanatory metadata never supply effective route parameters.
+        return "\n".join(filter(None, (explanation.reason, explanation.research_assumption)))
+    return value
+
+
+class RouteProposal(TaskModel):
+    route_id: Text
+    materials: dict[Literal["ball_material_id", "inner_ring_material_id", "outer_ring_material_id",
+                            "cage_material_id", "shaft_material_id", "housing_material_id"], Text]
+    lubricant_id: Text
+    inner_fit_um: Number | None = None
+    outer_fit_um: Number | None = None
+    room_temperature_c: Number | None = None
+    configuration_basis: dict[
+        _ROUTE_BASIS_FIELDS, Annotated[Text, BeforeValidator(_configuration_explanation)]
+    ] = Field(default_factory=dict)
+    omega_llm: dict[GeometryField, Interval]
+    rationale: Text
+
+
+class DesignProposal(TaskModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    cases: tuple[CaseProposal, ...] = Field(default=(), max_length=8)
+    objectives: tuple[ObjectiveProposal, ...] = ()
+    preference_treatments: tuple[PreferenceTreatment, ...] = ()
+    fit_inputs: tuple[FitInput, ...] = ()
+    envelope_study: dict[Dimension, StudyBound] = Field(default_factory=dict)
+    life_metric: Text = "life_current_lp_basic_h"
+    routes: tuple[RouteProposal, ...] = Field(min_length=1, max_length=4)
+
+
+def _origin(source: UserSource) -> str:
+    return f"User turn {source.turn}: {source.quote or source.message}"
+
+
+def brief_identity(brief: RequirementBrief) -> str:
+    payload = json.dumps(brief.model_dump(mode="json"), sort_keys=True).encode()
+    return "requirement-" + sha256(payload).hexdigest()
+
+
+def material_catalog() -> dict:
+    return {
+        f"material:{name}": {"parts": [field for field, record in _MATERIAL_PARTS.items() if record in entries],
+                             "reference": ref, "scope": scope, "family": _FAMILIES[name],
+                             "nominal_bulk": values.copy()}
+        for name, (entries, ref, scope, values) in _SOURCED_MATERIALS.items()
+    }
+
+
+def _material(name: str, field: str, *, user: bool) -> tuple[str, str]:
+    label = name.removeprefix("material:").strip()
+    canonical = next((name for name in _SOURCED_MATERIALS if name.casefold() == label.casefold()), None)
+    mode = "EXACT"
+    if canonical is None and user and label.casefold() in _ALIASES:
+        canonical, mode = _ALIASES[label.casefold()]
+    entry = _SOURCED_MATERIALS.get(canonical)
+    if entry is None:
+        raise DesignInputError(f"Unknown material {name!r}; no permitted sourced nominal record for {field}")
+    if _MATERIAL_PARTS[field] not in entry[0]:
+        raise MaterialNotApplicable(f"Known material {name!r} is not applicable to {field}")
+    return f"material:{canonical}", mode
+
+
+def _oil_id(label: str, oils: dict) -> str:
+    name = label.removeprefix("lubricant:").strip()
+    normalized = "".join(name.casefold().split()).removeprefix("iso")
+    for key in oils:
+        if "".join(key.casefold().split()) == normalized:
+            return f"lubricant:{key}"
+    raise DesignInputError(f"No supported directory oil for {label!r}")
+
+
+def operating_cases(brief: RequirementBrief, proposal: DesignProposal):
+    original = {key: case.facts for key, case in brief.operating.items()}
+    common = original.get("default", {})
+    labels = {key for key in original if key != "default"} or {"default"}
+    if {case.source_case for case in proposal.cases} != labels:
+        raise DesignInputError("Representative cases must cover each original operating scenario")
+    cases = []
+    case_sources = {}
+    for draft in proposal.cases:
+        facts = common | original.get(draft.source_case, {})
+        points = {}
+        bases = {}
+        for name, unit in _OPERATING.items():
+            fact = facts.get(name)
+            if not fact or not fact.has_number or fact.unit != unit:
+                raise DesignInputError(f"Missing valid user operating condition: {draft.source_case}/{name}")
+            lo, hi = fact.bounds()
+            if fact.value is not None:
+                value = fact.value
+                if name in draft.points and not isclose(draft.points[name], value, rel_tol=1e-10, abs_tol=1e-9):
+                    raise DesignInputError(f"Proposed case changed the user value of {name}")
+            elif name in draft.points:
+                value = draft.points[name]
+                if (lo is not None and value < lo) or (hi is not None and value > hi):
+                    raise DesignInputError(f"Proposed case lies outside user range for {name}")
+            else:
+                raise DesignInputError(f"Proposed case omits representative value for {name}")
+            points[name] = value
+            authority = fact.authority
+            if authority not in (Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.USER_APPROXIMATE):
+                raise DesignInputError(f"{name} requires a user operating basis")
+            bases[name] = OperatingBasis(authority=authority, source=_origin(fact.source))
+        explicit = facts.get("requested_reference_temperature_c")
+        if explicit and explicit.has_number:
+            if explicit.unit != "degC":
+                raise DesignInputError("Invalid explicit solid reference temperature unit")
+            lo, hi = explicit.bounds()
+            temp = explicit.value if explicit.value is not None else draft.solid_temperature_c
+            if temp is None or (lo is not None and temp < lo) or (hi is not None and temp > hi):
+                raise DesignInputError("Representative solid temperature falls outside user requirements")
+            thermal_basis = OperatingBasis(authority=explicit.authority, source=_origin(explicit.source))
+        else:
+            temp = draft.solid_temperature_c
+            if temp is None:
+                raise DesignInputError("Provide a prescribed solid reference and explain the research basis")
+            thermal_sources = [f"{key} ({_origin(fact.source)})"
+                               for key, fact in facts.items() if key.endswith("_temperature_c") and fact.has_number]
+            basis = "; ".join(thermal_sources) or REFERENCE_PROFILE
+            thermal_basis = OperatingBasis(
+                authority=Authority.ASSUMED_EXTERNAL,
+                source=f"{draft.rationale}; source: {basis}; prescribed uniform solid boundary, thermal balance unverified",
+            )
+        if draft.duty_weight is not None:
+            notes = (brief.operating[draft.source_case].notes if draft.source_case in brief.operating else ())
+            quote = draft.duty_quote
+            if not quote or len([note for note in notes if quote in note.source.message]) != 1:
+                raise DesignInputError("Duty weight does not cite this scenario's original user note")
+            # Compare numeric evidence using the same lexical reader as requirement capture.
+            if not any(unit is None and (isclose(raw, draft.duty_weight)
+                                        or ("%" in quote and isclose(raw / 100, draft.duty_weight)))
+                       for raw, unit in _numbers(quote)):
+                raise DesignInputError("Duty weight does not match the number in its source")
+        cases.append(LoadCase(
+            **points, case_id=draft.case_id, basis=thermal_basis, temperature_kind="PRESCRIBED_SOLID",
+            temperature_c=temp, field_basis=bases | {"temperature_c": thermal_basis},
+            duty_weight=draft.duty_weight,
+        ))
+        case_sources.setdefault(draft.source_case, []).append(draft.case_id)
+    for label in labels:
+        selected = [case for case in cases if case.case_id in case_sources[label]]
+        for name, fact in (common | original.get(label, {})).items():
+            if name in _OPERATING and fact.value is None:
+                values = [getattr(case, name) for case in selected]
+                lo, hi = fact.bounds()
+                if lo is not None and hi is not None and (min(values), max(values)) != (lo, hi):
+                    raise DesignInputError(f"Representative cases omit a stated endpoint of {label}/{name}")
+    ranges = {
+        name: OperatingRange(lower=fact.lower, upper=fact.upper, source=_origin(fact.source))
+        for name, fact in common.items()
+        if name in _OPERATING and fact.lower is not None and fact.upper is not None
+        and fact.authority == Authority.USER_BOUNDED
+        and all(name not in original.get(label, {}) for label in labels if label != "default")
+    }
+    return tuple(cases), ranges, {label: tuple(ids) for label, ids in case_sources.items()}
+
+
+def _envelope(brief: RequirementBrief, proposal: DesignProposal):
+    specifications = {}
+    for dim in DIMENSIONS:
+        size = brief.envelope.get(dim)
+        if not size:
+            raise DesignInputError(f"{dim} has no user boundary or delegation")
+        requested, absolute = size.requested, size.absolute
+        delegated = requested and requested.authority == Authority.AGENT_DECIDED
+        if requested and not delegated and (
+            requested.authority not in (Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.USER_SOFT_BOUND)
+            or not requested.has_number
+        ):
+            raise DesignInputError(f"{dim} is approximate or has unresolved authority")
+        if absolute and (not absolute.has_number or absolute.authority != Authority.USER_BOUNDED):
+            raise DesignInputError(f"{dim} has an unresolved absolute limit")
+        if any(fact and fact.unit != "mm" for fact in (requested, absolute)):
+            raise DesignInputError(f"{dim} must use millimetres")
+        active_lo, active_hi = requested.bounds() if requested else (None, None)
+        abs_lo, abs_hi = absolute.bounds() if absolute else (None, None)
+        if ((active_lo is not None and abs_lo is not None and active_lo < abs_lo)
+                or (active_hi is not None and abs_hi is not None and active_hi > abs_hi)):
+            raise DesignInputError(f"{dim} current user range exceeds its absolute bounds")
+        study = proposal.envelope_study.get(dim)
+        fallback_lo = C0_BORE_LIMITS_MM[0] if dim == "d_mm" else 0.01
+        fallback_hi = C0_BORE_LIMITS_MM[1] - 0.01 if dim == "d_mm" else None
+        provided_lo = active_lo if active_lo is not None else abs_lo
+        provided_hi = active_hi if active_hi is not None else abs_hi
+        lo = provided_lo if provided_lo is not None else (study.lower if delegated and study else fallback_lo)
+        hi = provided_hi if provided_hi is not None else (study.upper if study else fallback_hi)
+        if hi is None or (delegated and provided_lo is None and provided_hi is None and not study):
+            raise DesignInputError(f"{dim} needs a finite sourced research domain")
+        if lo <= 0 or hi < lo:
+            raise DesignInputError(f"{dim} permitted interval is empty or nonpositive")
+        authority = (requested.authority if requested else Authority.USER_BOUNDED)
+        sources = [_origin(fact.source) for fact in (requested, absolute) if fact]
+        if provided_lo is None or provided_hi is None:
+            used_study = study is not None and ((delegated and provided_lo is None) or provided_hi is None)
+            sources.append("Finite calculation domain: " +
+                           (study.source if used_study else "DATA bore table / positive DATA dimensions"))
+        domain = None
+        if absolute or delegated:
+            domain = Interval(lower=abs_lo if abs_lo is not None else min(lo, fallback_lo),
+                              upper=abs_hi if abs_hi is not None else hi)
+            if delegated:
+                domain = Interval(lower=lo, upper=hi)
+        specifications[dim] = VariableSpec(
+            lower=lo, upper=hi, authority=authority, absolute_bounds=domain, source="; ".join(sources),
+        )
+    return specifications
+
+
+def _internal(brief: RequirementBrief):
+    specs = {}
+    for key, fact in brief.design_values.items():
+        if fact.authority == Authority.AGENT_DECIDED:
+            continue
+        lo, hi = fact.bounds()
+        if lo is None or hi is None:
+            raise DesignInputError(f"{key} needs a resolved fixed value or closed authorized interval")
+        unit = "mm" if key.endswith("_mm") else None
+        if fact.unit != unit:
+            raise DesignInputError(f"Unexpected unit for {key}")
+        scale = 1000 if key == "free_clearance_mm" else 1
+        name = "free_clearance_um" if key == "free_clearance_mm" else key
+        specs[name] = VariableSpec(lower=lo * scale, upper=hi * scale, authority=fact.authority,
+                                  source=_origin(fact.source))
+    return specs
+
+
+def engineering_context(brief: RequirementBrief, task: DesignTaskBrief | None = None) -> dict:
+    internal = task.internal_specs if task else _internal(brief)
+    clearance = internal.get("free_clearance_um")
+    study = (task.clearance_study_bounds_um if task else DesignTaskBrief.model_fields["clearance_study_bounds_um"].default)
+    effective = (Interval(lower=clearance.lower, upper=clearance.upper) if clearance else study)
+    fields = CandidateParameters.model_json_schema()["properties"]
+    return {
+        "bore_table_mm": C0_BORE_LIMITS_MM,
+        "candidate_support": {name: fields[name] for name in ("Z", "fi", "fo")},
+        "cage_pocket_edge_allowance_mm": CAGE_POCKET_EDGE_ALLOWANCE_MM,
+        "authorized_internal_specs": {name: spec.model_dump(mode="json") for name, spec in internal.items()},
+        "free_clearance_um": {"interval": effective.model_dump(),
+                              "authority": clearance.authority if clearance else "DEFAULT_STUDY_WINDOW",
+                              "note": "The default is a task study window, not a general engineering limit."},
+        "active_legal_space": build_engineering_space(task).model_dump(mode="json") if task else None,
+        "geometry_objectives": _GEOMETRY_OBJECTIVES,
+        "research_objectives": RESEARCH_OBJECTIVES,
+        "reference_configuration": _REFERENCE_FIT.copy(),
+    }
+
+
+def _material_options(names: tuple[str, ...], field: str, *, filter_group: bool):
+    allowed = set()
+    notes = []
+    category_used = False
+    for label in names:
+        families = _CATEGORY_ALIASES.get(label.strip().casefold())
+        if families is not None:
+            category_used = True
+            subset = sorted(f"material:{name}" for name, family in _FAMILIES.items()
+                            if family in families and _MATERIAL_PARTS[field] in _SOURCED_MATERIALS[name][0])
+            if not subset and not filter_group:
+                raise MaterialNotApplicable(f"Known category {label!r} is not applicable to {field}")
+            allowed.update(subset)
+            notes.append(f"{label} -> {', '.join(subset) or 'excluded for this component'} (CATEGORY)")
+            continue
+        try:
+            identifier, kind = _material(label, field, user=True)
+        except MaterialNotApplicable:
+            if not filter_group:
+                raise
+            notes.append(f"{label} excluded for {field} (component applicability)")
+        else:
+            allowed.add(identifier)
+            notes.append(f"{label} -> {identifier} ({kind})")
+    if not allowed:
+        raise DesignInputError(f"No applicable sourced material remains for {field} after filtering: {names}")
+    return allowed, category_used, notes
+
+
+def _route_choices(brief: RequirementBrief, oils: dict):
+    mode = brief.design_choices.get("lubrication_mode")
+    if mode and mode.authority != Authority.AGENT_DECIDED:
+        values = (mode.selection,) if mode.selection is not None else mode.options
+        if not values or not any(value.strip().casefold() in ("oil", "oil lubrication", "油", "油润滑")
+                                 for value in values):
+            raise DesignInputError("The current RoBAS profile cannot represent the user lubrication mode")
+    choices = {}
+    for field in (*_MATERIAL_PARTS, "lubricant_id"):
+        keys = (field.removesuffix("_id"), "materials") if field in _RACES_AND_BALL else (field.removesuffix("_id"),)
+        variants = []
+        for key in keys:
+            fact = brief.design_choices.get(key)
+            if not fact or fact.authority == Authority.AGENT_DECIDED:
+                continue
+            names = (fact.selection,) if fact.selection is not None else fact.options
+            if field in _MATERIAL_PARTS:
+                allowed, category, notes = _material_options(
+                    names, field, filter_group=key == "materials" and fact.authority == Authority.USER_BOUNDED,
+                )
+                authority = Authority.USER_BOUNDED if category else fact.authority
+            else:
+                allowed = {_oil_id(name, oils) for name in names}
+                notes = ["Directory IDs: " + ", ".join(sorted(allowed))]
+                authority = fact.authority
+            variants.append((authority, allowed, f"{_origin(fact.source)}; " + "; ".join(notes)))
+        if variants:
+            allowed = set.intersection(*(values for _, values, _ in variants))
+            if not allowed:
+                raise DesignInputError(f"User material permissions conflict for {field}")
+            authority = (Authority.USER_FIXED if any(item[0] == Authority.USER_FIXED for item in variants)
+                         else Authority.USER_BOUNDED)
+            source = "; ".join(item[2] for item in variants)
+        else:
+            authority, allowed = Authority.AGENT_DECIDED, set()
+            source = (f"Unspecified; model may use {REFERENCE_PROFILE}" if field in _SUPPORT
+                      else "Unspecified or delegated; the agent may select from the applicable directory")
+        choices[field] = RouteChoice(authority=authority, source=source, allowed_values=tuple(sorted(allowed)))
+    for field in _REFERENCE_FIT:
+        choices[field] = RouteChoice(authority=Authority.AGENT_DECIDED, source=REFERENCE_PROFILE)
+    return choices
+
+
+def _fit_choices(brief: RequirementBrief, proposal: DesignProposal):
+    by_field = {item.field: item for item in proposal.fit_inputs}
+    if len(by_field) != len(proposal.fit_inputs):
+        raise DesignInputError("Duplicate user fit inputs")
+    choices = {}
+    for field, key in _FIT_CHOICES.items():
+        fact = brief.design_choices.get(key)
+        parsed = by_field.get(field)
+        if not fact or fact.authority == Authority.AGENT_DECIDED:
+            if parsed:
+                raise DesignInputError(f"Cannot compile asserted user fit for {field}: {parsed.reason}")
+            continue
+        if (fact.authority != Authority.USER_FIXED or not fact.selection or parsed is None or parsed.value is None
+                or parsed.quote not in fact.selection or parsed.quote not in fact.source.message):
+            reason = parsed.reason if parsed else "no uniquely sourced, fixed numerical input"
+            raise DesignInputError(f"Cannot compile user fit for {field}: {_origin(fact.source)}; {reason}")
+        readings = _numbers(fact.selection)
+        if len(readings) != 1:
+            raise DesignInputError(f"Cannot compile user fit for {field}: expected one explicit value with units")
+        value, unit = readings[0]
+        if field == "room_temperature_c":
+            scales = {"degC": 1.0, "°C": 1.0, "C": 1.0}
+        else:
+            scales = {"um": 1.0, "µm": 1.0, "μm": 1.0, "mm": 1000.0}
+        if unit not in scales or not isclose(parsed.value, value * scales[unit], rel_tol=1e-10, abs_tol=1e-9):
+            raise DesignInputError(f"Cannot compile user fit for {field}: value or unit conflicts with the source")
+        choices[field] = RouteChoice(authority=Authority.USER_FIXED, allowed_values=(value * scales[unit],),
+                                     source=f"{_origin(fact.source)}; {parsed.reason}")
+    return choices
+
+
+def route_config(task: DesignTaskBrief, proposal: RouteProposal, oils: dict) -> RouteConfig:
+    values = {}
+    for field in _MATERIAL_PARTS:
+        choice = task.route_choices[field]
+        selected = proposal.materials.get(field)
+        if selected is None and choice.authority == Authority.USER_FIXED:
+            selected = choice.allowed_values[0]
+        if selected is None and field in _SUPPORT:
+            selected = "material:C45-OVAKO"
+        if selected is None:
+            raise DesignInputError(f"Route lacks {field}")
+        values[field] = _material(selected, field, user=False)[0]
+    values["lubricant_id"] = _oil_id(proposal.lubricant_id, oils)
+    for field, reference in _REFERENCE_FIT.items():
+        value = getattr(proposal, field)
+        choice = task.route_choices[field]
+        if value is None:
+            value = choice.allowed_values[0] if choice.authority == Authority.USER_FIXED else reference
+        values[field] = value
+    for field in get_args(_ROUTE_BASIS_FIELDS):
+        value = values[field]
+        reference = "material:C45-OVAKO" if field in _SUPPORT else _REFERENCE_FIT[field]
+        if (value != reference and task.route_choices[field].authority != Authority.USER_FIXED
+                and field not in proposal.configuration_basis):
+            raise DesignInputError(f"Non-reference {field} needs a configuration basis")
+    return RouteConfig.model_validate(values)
+
+
+def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_sources):
+    objectives = []
+    if proposal.life_metric not in LIFE_METRICS:
+        raise DesignInputError("Select a single supported lifetime model before comparing routes")
+    for candidate in proposal.objectives:
+        metric = proposal.life_metric if candidate.metric == "life_h" else candidate.metric
+        if metric in LIFE_METRICS and metric != proposal.life_metric:
+            raise DesignInputError("Lifetime objectives and constraints must use the declared lifetime model")
+        if metric not in (*_GEOMETRY_OBJECTIVES, *RESEARCH_OBJECTIVES):
+            raise DesignInputError(f"Unsupported objective: {metric}")
+        if candidate.preference_index >= len(brief.preferences):
+            raise DesignInputError("Objective does not cite an original preference")
+        if candidate.aggregation == "TIME_WEIGHTED" and (
+            metric != "power_loss_w" or any(case.duty_weight is None for case in cases)
+            or not isclose(sum(case.duty_weight for case in cases), 1.0, abs_tol=1e-9)
+        ):
+            raise DesignInputError("Time-weighted power requires complete verified user weights")
+        source = brief.preferences[candidate.preference_index]
+        objectives.append(ObjectiveTerm(
+            metric=metric, direction=candidate.direction, target_case_id=candidate.case_id,
+            case_aggregation=candidate.aggregation, scope="RESEARCH" if metric in RESEARCH_OBJECTIVES else "ENGINEERING",
+            preference_source=f"{_origin(source.source)}; {candidate.reason}",
+        ))
+    mapping = {
+        "life_h": (proposal.life_metric, "h", "h", 1, True),
+        "power_loss_w": ("power_loss_w", "W", "W", 1, True),
+        "peak_contact_stress_mpa": ("peak_contact_stress_mpa", "MPa", "MPa", 1, True),
+        "working_clearance_mm": ("working_clearance_m", "mm", "m", 0.001, True),
+        "bearing_temperature_limit_c": ("steady_bearing_temperature_c", "degC", "degC", 1, False),
+        "min_film_thickness_mm": ("min_film_thickness_mm", "mm", "mm", 1, False),
+        "load_capacity_n": ("load_capacity_n", "N", "N", 1, False),
+    }
+    constraints = []
+    # The model never decides whether to include a user's hard requirement.
+    for index, requirement in enumerate(brief.quantitative_requirements, start=1):
+        metric, source_unit, unit, scale, measurable = mapping[requirement.metric]
+        if not requirement.limit.has_number or requirement.limit.unit != source_unit:
+            raise DesignInputError(f"Hard requirement {index} is missing a valid {source_unit} threshold")
+        if requirement.metric == "life_h":
+            quote = (requirement.limit.source.quote or requirement.limit.source.message).casefold()
+            methods = (("current lp", "current_lp"), ("gz", "gz"), ("tallian", "tallian"), ("stle", "stle"))
+            basic = "_basic_" in metric
+            if (any(re.search(rf"(?<![a-z0-9]){label}(?![a-z0-9])", quote) and token not in metric
+                    for label, token in methods)
+                    or ("修正寿命" in quote and basic) or ("基本寿命" in quote and not basic)):
+                raise DesignInputError("The proposed fatigue model conflicts with the user's lifetime threshold")
+        applicable = "ALL_CASES" if requirement.case is None else case_sources.get(requirement.case)
+        if not applicable:
+            raise DesignInputError(f"Hard requirement {index} names an unresolved operating case")
+        lo, hi = requirement.limit.bounds()
+        for label, operator, number in (("lower", ">=", lo), ("upper", "<=", hi)):
+            if number is not None:
+                constraints.append(ConstraintSpec(
+                    constraint_id=f"user-{index}-{label}", metric=metric, unit=unit, operator=operator,
+                    threshold=number * scale, applicable_cases=applicable, verifiable_by_robas=measurable,
+                    scope="RESEARCH" if measurable else "ENGINEERING",
+                    source=f"{_origin(requirement.limit.source)}; original {requirement.metric} {operator} "
+                           f"{number:g} {source_unit}; "
+                           + ("RoBAS model correspondence only" if measurable else "unverified requirement"),
+                ))
+    covered = {entry.preference_index for entry in proposal.objectives}
+    valid_ids = {constraint.constraint_id for constraint in constraints}
+    for treatment in proposal.preference_treatments:
+        if treatment.preference_index >= len(brief.preferences):
+            raise DesignInputError("Preference treatment does not cite an original preference")
+        if treatment.kind == "CONSTRAINT":
+            if not treatment.constraint_ids or not set(treatment.constraint_ids) <= valid_ids:
+                raise DesignInputError("Preference treatment must cite compiled constraint IDs")
+        elif treatment.constraint_ids:
+            raise DesignInputError("Only a constraint treatment may cite constraint IDs")
+        if treatment.kind == "OBJECTIVE" and not any(
+            obj.preference_index == treatment.preference_index for obj in proposal.objectives
+        ):
+            raise DesignInputError("Objective treatment must cite a preference with a compiled objective")
+        covered.add(treatment.preference_index)
+    missing = set(range(len(brief.preferences))) - covered
+    if missing:
+        raise DesignInputError(f"Uncovered user optimization preferences: {sorted(missing)}")
+    return PerformanceRequirements(user_preferences=tuple(p.text for p in brief.preferences),
+                                   objectives=tuple(objectives), constraints=tuple(constraints))
+
+
+def compile_task(brief: RequirementBrief, proposal: DesignProposal, oils: dict) -> DesignTaskBrief:
+    cases, ranges, case_sources = operating_cases(brief, proposal)
+    task = DesignTaskBrief(
+        task_id=brief_identity(brief), envelope_specs=_envelope(brief, proposal), internal_specs=_internal(brief),
+        operating_cases=cases, operating_ranges=ranges,
+        route_choices=_route_choices(brief, oils) | _fit_choices(brief, proposal),
+        performance_requirements=_performance(brief, proposal, cases, case_sources),
+    )
+    build_engineering_space(task)
+    return task

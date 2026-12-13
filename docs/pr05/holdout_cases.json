@@ -1,0 +1,28 @@
+[
+  {
+    "id": "G01-centrifuge-drive",
+    "message": "想给小型离心机传动端配个深沟球轴承。轴颈45毫米，孔径就定45；外径允许95到105毫米，宽25到29毫米。内圈3800到4400转每分钟，外圈固定；每只轴承承受径向3200牛、轴向600牛。机房约38度，供油52摄氏度。材料整组可以从常规轴承钢和陶瓷里选，具体哪个部件用哪种由设计判断。油润滑，VG32和VG46都能用。希望省功耗也少占空间。整套轴承稳态温度不能高于94摄氏度，运行功耗最高650瓦。",
+    "seed": 419,
+    "samples_per_route": 2,
+    "max_coarse_proposals": 160,
+    "max_stage_proposals": 100,
+    "max_stage_evaluations": 1,
+    "fixed_bore_mm": 45,
+    "objectives": ["power_loss_w", "envelope_volume_mm3"],
+    "hard_metrics": {"power_loss_w": 650, "steady_bearing_temperature_c": 94},
+    "whole_material_authorization": true
+  },
+  {
+    "id": "G02-pallet-roller",
+    "message": "托盘搬运线的重载辊要换深沟球轴承，孔径40毫米不动，外径90毫米，允许宽24到27毫米。内圈每分钟900转，外圈压紧不转。每个座平时径向5600牛，轴向850牛。现场空气31摄氏度，进油口测到49摄氏度。内外圈材料锁定GCr15，球材你们决定，油润滑只用VG46。优先想把峰值接触应力压低，同时希望寿命长。基本寿命不得低于30小时，峰值接触应力不得超过2350兆帕。",
+    "seed": 541,
+    "samples_per_route": 2,
+    "max_coarse_proposals": 160,
+    "max_stage_proposals": 100,
+    "max_stage_evaluations": 1,
+    "fixed_bore_mm": 40,
+    "objectives": ["peak_contact_stress_mpa", "life"],
+    "hard_metrics": {"life": 30, "peak_contact_stress_mpa": 2350},
+    "whole_material_authorization": false
+  }
+]

@@ -1,6 +1,7 @@
 """DGB legal domains and deterministic, bounded coarse sampling."""
 
 from collections import Counter
+from collections.abc import Callable
 from math import nextafter
 from random import Random
 
@@ -302,7 +303,8 @@ def _draw(space: GeometrySpace, rng: Random, midpoint: bool) -> CandidateParamet
     return CandidateParameters.model_validate(values)
 
 
-def coarse_sample(problem: RouteOptimizationProblem) -> SampleBatch:
+def coarse_sample(problem: RouteOptimizationProblem, *,
+                  proposal: Callable[[GeometrySpace, Random], CandidateParameters] | None = None) -> SampleBatch:
     """Draw a reproducible small batch. Failure to sample is not an emptiness proof."""
     problem.check_consistency()
     if problem.route.route_status != "ACTIVE":
@@ -321,7 +323,14 @@ def coarse_sample(problem: RouteOptimizationProblem) -> SampleBatch:
             space = problem.omega_hard
             space_used = "OMEGA_HARD"
             notes.append("No legal sample found in the recommended box; tried the legal domain")
-        candidate = _draw(space, rng, midpoint=attempt == 0)
+        try:
+            candidate = proposal(space, rng) if proposal is not None else _draw(space, rng, midpoint=attempt == 0)
+        except DGBGeometryError as exc:
+            rejected[exc.code] += 1
+            continue
+        except DesignSpaceError:
+            rejected["NO_CONDITIONAL_PROPOSAL"] += 1
+            continue
         identity = tuple(candidate.model_dump().values())
         if identity in candidates:
             rejected["DUPLICATE"] += 1
