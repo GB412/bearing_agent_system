@@ -46,9 +46,12 @@ _ALIASES.update({
     "转/分": "rpm", "转": "rpm", "千牛": "kN", "牛顿": "N", "牛": "N", "瓦": "W",
     "毫米": "mm", "厘米": "cm", "米": "m", "微米": "um", "μm": "um", "小时": "h", "兆帕": "MPa",
 })
+_NUMERAL_VALUES = dict(zip("零一二三四五六七八九", range(10), strict=True)) | {
+    "〇": 0, "两": 2, "十": 10, "百": 100, "千": 1_000, "万": 10_000, "亿": 100_000_000,
+}
 _NUMBER = re.compile(
     r"(?<![A-Za-z0-9.])(?P<value>[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)"
-    r"(?:[eE][+-]?[0-9]+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿]+)"
+    rf"(?:[eE][+-]?[0-9]+)?[万亿]?|[{''.join(_NUMERAL_VALUES)}]+)"
     r"\s*(?:(?P<unit>" + "|".join(map(re.escape, sorted(_ALIASES, key=len, reverse=True)))
     + r")(?![A-Za-z]))?"
 )
@@ -121,10 +124,10 @@ def _read_number(token: str) -> float:
         pass
     if token[-1] in "万亿":
         try:
-            return float(token[:-1]) * unicodedata.numeric(token[-1])
+            return float(token[:-1]) * _NUMERAL_VALUES[token[-1]]
         except ValueError:
             pass
-    digits = [unicodedata.numeric(char) for char in token]
+    digits = [_NUMERAL_VALUES[char] for char in token]
     if max(digits) < 10:
         return float("".join(str(int(digit)) for digit in digits))
     total = section = 0.0
