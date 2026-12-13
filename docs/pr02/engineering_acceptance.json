@@ -57,13 +57,13 @@
         },
         "envelope_volume_mm3": {
           "role": "DERIVED_PARAMETER",
-          "value": 256589.5799819464,
+          "value": 203575.20395261858,
           "unit": "mm³",
           "status": "VALID",
           "use": "GEOMETRY",
           "source": "robas-dgb-c0-source-v2",
-          "aggregation": "pi / 4 × effective outside diameter² × effective width",
-          "limitation": "Bounding-cylinder volume, including the bore and empty regions",
+          "aggregation": "pi / 4 × (effective outside diameter² − effective bore²) × effective width",
+          "limitation": "Annular envelope including internal spaces within the annulus",
           "line": null,
           "contact": null
         },
@@ -416,7 +416,7 @@
           "contact": null
         }
       },
-      "run": "runs/run-3a8a5a14173f4177a3bc20fef926c687"
+      "run": "runs/run-db7c1341c0a74b679a0eaa7647fa8a05"
     },
     "hybrid": {
       "density_echo_kg_m3": [
@@ -472,13 +472,13 @@
         },
         "envelope_volume_mm3": {
           "role": "DERIVED_PARAMETER",
-          "value": 256589.5799819464,
+          "value": 203575.20395261858,
           "unit": "mm³",
           "status": "VALID",
           "use": "GEOMETRY",
           "source": "robas-dgb-c0-source-v2",
-          "aggregation": "pi / 4 × effective outside diameter² × effective width",
-          "limitation": "Bounding-cylinder volume, including the bore and empty regions",
+          "aggregation": "pi / 4 × (effective outside diameter² − effective bore²) × effective width",
+          "limitation": "Annular envelope including internal spaces within the annulus",
           "line": null,
           "contact": null
         },
@@ -831,7 +831,7 @@
           "contact": null
         }
       },
-      "run": "runs/run-4e71907c7c7c4e968b932f665caff30e"
+      "run": "runs/run-7ca0fa44a0bf45039a6272de0724607f"
     },
     "m50": {
       "density_echo_kg_m3": [
@@ -887,13 +887,13 @@
         },
         "envelope_volume_mm3": {
           "role": "DERIVED_PARAMETER",
-          "value": 256589.5799819464,
+          "value": 203575.20395261858,
           "unit": "mm³",
           "status": "VALID",
           "use": "GEOMETRY",
           "source": "robas-dgb-c0-source-v2",
-          "aggregation": "pi / 4 × effective outside diameter² × effective width",
-          "limitation": "Bounding-cylinder volume, including the bore and empty regions",
+          "aggregation": "pi / 4 × (effective outside diameter² − effective bore²) × effective width",
+          "limitation": "Annular envelope including internal spaces within the annulus",
           "line": null,
           "contact": null
         },
@@ -1246,7 +1246,7 @@
           "contact": null
         }
       },
-      "run": "runs/run-4f2c42c4e4ea41b1a52c79b1ae4859f9"
+      "run": "runs/run-a5832014c1d647898f0c98ab96fe81b1"
     }
   },
   "kappa": {
@@ -1296,26 +1296,26 @@
     "pareto": {
       "FULLY_VERIFIED_FEASIBLE": [],
       "CONDITIONALLY_FEASIBLE": [
-        "m50:fa1adb8e1007352e5e5915e71886084788c4eea1b36456b3a2e4eea3d4cc598b",
-        "m50:6c30ace10cc901e3b88299c5e6f8be342755ca00d7b8259e96e8f016d4a06c2c"
+        "m50:f38e0f6fff55b5d6894a69bfe9193488a55778af8909df0ab0e6209efd1786cd",
+        "m50:634f17e60f96482130324bb16212446d7674179675690f2d1841604319043b05"
       ]
     }
   },
   "cross_entry": {
     "cache": "HIT",
     "data_sha256": "c1ed80b6ce383ca31bdcbd415a0b800f10523768a21c9037a6ee7f31a429c693",
-    "request": "runs/run-78a90f32cd794e0e95283622dc990d6a"
+    "request": "runs/run-6dbaf39d20f54d86bd5bcc52897d3a27"
   },
   "legacy_408": [
     {
       "exit_code": 408,
       "cache": "MISS",
-      "run": "runs/run-68e675c856e44a168126f4ce6cce3d4c"
+      "run": "runs/run-944cec0fd8b245b2bbc4c9b49d1c7f7c"
     },
     {
       "exit_code": 408,
       "cache": "MISS",
-      "run": "runs/run-87a9a21d627649a38bba3eb17201a26b"
+      "run": "runs/run-f524362bae014f1b987941770ff1d623"
     }
   ],
   "legacy_baseline_byte_hash_match": true,
@@ -1345,12 +1345,12 @@
       "bytes": 17730
     },
     "legacy-baseline/solver_probe_report.json": {
-      "sha256": "11560f03125a35212c21b80e82715a36207ebcb10facee3ff220004849670854",
-      "bytes": 1567
+      "sha256": "94d9575b46b00d225cfa9344847a6db0a1e453377a368f299830e2cf5f3c4f1e",
+      "bytes": 1564
     },
     "legacy-baseline/evaluation.json": {
-      "sha256": "dd333d53126fe29f06ceb15fb2588abf0a6aa9601fe9dab8c69268e0c4075704",
-      "bytes": 4332
+      "sha256": "8314d8c2d23c019d8ea222c08ab9906db22e7032c76783d3e6b76a6f9a679990",
+      "bytes": 4325
     },
     "all-steel-nominal/DATA.txt": {
       "sha256": "c1ed80b6ce383ca31bdcbd415a0b800f10523768a21c9037a6ee7f31a429c693",
@@ -1373,12 +1373,12 @@
       "bytes": 21176
     },
     "all-steel-nominal/solver_probe_report.json": {
-      "sha256": "2ba31aa284bb26c1b20c195cd966e06ee78bc7c10977ff81c7556dd2dc15b63c",
-      "bytes": 1568
+      "sha256": "abdc024a9955852181d3be70a2f73996cd4d2eb658f01585d29a0f19486e071c",
+      "bytes": 1564
     },
     "all-steel-nominal/evaluation.json": {
-      "sha256": "2cb15ea3f5b18db22592a989b780ea515e42e4ff2b4ea265f43b5a9ee14391b2",
-      "bytes": 4275
+      "sha256": "d86d30c73b248a1f0b787eacfc3d965837858ff5d7e1590de07a8660c74a4584",
+      "bytes": 4267
     },
     "all-steel-nominal/physical_point.json": {
       "sha256": "66ff8d10f042cf31c2e39bb0cb188ef35b23464ebd708926043f83f53e850ff0",
@@ -1405,12 +1405,12 @@
       "bytes": 21010
     },
     "hybrid-nominal/solver_probe_report.json": {
-      "sha256": "4c55945f4bc01cd922400f8c1c7e13e54ecd598f06b087e1237fa7cf1433441e",
-      "bytes": 1568
+      "sha256": "7c57a2d645f46bf1a4496ee55bd6d4cc61e9a7c5d287ca650dc515924ac8ed63",
+      "bytes": 1565
     },
     "hybrid-nominal/evaluation.json": {
-      "sha256": "3515c4860451b684a8835d059e20f6f06417ee29c5d8963e5336cadfb72e0c93",
-      "bytes": 4270
+      "sha256": "8206bd2ed0fef4e4ea1a141916c876a6a6726114ba54ac3adf05c72c7f219b3c",
+      "bytes": 4263
     },
     "hybrid-nominal/physical_point.json": {
       "sha256": "d19d60bfa6b0ed56570edaa04fbb235a4fca73d5b71d2f37953494cb61f851ad",
@@ -1437,12 +1437,12 @@
       "bytes": 25742
     },
     "m50-nominal/solver_probe_report.json": {
-      "sha256": "af692c1be5343eaa04ca17189e15368c7f04500079d333e0b47904f1897845a1",
-      "bytes": 1569
+      "sha256": "3ebf69b90006022e707af93e9963d4080d7cfc7f9c6afadbd9329ab3c758d085",
+      "bytes": 1565
     },
     "m50-nominal/evaluation.json": {
-      "sha256": "a825dfafcdb8dfc2ffe342b9e926bf0bf58570edf01c66cedc885ab69959163c",
-      "bytes": 4278
+      "sha256": "f24534f4783d577a5f1d7e51b1ff1c7e1e51f09a76bebf1447359470e09143c5",
+      "bytes": 4270
     },
     "m50-nominal/physical_point.json": {
       "sha256": "2f841b16b89160bc2c48b5ba8c6ce4fd8b87ee91f6b52fc82cdfaf47228f45b7",
@@ -1461,8 +1461,8 @@
       "bytes": 21160
     },
     "cross-entry-cache-hit/evaluation.json": {
-      "sha256": "d60e74b5854ccd7d5aed15a4e444023242d6f73ba3acd03e34e125323b827369",
-      "bytes": 4275
+      "sha256": "5dcb805df9b7574843bc3aeffb71655e5354a038af198361010e774ca43be39f",
+      "bytes": 4267
     },
     "legacy-408-1/DATA.txt": {
       "sha256": "c6838f525d4a671a2c0aed613f4ae22a5ade181cd5f065b584c150a26c484ad0",
@@ -1473,7 +1473,7 @@
       "bytes": 24016
     },
     "legacy-408-1/process.log": {
-      "sha256": "6fdbdf89d5c53bbd610664e311d09e4f2173acb77521e942a9a95b65c0f0a589",
+      "sha256": "1064d84ebc0546654446b573a8b247b7567d8e556f1b111d36ef669373b7c1ed",
       "bytes": 1250
     },
     "legacy-408-1/input_manifest.json": {
@@ -1481,12 +1481,12 @@
       "bytes": 17931
     },
     "legacy-408-1/solver_probe_report.json": {
-      "sha256": "b886d3aa9a1fd1fb9697c16ffc5c5f64273de22ae088805708080db5b422b96c",
-      "bytes": 1391
+      "sha256": "1f94d4fde6fd14c4c0cd10647ab444242d445b6e246c1e46d87f62044d108c3a",
+      "bytes": 1387
     },
     "legacy-408-1/evaluation.json": {
-      "sha256": "bcdbcbc8d92b0922e2631b90e36bd183c3892503f06557bca068ca341a3f72aa",
-      "bytes": 909
+      "sha256": "13d0f38c2a22794a8f0917c00c95e171682824fc6b0e8ab3b09f759368d3fdae",
+      "bytes": 901
     },
     "legacy-408-2/DATA.txt": {
       "sha256": "c6838f525d4a671a2c0aed613f4ae22a5ade181cd5f065b584c150a26c484ad0",
@@ -1497,7 +1497,7 @@
       "bytes": 24016
     },
     "legacy-408-2/process.log": {
-      "sha256": "6fdbdf89d5c53bbd610664e311d09e4f2173acb77521e942a9a95b65c0f0a589",
+      "sha256": "1064d84ebc0546654446b573a8b247b7567d8e556f1b111d36ef669373b7c1ed",
       "bytes": 1250
     },
     "legacy-408-2/input_manifest.json": {
@@ -1505,13 +1505,13 @@
       "bytes": 17931
     },
     "legacy-408-2/solver_probe_report.json": {
-      "sha256": "543a5c5137732021afc586bfc6c9ce541f26af245d1b9dcf5b0c7a668b0e494d",
-      "bytes": 1391
+      "sha256": "3361d975489346a7585a5687ce4f9c2e261fc428fd2fad8968ae9c369646d8af",
+      "bytes": 1387
     },
     "legacy-408-2/evaluation.json": {
-      "sha256": "2f76b1c4c88b69813b10f13ac24fadcbf1293e426f0aaad4787e56ae2d590449",
-      "bytes": 909
+      "sha256": "829a570a829e059113b6f62bde8f5dbe935b1b75260e782bee46500da7185b79",
+      "bytes": 901
     }
   },
-  "evidence_archive_sha256": "50bad6a3c88103d22f2f7abbc7c4855ffb95bbc63d2d3b0124afd559c644e5ac"
+  "evidence_archive_sha256": "326e7efc7fc8e9d85a4f8f4f5f3833c57c8a0281635004abac467fd15cd1e5b1"
 }

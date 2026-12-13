@@ -4,7 +4,7 @@ from collections import Counter
 from math import nextafter
 from random import Random
 
-from pydantic import Field, PositiveInt, model_validator
+from pydantic import Field, PositiveInt, PrivateAttr, model_validator
 
 from .design_task import (
     CANDIDATE_FIELDS,
@@ -63,6 +63,34 @@ class RouteOptimizationProblem(TaskModel):
     recommendation_notes: tuple[str, ...]
     recommendation_source: Text
     stage_control: StageControl
+    _task_at_construction: str | None = PrivateAttr(default=None)
+
+    @model_validator(mode="after")
+    def verify_domains(self):
+        task_json = self.task.model_dump_json()
+        if self._task_at_construction is not None and task_json != self._task_at_construction:
+            raise DesignSpaceError("Task changed after problem construction; build a new problem")
+        task = (DesignTaskBrief.model_validate_json(task_json)
+                if self._task_at_construction is None else self.task)
+        route = TechnicalRoute.model_validate(self.route.model_dump())
+        hard, initial, _ = _problem_spaces(task, route, self.omega_llm)
+        if self.omega_hard != hard or self.omega_init != initial:
+            raise DesignSpaceError("Problem spaces differ from the task and recommendation")
+        self._task_at_construction = task_json
+        return self
+
+    def check_consistency(self) -> None:
+        if self._task_at_construction is None:
+            raise DesignSpaceError("Problem must be validated before use")
+        self.verify_domains()
+
+    @classmethod
+    def restore(cls, snapshot: dict, *, task: DesignTaskBrief) -> "RouteOptimizationProblem":
+        """Restore a saved problem against its independently supplied task."""
+        problem = cls.model_validate(snapshot)
+        if problem.task != task:
+            raise DesignSpaceError("Saved problem differs from the authoritative task")
+        return problem
 
 
 class SampleBatch(TaskModel):
@@ -82,6 +110,10 @@ def approve_soft_bound(
     spec = specs[field]
     if spec.authority != Authority.USER_SOFT_BOUND:
         raise DesignSpaceError(f"{field} is not a user soft bound")
+    if not interval.encloses(spec):
+        raise DesignSpaceError(f"{field}: approval must preserve the existing permitted interval")
+    if spec.absolute_bounds is not None and not spec.absolute_bounds.encloses(interval):
+        raise DesignSpaceError(f"{field}: proposed soft bounds exceed the absolute bounds")
     revised = VariableSpec(
         **(spec.model_dump() | interval.model_dump() | {"source": approval_source})
     )
@@ -112,11 +144,9 @@ def _domain(space: GeometrySpace, field: GeometryField, lower: float, upper: flo
     space.bounds[field] = bounds
 
 
-def build_route_problem(
-    task: DesignTaskBrief, route: TechnicalRoute, *,
-    omega_llm: dict[GeometryField, Interval], recommendation_source: str, stage_control: StageControl,
-) -> RouteOptimizationProblem:
-    """Construct legal and recommended mixed-variable domains without an LLM."""
+def _problem_spaces(
+    task: DesignTaskBrief, route: TechnicalRoute, omega_llm: dict[GeometryField, Interval],
+) -> tuple[GeometrySpace, GeometrySpace, tuple[str, ...]]:
     for name, value in route.discrete_config.model_dump().items():
         allowed = task.route_choices[name].allowed_values
         if allowed and value not in allowed:
@@ -143,9 +173,18 @@ def build_route_problem(
             _domain(initial, field, proposal.lower, proposal.upper)
         except DesignSpaceError as exc:
             notes.append(f"{exc}; retained legal domain for {field}")
+    return hard, initial, tuple(notes)
+
+
+def build_route_problem(
+    task: DesignTaskBrief, route: TechnicalRoute, *,
+    omega_llm: dict[GeometryField, Interval], recommendation_source: str, stage_control: StageControl,
+) -> RouteOptimizationProblem:
+    """Construct legal and recommended mixed-variable domains without an LLM."""
+    hard, initial, notes = _problem_spaces(task, route, omega_llm)
     return RouteOptimizationProblem(
         task=task, route=route, omega_hard=hard, omega_llm=omega_llm, omega_init=initial,
-        recommendation_source=recommendation_source, recommendation_notes=tuple(notes),
+        recommendation_source=recommendation_source, recommendation_notes=notes,
         stage_control=stage_control,
     )
 
@@ -195,6 +234,7 @@ def _draw(space: GeometrySpace, rng: Random, midpoint: bool) -> CandidateParamet
 
 def coarse_sample(problem: RouteOptimizationProblem) -> SampleBatch:
     """Draw a reproducible small batch. Failure to sample is not an emptiness proof."""
+    problem.check_consistency()
     if problem.route.route_status != "ACTIVE":
         raise DesignSpaceError("Coarse sampling requires an active route")
     control = problem.stage_control

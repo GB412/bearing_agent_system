@@ -31,7 +31,7 @@ from .robas_solve import evaluate_dgb_point
 from .robas_solver import SolverProbeError
 
 Qualification = Literal["FULLY_VERIFIED_FEASIBLE", "CONDITIONALLY_FEASIBLE",
-                        "INFEASIBLE", "UNVERIFIED", "CALCULATION_INVALID"]
+                        "INFEASIBLE", "UNVERIFIED", "CALCULATION_INVALID", "OBJECTIVES_UNAVAILABLE"]
 CheckState = Literal["PASS", "FAIL", "UNVERIFIED"]
 _CHECK_PRIORITY = {"PASS": 0, "UNVERIFIED": 1, "FAIL": 2}
 
@@ -79,6 +79,7 @@ class ObjectiveValue(TaskModel):
 
 class CandidateVerificationResult(TaskModel):
     candidate_id: str
+    evaluation_id: str
     route_id: str
     task_signature: str
     candidate: CandidateParameters
@@ -87,6 +88,7 @@ class CandidateVerificationResult(TaskModel):
     qualification: Qualification
     engineering_feasibility: Literal["TASK_CONSTRAINTS_VERIFIED", "FAILED", "UNVERIFIED"]
     objectives: tuple[ObjectiveValue, ...]
+    objectives_complete: bool
     geometry_error: str | None = None
 
 
@@ -212,17 +214,25 @@ def _run_case(problem: RouteOptimizationProblem, candidate: CandidateParameters,
     )
 
 
-def _signature(model: TaskModel) -> str:
-    return sha256(json.dumps(model.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()
+def _signature(values: dict) -> str:
+    return sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
 
 def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidateParameters,
                        settings: PhysicalRunSettings, *,
                        full_evidence: bool = False) -> CandidateVerificationResult:
     """Evaluate a candidate. Research thresholds never certify physical performance."""
+    problem.check_consistency()
     task = problem.task
     requirements = task.performance_requirements
-    identity = f"{problem.route.route_id}:{_signature(candidate)}"
+    route = problem.route
+    config_signature = _signature({
+        "route_config": route.discrete_config.model_dump(mode="json"),
+        "candidate": candidate.model_dump(mode="json"),
+    })
+    candidate_id = f"{route.route_id}:{config_signature}"
+    task_signature = _signature(task.model_dump(mode="json"))
+    evaluation_id = _signature({"candidate_id": candidate_id, "task_signature": task_signature})
     try:
         geometry = checked_geometry(candidate, problem.omega_hard)
     except (DGBGeometryError, DesignSpaceError) as exc:
@@ -261,23 +271,29 @@ def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidatePa
     else:
         engineering_feasibility = "UNVERIFIED"
 
+    case_results = tuple(cases)
+    objectives = tuple(_objective(term, case_results, task.operating_cases)
+                       for term in requirements.objectives)
+    objectives_complete = bool(objectives) and all(obj.value is not None for obj in objectives)
     if geometry_error or "FAIL" in check_states.values():
         qualification = "INFEASIBLE"
     elif any(case.state == "INVALID" for case in cases):
         qualification = "CALCULATION_INVALID"
     elif not any(case.state == "EVALUATED" for case in cases):
         qualification = "UNVERIFIED"
+    elif not objectives_complete:
+        qualification = "OBJECTIVES_UNAVAILABLE"
     elif (all(case.state == "EVALUATED" for case in cases) and checks
           and all(check.state == "PASS" and check.scope == "ENGINEERING" for check in checks)):
         qualification = "FULLY_VERIFIED_FEASIBLE"
     else:
         qualification = "CONDITIONALLY_FEASIBLE"
     return CandidateVerificationResult(
-        candidate_id=identity, route_id=problem.route.route_id, task_signature=_signature(task),
-        candidate=candidate, cases=tuple(cases), check_states=check_states, qualification=qualification,
+        candidate_id=candidate_id, evaluation_id=evaluation_id, route_id=route.route_id,
+        task_signature=task_signature, candidate=candidate, cases=case_results,
+        check_states=check_states, qualification=qualification,
         engineering_feasibility=engineering_feasibility, geometry_error=geometry_error,
-        objectives=tuple(_objective(term, tuple(cases), task.operating_cases)
-                         for term in requirements.objectives),
+        objectives=objectives, objectives_complete=objectives_complete,
     )
 
 
@@ -289,7 +305,8 @@ def pareto_fronts(results: tuple[CandidateVerificationResult, ...]) -> dict[str,
     for qualification in ("FULLY_VERIFIED_FEASIBLE", "CONDITIONALLY_FEASIBLE"):
         vectors = {}
         for result in results:
-            if result.qualification != qualification or any(obj.value is None for obj in result.objectives):
+            if (result.qualification != qualification or not result.objectives_complete
+                    or any(obj.value is None for obj in result.objectives)):
                 continue
             vectors[result.candidate_id] = tuple(
                 obj.value if obj.objective.direction == "MIN" else -obj.value

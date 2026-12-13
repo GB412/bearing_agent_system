@@ -1,4 +1,5 @@
 import json
+from math import pi
 
 import pytest
 from pydantic import ValidationError
@@ -6,6 +7,7 @@ from pydantic import ValidationError
 from bearing_agent_system import engineering_evaluation as evaluation
 from bearing_agent_system.design_space import (
     DesignSpaceError,
+    RouteOptimizationProblem,
     approve_soft_bound,
     build_route_problem,
     checked_geometry,
@@ -35,7 +37,10 @@ def _rebuild(problem, **updates):
 def test_space_preserves_soft_limit_and_authorized_expansion():
     task = gearbox_task()
     data = task.model_dump(mode="json")
-    data["envelope_specs"]["D_mm"].update(lower=98, upper=100)
+    data["envelope_specs"]["D_mm"].update(
+        lower=98, upper=100, absolute_bounds={"lower": 98, "upper": 112},
+    )
+    data["performance_requirements"]["constraints"][0]["threshold"] = 112
     original = DesignTaskBrief.model_validate(data)
     before = route_problem(original, "all-steel")
     wider = approve_soft_bound(original, "D_mm", Interval(lower=98, upper=112),
@@ -44,9 +49,16 @@ def test_space_preserves_soft_limit_and_authorized_expansion():
     assert before.omega_hard.bounds["D_mm"] == Interval(lower=98, upper=100)
     assert after.omega_hard.bounds["D_mm"] == Interval(lower=98, upper=112)
     assert after.omega_init.bounds["D_mm"] == Interval(lower=107, upper=110)
+    assert after.task.envelope_specs["D_mm"].absolute_bounds == Interval(lower=98, upper=112)
     assert any("retained legal domain" in note for note in before.recommendation_notes)
     with pytest.raises(DesignSpaceError, match="not a user soft bound"):
         approve_soft_bound(task, "d_mm", Interval(lower=49, upper=52), approval_source="test")
+    with pytest.raises(DesignSpaceError, match="exceed the absolute bounds"):
+        approve_soft_bound(original, "D_mm", Interval(lower=98, upper=113),
+                           approval_source="Request exceeds the installation limit")
+    data["envelope_specs"]["D_mm"]["upper"] = 113
+    with pytest.raises(ValidationError, match="exceed the absolute bounds"):
+        DesignTaskBrief.model_validate(data)
 
 
 def test_permissions_and_operating_ranges_are_independent():
@@ -92,6 +104,40 @@ def test_integer_domain_rounded_locks_and_geometry_fallback():
     assert batch == coarse_sample(obstructed)
     with pytest.raises(DGBGeometryError):
         checked_geometry(batch.candidates[0].model_copy(update={"Dpw_mm": 60}), wide.omega_hard)
+
+
+@pytest.mark.parametrize(("space", "section", "field", "value"), [
+    ("omega_hard", "bounds", "d_mm", {"lower": 49, "upper": 51}),
+    ("omega_hard", "bounds", "D_mm", {"lower": 105, "upper": 115}),
+    ("omega_hard", "discrete_values", "Dw_mm", (22, 22.25, 22.5)),
+    ("omega_init", "bounds", "Z", {"lower": 6, "upper": 7}),
+])
+def test_problem_constructor_and_restore_reject_tampered_spaces(space, section, field, value):
+    task = gearbox_task()
+    problem = route_problem(task, "all-steel")
+    assert RouteOptimizationProblem.restore(problem.model_dump(), task=task) == problem
+    snapshot = problem.model_dump()
+    snapshot[space][section][field] = value
+    with pytest.raises(ValidationError, match="spaces differ"):
+        RouteOptimizationProblem(**snapshot)
+    with pytest.raises(ValidationError, match="spaces differ"):
+        RouteOptimizationProblem.restore(snapshot, task=task)
+
+
+def test_restore_checks_route_permissions_against_original_task():
+    task = gearbox_task()
+    data = task.model_dump(mode="json")
+    data["route_choices"]["ball_material_id"].update(
+        authority="USER_FIXED", allowed_values=["material:100Cr6-IBC"],
+    )
+    fixed = DesignTaskBrief.model_validate(data)
+    snapshot = route_problem(fixed, "all-steel").model_dump()
+    snapshot["route"]["discrete_config"]["ball_material_id"] = "material:Si3N4-JTEKT"
+    with pytest.raises(ValidationError, match="conflicts with task choice ball_material_id"):
+        RouteOptimizationProblem.restore(snapshot, task=fixed)
+    changed = route_problem(task, "hybrid").model_dump()
+    with pytest.raises(DesignSpaceError, match="differs from the authoritative task"):
+        RouteOptimizationProblem.restore(changed, task=fixed)
 
 
 def _observations(power):
@@ -164,7 +210,8 @@ def test_aggregation_and_objective_coverage(sample_solver):
     assert [obj.value for obj in result.objectives] == [
         nominal, 15, 15, pytest.approx(.6 * nominal + .4 * 15), None,
     ]
-    assert result.qualification == "CONDITIONALLY_FEASIBLE"
+    assert result.qualification == "OBJECTIVES_UNAVAILABLE"
+    assert not result.objectives_complete
     assert result.engineering_feasibility == "UNVERIFIED"
     metrics = result.cases[0].metrics
     assert metrics["peak_local_film_temperature_c"].line == 13
@@ -175,6 +222,104 @@ def test_aggregation_and_objective_coverage(sample_solver):
     changed["operating_cases"][1]["duty_weight"] = None
     incomplete = route_problem(DesignTaskBrief.model_validate(changed), "all-steel")
     assert evaluation.evaluate_candidate(incomplete, candidate, settings).objectives[3].value is None
+
+
+def test_problem_checked_before_sampling_or_solving(sample_solver):
+    settings, calls = sample_solver
+    problem = route_problem(gearbox_task(), "all-steel")
+    candidate = coarse_sample(problem).candidates[0]
+    problem.omega_hard.bounds["D_mm"] = Interval(lower=105, upper=115)
+    with pytest.raises(DesignSpaceError, match="spaces differ"):
+        coarse_sample(problem)
+    with pytest.raises(DesignSpaceError, match="spaces differ"):
+        evaluation.evaluate_candidate(problem, candidate, settings)
+
+    problem = route_problem(gearbox_task(), "all-steel")
+    route = problem.route
+    config = route.discrete_config.model_copy(update={"lubricant_id": "lubricant:VG46"})
+    altered = problem.model_copy(update={"route": route.model_copy(update={"discrete_config": config})})
+    with pytest.raises(DesignSpaceError, match="conflicts with task choice lubricant_id"):
+        evaluation.evaluate_candidate(altered, candidate, settings)
+    problem.task.route_choices["lubricant_id"] = problem.task.route_choices[
+        "lubricant_id"
+    ].model_copy(update={"allowed_values": ("lubricant:VG46",)})
+    with pytest.raises(DesignSpaceError, match="Task changed"):
+        evaluation.evaluate_candidate(altered, candidate, settings)
+
+    clean = route_problem(gearbox_task(), "all-steel")
+    bypassed = RouteOptimizationProblem.model_construct(
+        **{name: getattr(clean, name) for name in RouteOptimizationProblem.model_fields},
+    )
+    with pytest.raises(DesignSpaceError, match="validated before use"):
+        evaluation.evaluate_candidate(bypassed, candidate, settings)
+    assert not calls
+
+
+@pytest.mark.parametrize(("route_field", "changed_value"), [
+    ("ball_material_id", "material:Si3N4-JTEKT"),
+    ("lubricant_id", "lubricant:VG46"),
+    ("inner_fit_um", 40),
+])
+def test_identity_uses_route_configuration_and_task_version(sample_solver, route_field, changed_value):
+    settings, _ = sample_solver
+    data = gearbox_task().model_dump(mode="json")
+    data["route_choices"][route_field].update(authority="AGENT_DECIDED", allowed_values=[])
+    task = DesignTaskBrief.model_validate(data)
+    original = route_problem(gearbox_task(), "all-steel")
+    route = original.route
+
+    def build(task, route):
+        return build_route_problem(
+            task, route, omega_llm=original.omega_llm,
+            recommendation_source=original.recommendation_source, stage_control=original.stage_control,
+        )
+
+    problem = build(task, route)
+    candidate = coarse_sample(problem).candidates[0]
+    result = evaluation.evaluate_candidate(problem, candidate, settings)
+    variant = route.model_copy(update={"discrete_config": route.discrete_config.model_copy(
+        update={route_field: changed_value},
+    )})
+    alternate = evaluation.evaluate_candidate(build(task, variant), candidate, settings)
+    assert result.route_id == alternate.route_id and result.candidate == alternate.candidate
+    assert result.candidate_id != alternate.candidate_id
+    assert result.evaluation_id != alternate.evaluation_id
+    front = evaluation.pareto_fronts((result, alternate))
+    assert set(front["CONDITIONALLY_FEASIBLE"]) == {result.candidate_id, alternate.candidate_id}
+
+    data["operating_cases"][0]["temperature_c"] = 81
+    revised = DesignTaskBrief.model_validate(data)
+    repeated = evaluation.evaluate_candidate(build(revised, route), candidate, settings)
+    assert repeated.candidate_id == result.candidate_id
+    assert repeated.evaluation_id != result.evaluation_id
+    with pytest.raises(ValueError, match="same task"):
+        evaluation.pareto_fronts((result, repeated))
+
+
+def test_passed_constraints_do_not_make_missing_objectives_deliverable(sample_solver):
+    settings, _ = sample_solver
+    task = _task(
+        constraints=[gearbox_task().performance_requirements.constraints[0]],
+        objectives=[_number_objective("life_current_lp_basic_h", "MAX", "WORST_CASE")],
+    )
+    problem = route_problem(task, "all-steel")
+    result = evaluation.evaluate_candidate(problem, coarse_sample(problem).candidates[0], settings)
+    assert result.check_states == {"installation-od": "PASS"}
+    assert result.engineering_feasibility == "TASK_CONSTRAINTS_VERIFIED"
+    assert result.qualification == "OBJECTIVES_UNAVAILABLE"
+    assert not result.objectives_complete and result.objectives[0].value is None
+    assert not any(evaluation.pareto_fronts((result,)).values())
+
+
+def test_annular_envelope_uses_effective_geometry(sample_solver):
+    settings, _ = sample_solver
+    problem = route_problem(gearbox_task(), "all-steel")
+    candidate = coarse_sample(problem).candidates[0].model_copy(
+        update={"D_mm": 109.876, "B_mm": 27.124},
+    )
+    result = evaluation.evaluate_candidate(problem, candidate, settings)
+    assert result.objectives[0].value == pytest.approx(pi / 4 * (109.88**2 - 50**2) * 27.12)
+    assert result.objectives_complete
 
 
 def test_short_circuit_full_evidence_and_outside_domain(sample_solver):

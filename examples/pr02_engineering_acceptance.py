@@ -67,7 +67,9 @@ def gearbox_task() -> DesignTaskBrief:
         "task_id": "pr02-gearbox-dgb",
         "envelope_specs": {
             "d_mm": _spec(50, 50, "USER_FIXED"),
-            "D_mm": _spec(105, 110, "USER_SOFT_BOUND"),
+            "D_mm": _spec(105, 110, "USER_SOFT_BOUND") | {
+                "absolute_bounds": {"lower": 105, "upper": 110},
+            },
             "B_mm": _spec(26, 28, "USER_BOUNDED"),
         },
         "internal_specs": {

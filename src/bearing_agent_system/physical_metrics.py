@@ -31,10 +31,10 @@ def geometry_metrics(geometry: DerivedDGBGeometry) -> dict[str, MetricEvidence]:
         for metric, value in dimensions.items()
     }
     result["envelope_volume_mm3"] = MetricEvidence(
-        value=pi / 4 * geometry.outside_d_mm**2 * geometry.bearing_width_mm,
+        value=pi / 4 * (geometry.outside_d_mm**2 - geometry.bore_d_mm**2) * geometry.bearing_width_mm,
         unit="mm³", status="VALID", use="GEOMETRY", source=geometry.rule_id,
-        aggregation="pi / 4 × effective outside diameter² × effective width",
-        limitation="Bounding-cylinder volume, including the bore and empty regions",
+        aggregation="pi / 4 × (effective outside diameter² − effective bore²) × effective width",
+        limitation="Annular envelope including internal spaces within the annulus",
     )
     return result
 

@@ -55,6 +55,9 @@ class Interval(TaskModel):
     def contains(self, value: float) -> bool:
         return self.lower <= value <= self.upper
 
+    def encloses(self, interval: "Interval") -> bool:
+        return self.contains(interval.lower) and self.contains(interval.upper)
+
 
 class VariableSpec(Interval):
     role: Literal[Role.OPTIMIZATION_VARIABLE] = Role.OPTIMIZATION_VARIABLE
@@ -62,11 +65,14 @@ class VariableSpec(Interval):
                        Authority.AGENT_DECIDED]
     source: Text
     discrete_values: tuple[Number, ...] | None = None
+    absolute_bounds: Interval | None = None
 
     @model_validator(mode="after")
-    def fixed_value(self):
+    def permitted_bounds(self):
         if self.authority == Authority.USER_FIXED and self.lower != self.upper:
             raise ValueError("USER_FIXED requires equal bounds")
+        if self.absolute_bounds is not None and not self.absolute_bounds.encloses(self):
+            raise ValueError("Active bounds exceed the absolute bounds")
         if self.discrete_values is not None and (
             not self.discrete_values or not all(self.contains(v) for v in self.discrete_values)
         ):
@@ -183,6 +189,12 @@ class PerformanceRequirements(TaskModel):
 
 
 class DesignTaskBrief(TaskModel):
+    """Resolved specification for building an engineering optimization problem.
+
+    Initial requirement gathering may leave internal ranges and mathematical
+    objectives open. The complete ranges and objectives are required at this handoff.
+    """
+
     task_id: Text
     envelope_specs: dict[Literal["d_mm", "D_mm", "B_mm"], VariableSpec]
     internal_specs: dict[Literal["Dw_mm", "Z", "Dpw_mm", "fi", "fo", "free_clearance_um"],
