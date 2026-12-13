@@ -284,6 +284,8 @@ def _model_tables(lines):
                 raw = text[start + 11 * i:start + 11 * (i + 1)].strip()
                 metrics[field] = (_metric(raw, unit, line) if raw else
                                   {"value": None, "unit": unit, "raw": "", "status": "NOT_REPORTED"})
+                if model == "IH" and unit == "h" and raw.upper() == "9.999E+99":
+                    metrics[field].update(value=None, status="IH_LIMIT_SPECIAL")
             rows.append({"model": model, "line": line, "metrics": metrics})
         if [row["model"] for row in rows] != ["Original LP", "Current LP", "GZ", "IH"]:
             raise ResultParseError("OUT.txt", f"incomplete {name} model rows", line=header + 1)
@@ -318,6 +320,35 @@ def _scalar(lines: list[str], label: str, printed_unit: str, unit: str) -> dict:
         if match:
             return {"line": number, **_metric(match[1], unit, number)}
     raise ResultParseError("OUT.txt", f"missing {label} ({printed_unit})")
+
+
+def _printed_lubrication(lines: list[str]) -> dict:
+    """Printed friction and film evidence for the model used by the executable."""
+    churning = {"value": None, "unit": "1", "status": "NOT_REPORTED"}
+    ratios = {}
+    oil_model = {"value": None, "status": "NOT_REPORTED"}
+    for number, line in enumerate(lines, 1):
+        match = re.search(r"\bChurning Loss Fraction\s+(\S+)\s*$", line)
+        if match:
+            churning = {"line": number, **_metric(match[1], "1", number)}
+        match = re.fullmatch(r"\s*for LAMDA\s*=\s*(\S+)\s+(\S+)\s+(\S+)\s+"
+                             r"at heaviest loaded rolling element\s*", line)
+        if match:
+            ratios = {
+                part: {"line": number, **_metric(raw, "1", number)}
+                for part, raw in zip(("outer_race", "inner_race", "rolling_element"),
+                                     match.groups(), strict=True)
+            }
+        match = re.fullmatch(r"\s*Lubricant Name\s+(.+?)\s*", line)
+        if match:
+            oil_model = {"line": number, "value": match[1], "status": "PRINTED_MODEL"}
+    return {
+        "churning_loss_fraction": churning,
+        "film_ratio_at_heaviest_loaded_element": {
+            "status": "PRINTED" if ratios else "NOT_REPORTED", "metrics": ratios,
+        },
+        "rolling_contact_lubricant_model": oil_model,
+    }
 
 
 def _check_footer(lines: list[str]) -> None:
@@ -450,6 +481,7 @@ def parse_static_results(
     summary = {
         "total_power_loss": _scalar(lines, "Total Power Loss", "W", "W"),
         "internal_clearance": _scalar(lines, "Internal Clearance", "m", "m"),
+        **_printed_lubrication(lines),
     }
     for key, label in (("outer_race_fit", "Outer Race Fit"), ("inner_race_fit", "Inner Race Fit")):
         if any(label in line for line in lines):

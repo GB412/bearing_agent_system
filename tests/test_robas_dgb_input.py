@@ -130,6 +130,67 @@ def test_layout_contract_and_reference_roundtrip(source_files):
     assert rows[0][1] == "-1"
 
 
+def test_explicit_clearance_and_fits_write_only_their_solver_fields(source_files):
+    base = build(source_files)
+    override = build(source_files, profile=DGBProfile(free_clearance_um=5, outer_fit_um=0,
+                                                     inner_fit_um=-10))
+    expected = {"free_clearance": ("rec 5A", "freeIntCls", 5e-6),
+                "outer_fit": ("rec 9.0", "raceFit1", 0),
+                "inner_fit": ("rec 9.0", "raceFit2", -1e-5)}
+    for name, (record, key, metres) in expected.items():
+        assert value(override.payload, record, key) == pytest.approx(metres)
+        assert override.manifest["fit_and_clearance_inputs"][name]["source"] == "explicit_profile"
+    assert base.manifest["geometry_clearance_mm"] == override.manifest["geometry_clearance_mm"]
+    with pytest.raises(RoBASInputError, match="finite"):
+        build(source_files, profile=DGBProfile(inner_fit_um=float("nan")))
+
+
+def test_sourced_grade_requires_its_own_id_and_preserves_legacy_records(source_files):
+    design = brief()
+    design.engineering.materials.ball_id.value = "material:100Cr6-IBC"
+    result = build(source_files, design=design)
+    assert value(result.payload, "rec 8.1", "elasticModules") == 208e9
+    assert value(result.payload, "rec 8.2.1", "elasticModules") == 210e9
+    sources = result.manifest["material_sources_by_record"]
+    assert sources["rec 8.1"]["status"] == "SOURCED_NOMINAL"
+    assert sources["rec 8.1"]["reference"].startswith("https://www.ibc-waelzlager.com/")
+    assert sources["rec 8.2.1"]["status"] == "LEGACY_UNVERIFIED"
+
+
+def test_formal_material_policy_rejects_unverified_and_inherited_properties(source_files):
+    design = brief()
+    for part in ("ball_id", "inner_ring_id", "outer_ring_id"):
+        getattr(design.engineering.materials, part).value = "material:100Cr6-IBC"
+    replay = build(source_files, design=design)
+    assert replay.manifest["material_use"] == "REGRESSION_OR_EXPLORATION_ONLY"
+    assert replay.manifest["material_sources_by_record"]["rec 8.3"]["status"] == "INHERITED_UNVERIFIED"
+    with pytest.raises(RoBASInputError, match=r"rec 8\.5 \(LEGACY_UNVERIFIED\).*rec 8\.3 \(INHERITED_UNVERIFIED\)"):
+        build(source_files, design=design, profile=DGBProfile(require_sourced_materials=True))
+
+
+def test_sourced_research_materials_reach_each_data_record(source_files):
+    design = brief()
+    for part in ("ball_id", "inner_ring_id", "outer_ring_id"):
+        getattr(design.engineering.materials, part).value = "material:100Cr6-IBC"
+    steel = "material:C45-OVAKO"
+    design.engineering.cage.material_id.value = steel
+    profile = DGBProfile(shaft_material_id=steel, housing_material_id=steel,
+                         require_sourced_materials=True)
+    result = build(source_files, design=design, profile=profile)
+    for record in ("rec 8.3", "rec 8.4", "rec 8.5"):
+        assert value(result.payload, record, "density") == 7800
+        assert value(result.payload, record, "elasticModules") == 210e9
+        assert value(result.payload, record, "thermalExpansion") == 12e-6
+        assert value(result.payload, record, "conductivity") == 42.5
+    assert value(result.payload, "rec 8.5", "specificHeat") == 470
+    assert result.manifest["material_use"] == "SOURCED_NOMINAL_ONLY"
+    assert result.manifest["material_provenance_scope"] == "bulk_properties_only"
+    assert result.manifest["inherited_material_records"] == []
+    design.engineering.materials.ball_id.value = steel
+    with pytest.raises(RoBASInputError, match="C45-OVAKO has no sourced configuration for rec 8.1"):
+        build(source_files, design=design, profile=profile)
+
+
 def test_builder_maps_original_fields_and_never_mutates_reference(source_files, tmp_path):
     before = source_files[0].read_bytes()
     result = build(source_files)

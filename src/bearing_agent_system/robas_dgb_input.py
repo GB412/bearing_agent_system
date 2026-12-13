@@ -214,16 +214,41 @@ _MATERIAL_COLUMNS = {
     "conductivity": "heatConductivity(w/m/k)",
 }
 
+# Only the bulk properties written by _MATERIAL_COLUMNS are covered.
+# This catalog is explicit and does not alias names from the legacy CSV.
+_SOURCED_MATERIALS = {
+    "100Cr6-IBC": (
+        ("rec 8.1", "rec 8.2.1", "rec 8.2.2"),
+        "https://www.ibc-waelzlager.com/images/PDF/Kataloge/EN/"
+        "05_IBC%20Prec.%20Roll.%20Bear.%20for%20Ball%20Screws_TI-I-5010.3.pdf#page=71",
+        "IBC TI-I-5010.3 §6.1, nominal bulk properties of rolling elements and rings",
+        {"density": 7830.0, "elasticModules": 208e9, "poissonRatio": 0.3,
+         "thermalExpansion": 12e-6, "specificHeat": 470.0, "conductivity": 46.0},
+    ),
+    "C45-OVAKO": (
+        ("rec 8.3", "rec 8.4", "rec 8.5"),
+        "https://steelnavigator.ovako.com/steel-grades/c45/",
+        "Ovako C45 typical bulk properties; CTE averaged over 20–300 °C; "
+        "specific heat and room-temperature conductivity use the published range midpoints",
+        {"density": 7800.0, "elasticModules": 210e9, "poissonRatio": 0.3,
+         "thermalExpansion": 12e-6, "specificHeat": 470.0, "conductivity": 42.5},
+    ),
+}
+
 
 @dataclass(frozen=True)
 class DGBProfile:
-    """Fixed working-case assumptions; profile is NOT an engineering approval."""
+    """Explicit solver settings and legacy reference defaults for one working case."""
     geometry_clearance_mm: float | None = None
     room_temperature_c: float = 25.0
     reference_sha256: str | None = None
     # Optional engineering profile choices. None means inherited reference values.
     shaft_material_id: str | None = None
     housing_material_id: str | None = None
+    free_clearance_um: float | None = None
+    outer_fit_um: float | None = None
+    inner_fit_um: float | None = None
+    require_sourced_materials: bool = False
 
 
 @dataclass(frozen=True)
@@ -289,7 +314,7 @@ def build_dgb_data(
     if not 0 < d < outside or width <= 0 or not -273.15 < temp < 2000:
         raise RoBASInputError("Invalid basic dimensions or temperature")
     if radial < 0 or axial < 0:
-        raise RoBASInputError("V1 loads are positive magnitudes with agreed +X/+Z mapping")
+        raise RoBASInputError("Expected nonnegative radial (+Z) and axial (+X) loads")
     room = _number(profile.room_temperature_c, "room_temperature_c")
     if room <= -273.15:
         raise RoBASInputError("Invalid room temperature")
@@ -379,9 +404,24 @@ def build_dgb_data(
             rows[record][_FIELDS[record, key]] = str(val)
             provenance[record, key] = "original_derived"
 
-    # Deliberately fixed original model settings; do not equate the solver's
-    # freeIntCls=0 with the original C0 race-geometry clearance.
-    set_field("rec 5A", "freeIntCls", 0, "original_fixed_profile")
+    # The unloaded solver input is independent of the C0 geometry clearance.
+    fit_and_clearance = {}
+    for name, record, field, override in (
+        ("free_clearance", "rec 5A", "freeIntCls", profile.free_clearance_um),
+        ("outer_fit", "rec 9.0", "raceFit1", profile.outer_fit_um),
+        ("inner_fit", "rec 9.0", "raceFit2", profile.inner_fit_um),
+    ):
+        index = _ROW_BY_LABEL[record]
+        column = _FIELDS[index, field]
+        if override is not None:
+            set_field(record, field, _number(override, name + "_um") / 1e6, "explicit_profile")
+        elif field == "freeIntCls":
+            set_field(record, field, 0, "original_fixed_profile")
+        fit_and_clearance[name] = {
+            "record": record, "field": field, "unit": "m",
+            "value": float(rows[index][column]),
+            "source": provenance.get((index, field), "reference_template"),
+        }
     set_field("rec 9.0", "roomTemp", room + 273.15, "work_temperature_assumption")
     for key in ("hsngTemp", "shftTemp", "raceTemp1", "raceTemp2", "reTemp", "cageTemp"):
         set_field("rec 9.1.3", key, temp + 273.15, "work_temperature_assumption")
@@ -393,35 +433,57 @@ def build_dgb_data(
         ("engineering.materials.inner_ring_id", "rec 8.2.2"),
         ("engineering.cage.material_id", "rec 8.5"),
     )
-    material_names = {}
-    for path, record in material_specs:
-        name = _material_name(_confirmed(brief, path), "material:")
-        if name not in materials:
-            raise RoBASInputError(f"Unknown material in original CSV: {name}")
-        material_names[record] = name
-        for field, csv_column in _MATERIAL_COLUMNS.items():
-            try:
-                n = float(materials[name][csv_column])
-            except (ValueError, KeyError, TypeError) as exc:
-                raise RoBASInputError(f"Missing material property {name}.{field}") from exc
-            set_field(record, field, n, "original_material_csv")
-
-    lubrication_mode = _confirmed(brief, "engineering.lubrication.mode")
-    for profile_id, record in (
+    optional_materials = (
         (profile.shaft_material_id, "rec 8.3"),
         (profile.housing_material_id, "rec 8.4"),
-    ):
-        if profile_id is None:
-            continue
-        name = _material_name(profile_id, "material:")
-        if name not in materials:
-            raise RoBASInputError(f"Unknown profile material: {name}")
+    )
+    selected_materials = [(_confirmed(brief, path), record) for path, record in material_specs]
+    selected_materials.extend((identifier, rec) for identifier, rec in optional_materials
+                              if identifier is not None)
+    material_names = {}
+    material_sources = {}
+    for identifier, record in selected_materials:
+        name = _material_name(identifier, "material:")
         material_names[record] = name
+        in_support = record in ("rec 8.3", "rec 8.4")
+        entry = _SOURCED_MATERIALS.get(name)
+        if entry is not None:
+            supported_records, source_url, scope, values = entry
+            if record not in supported_records:
+                raise RoBASInputError(f"{name} has no sourced configuration for {record}")
+            origin = "sourced_nominal_material"
+            material_sources[record] = {
+                "status": "SOURCED_NOMINAL", "reference": source_url, "scope": scope,
+            }
+        else:
+            if name not in materials:
+                raise RoBASInputError(f"Unknown material: {name}")
+            values = materials[name]
+            origin = "engineering_material_profile" if in_support else "original_material_csv"
+            material_sources[record] = {
+                "status": "LEGACY_UNVERIFIED", "reference": str(Path(material_csv)),
+            }
         for field, csv_column in _MATERIAL_COLUMNS.items():
-            if field != "specificHeat":
-                set_field(record, field, float(materials[name][csv_column]),
-                          "engineering_material_profile")
+            if in_support and field == "specificHeat":
+                continue
+            try:
+                n = float(values[field if entry is not None else csv_column])
+            except (ValueError, KeyError, TypeError) as exc:
+                raise RoBASInputError(f"Missing material property {name}.{field}") from exc
+            set_field(record, field, n, origin)
 
+    inherited_materials = [record for identifier, record in optional_materials
+                           if identifier is None]
+    for record in inherited_materials:
+        material_sources[record] = {
+            "status": "INHERITED_UNVERIFIED", "reference": str(reference),
+        }
+    unsourced = [f"{record} ({source['status']})" for record, source in material_sources.items()
+                 if source["status"] != "SOURCED_NOMINAL"]
+    if profile.require_sourced_materials and unsourced:
+        raise RoBASInputError("Sourced materials required for every component: " + ", ".join(unsourced))
+
+    lubrication_mode = _confirmed(brief, "engineering.lubrication.mode")
     if lubrication_mode != "oil":
         raise RoBASInputError("V1 original profile supports oil lubrication only")
     oil = _material_name(_confirmed(brief, "engineering.lubrication.lubricant_id"),
@@ -488,19 +550,19 @@ def build_dgb_data(
         "changed_fields": diffs,
         "mapped_field_count": len(provenance),
         "material_names_by_record": material_names,
-        "inherited_material_records": [
-            record for profile_id, record in (
-                (profile.shaft_material_id, "rec 8.3"),
-                (profile.housing_material_id, "rec 8.4"),
-            ) if profile_id is None
-        ],
+        "material_sources_by_record": material_sources,
+        "inherited_material_records": inherited_materials,
+        "material_use": "REGRESSION_OR_EXPLORATION_ONLY" if unsourced else "SOURCED_NOMINAL_ONLY",
+        "material_provenance_scope": "bulk_properties_only",
         "lubricant_catalog_record": oil,
         "lubricant_properties_at_work_temperature": oil_properties,
         "lubricant_data_mode": ("cage_interface_viscosity_at_work_temperature" if oil_fields
                                 else "properties_derived_model_defaults_preserved"),
         "lubricant_properties_written_to_data": bool(oil_fields),
         "lubricant_data_fields": oil_fields,
-        "fixed_free_int_cls_m": 0,
+        "catalog_oil_scope": "enabled_cage_interfaces_only",
+        "fixed_free_int_cls_m": 0 if profile.free_clearance_um is None else None,
+        "fit_and_clearance_inputs": fit_and_clearance,
         "geometry_clearance_mm": geom.c0_geometry_clearance_mm,
         "analysis_inner_race_outside_diameter_mm": geom.inner_shoulder_diameter_mm,
         "thermal_boundary_mode": "prescribed_uniform_solid_temperature_not_predicted",
