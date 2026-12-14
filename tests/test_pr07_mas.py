@@ -4,14 +4,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from bearing_agent_system.bearing_design_task import brief_identity
-from bearing_agent_system.design_space import StageControl, build_route_problem
+from bearing_agent_system.bearing_design_agent import BearingDesignResult, RouteScreen
+from bearing_agent_system.bearing_design_task import FeedbackDecline, brief_identity
+from bearing_agent_system.design_space import SampleBatch, StageControl, build_route_problem
 from bearing_agent_system.design_task import CandidateParameters, DesignTaskBrief, Interval
-from bearing_agent_system.diagnosis_agent import DiagnosisReport, ProbeResult
+from bearing_agent_system.diagnosis_agent import DiagnosisReport, DiagnosisSuggestion, ProbeResult
 from bearing_agent_system.engineering_evaluation import (
     CaseEvaluation,
     PhysicalRunSettings,
     evaluate_candidate,
+    summarize_stage,
 )
 from bearing_agent_system.mas_supervisor import SupervisorDecision
 from bearing_agent_system.mas_workflow import MASWorkflow
@@ -311,3 +313,51 @@ def test_invalid_model_decision_spends_round_without_execution(case):
     assert result["replanning_iterations"] == 1 and result["terminal"] == "SUPERVISOR_FINISHED"
     assert sum(row["event"] == "search_completed" for row in result["trace"]) == 1
     assert any(row["event"] == "invalid_decision" for row in result["trace"])
+
+
+@pytest.mark.parametrize("response", ["decline", "unrelated", "targeted"])
+def test_feedback_distinguishes_decline_unrelated_route_and_actual_change(case, response):
+    make, problem, settings = case
+    model = _Decider({"action": "BUILD_OR_REVISE_ROUTE", "route_id": "a", "suggestion_index": 0},
+                     {"action": "FINISH"})
+    workflow = make(model)
+    s = workflow.session
+    old = s.routes["a"]
+    workflow._search(old)
+    s.initialized = True
+    stage = old.stage
+    report = DiagnosisReport(
+        task_signature=stage.candidates[0].task_signature, route_id="a", route_configuration={}, facts={},
+        suggestions=(DiagnosisSuggestion(intent="REVISE_ROUTE", direction="Explore the lower diameter",
+                                        affected_fields=("D_mm",), evidence_ids=("stage-1",)),),
+    )
+    report._originals = {"stage-1": (stage,)}
+    old.diagnosis = report
+
+    def screen(p):
+        return RouteScreen(problem=p, samples=SampleBatch(candidates=(), proposals=0, rejected={}, space_used="TEST",
+                                                          notes=()), evidence=summarize_stage((), stage_id="test"),
+                           kappa=())
+
+    before = screen(old.problem)
+    before._settings = settings
+    s.design = BearingDesignResult(brief=s.brief, task=old.problem.task, screens=(before,), rejected_routes={})
+
+    def revise(brief, *, feedback, **kwargs):
+        assert feedback.evidence[0] is stage and feedback.affected_fields == ("D_mm",)
+        if response == "decline":
+            decline = FeedbackDecline(affected_fields=("D_mm",), reason="Keep the tested range")
+            return s.design.model_copy(update={"feedback_decline": decline})
+        screens = (screen(problem(diameter=107.29)),) if response == "targeted" else (before, screen(problem("c")))
+        return s.design.model_copy(update={"screens": screens})
+
+    workflow.designer = SimpleNamespace(design=revise)
+    result = workflow.submit(start=True)
+    entry = next(row for row in result["trace"] if row["event"] == "design_completed")
+    assert entry["applied_fields"] == (["D_mm"] if response == "targeted" else [])
+    if response == "targeted":
+        assert s.routes["a"] is not old and s.routes["a"].optimizer_state is None
+    else:
+        assert s.routes["a"] is old and old.optimizer_state is not None
+    if response == "decline":
+        assert entry["decline"]["affected_fields"] == ["D_mm"]

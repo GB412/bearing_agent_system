@@ -106,6 +106,8 @@ def _eligible(row, problem, settings):
 def _remember(route, rows):
     def coverage(result):
         return (sum(case.state == "EVALUATED" for case in result.cases),
+                result.objectives_complete,
+                sum(check.state != "UNVERIFIED" for case in result.cases for check in case.checks),
                 sum(case.state != "SKIPPED" for case in result.cases))
 
     for row in rows:
