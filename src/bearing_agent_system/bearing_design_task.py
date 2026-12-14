@@ -6,11 +6,12 @@ from hashlib import sha256
 from math import isclose
 from typing import Annotated, Literal, get_args
 
-from pydantic import BeforeValidator, ConfigDict, Field
+from pydantic import BeforeValidator, ConfigDict, Field, model_validator
 
 from .design_space import build_engineering_space
 from .design_task import (
     DIMENSIONS,
+    AdjustmentField,
     Authority,
     CandidateParameters,
     ConstraintSpec,
@@ -146,6 +147,11 @@ class RouteProposal(TaskModel):
     rationale: Text
 
 
+class FeedbackDecline(TaskModel):
+    affected_fields: tuple[AdjustmentField, ...] = Field(min_length=1)
+    reason: Text
+
+
 class DesignProposal(TaskModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
@@ -155,7 +161,14 @@ class DesignProposal(TaskModel):
     fit_inputs: tuple[FitInput, ...] = ()
     envelope_study: dict[Dimension, StudyBound] = Field(default_factory=dict)
     life_metric: Text = "life_current_lp_basic_h"
-    routes: tuple[RouteProposal, ...] = Field(min_length=1, max_length=4)
+    routes: tuple[RouteProposal, ...] = Field(max_length=4)
+    feedback_decline: FeedbackDecline | None = None
+
+    @model_validator(mode="after")
+    def routes_or_decline(self):
+        if bool(self.routes) == (self.feedback_decline is not None):
+            raise ValueError("Supply route proposals or an explicit feedback decline")
+        return self
 
 
 def _origin(source: UserSource) -> str:

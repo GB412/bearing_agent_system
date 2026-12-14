@@ -1,0 +1,177 @@
+{
+  "live1": {
+    "checks": {
+      "P6-01-stress-and-life": true,
+      "P6-02-power-clearance": true,
+      "P6-04-overall-thermal": true,
+      "P6-05-real-controlled-probe": true,
+      "P6-03-exit408": true,
+      "P6-06-empty-stages": false,
+      "P6-06-normal-scope": false,
+      "P6-07-real-design-revision": false
+    },
+    "model": "deepseek-flash",
+    "calls": 8,
+    "usage": {
+      "input_tokens": 97718,
+      "output_tokens": 8709,
+      "total_tokens": 106427
+    },
+    "physical": {
+      "requests": 14,
+      "exe_launches": 13,
+      "cache_hits": 1,
+      "request_exit_codes_including_warm_hits": {
+        "0": 12,
+        "408": 2
+      }
+    }
+  },
+  "live2": {
+    "checks": {
+      "P6-01-stress-and-life": true,
+      "P6-02-power-clearance": true,
+      "P6-04-overall-thermal": true,
+      "P6-05-real-controlled-probe": true,
+      "P6-03-exit408": true,
+      "P6-06-empty-stages": false,
+      "P6-06-normal-scope": true,
+      "P6-07-real-design-revision": true
+    },
+    "model": "deepseek-flash",
+    "calls": 10,
+    "usage": {
+      "input_tokens": 125145,
+      "output_tokens": 10611,
+      "total_tokens": 135756
+    },
+    "physical": {
+      "requests": 18,
+      "exe_launches": 17,
+      "cache_hits": 1,
+      "request_exit_codes_including_warm_hits": {
+        "0": 16,
+        "408": 2
+      }
+    }
+  },
+  "duplicates_recheck": {
+    "checks": {
+      "P6-06-duplicates": true
+    },
+    "calls": 1,
+    "model": "deepseek-flash",
+    "usage": {
+      "input_tokens": 3692,
+      "output_tokens": 948,
+      "total_tokens": 4640,
+      "input_token_details": {
+        "cache_read": 0
+      },
+      "output_token_details": {}
+    },
+    "physical": {
+      "requests": 4,
+      "exe_launches": 4,
+      "cache_hits": 0,
+      "request_exit_codes_including_warm_hits": {
+        "0": 4
+      }
+    }
+  },
+  "archive": {
+    "name": "pr06_robas_evidence.zip",
+    "files": 368,
+    "sha256": "ea9bc283b0addfe41005d6d29fb554e836ed31e900489f4a89e08087596fb5ca"
+  },
+  "controlled_probe": {
+    "baseline_id": "case-1",
+    "changes": {
+      "free_clearance_um": [
+        2.28777230742819,
+        4.5
+      ]
+    },
+    "purpose": "仅改变初始自由游隙至 4.5 μm，比较 speed_low 与 speed_high 的工作游隙、峰值内/外圈接触应力、power_loss_w 与 life_current_lp_basic_h，检验工作游隙对初始游隙的敏感度。",
+    "status": "EVALUATED",
+    "cases": [
+      {
+        "case_id": "speed_low",
+        "working_clearance_m": -4.637e-05,
+        "power_loss_w": 220.0,
+        "life_current_lp_basic_h": 134.1,
+        "convergence_status": "UNKNOWN"
+      },
+      {
+        "case_id": "speed_high",
+        "working_clearance_m": -4.672e-05,
+        "power_loss_w": 373.1,
+        "life_current_lp_basic_h": 68.09,
+        "convergence_status": "UNKNOWN"
+      }
+    ]
+  },
+  "design_revision": {
+    "result": {
+      "lead_route_id": "candidate-steel-vg32",
+      "evidence_ids": [
+        "candidate-steel-vg32:65831c5e00127a85072ab67e5a91052f398077747ab5470b682b38e0be09d2c7"
+      ],
+      "rationale": "Model-selected screening priority. Coarse batch: 1 CONDITIONALLY_FEASIBLE. Cited objective observations: candidate-steel-vg32:65831c5e00127a85072ab67e5a91052f398077747ab5470b682b38e0be09d2c7 (power_loss_w=435.2 W, life_current_lp_basic_h=60.08 h)."
+    },
+    "routes": [
+      {
+        "ball_material_id": "material:100Cr6-IBC",
+        "outer_ring_material_id": "material:100Cr6-IBC",
+        "inner_ring_material_id": "material:100Cr6-IBC",
+        "cage_material_id": "material:C45-OVAKO",
+        "shaft_material_id": "material:C45-OVAKO",
+        "housing_material_id": "material:C45-OVAKO",
+        "lubricant_id": "lubricant:VG32",
+        "inner_fit_um": 50.0,
+        "outer_fit_um": 10.0,
+        "room_temperature_c": 25.0,
+        "route_id": "candidate-steel-vg32"
+      },
+      {
+        "ball_material_id": "material:Si3N4-JTEKT",
+        "outer_ring_material_id": "material:100Cr6-IBC",
+        "inner_ring_material_id": "material:100Cr6-IBC",
+        "cage_material_id": "material:C45-OVAKO",
+        "shaft_material_id": "material:C45-OVAKO",
+        "housing_material_id": "material:C45-OVAKO",
+        "lubricant_id": "lubricant:VG32",
+        "inner_fit_um": 50.0,
+        "outer_fit_um": 10.0,
+        "room_temperature_c": 25.0,
+        "route_id": "candidate-ceramic-vg32"
+      },
+      {
+        "ball_material_id": "material:100Cr6-IBC",
+        "outer_ring_material_id": "material:100Cr6-IBC",
+        "inner_ring_material_id": "material:100Cr6-IBC",
+        "cage_material_id": "material:C45-OVAKO",
+        "shaft_material_id": "material:C45-OVAKO",
+        "housing_material_id": "material:C45-OVAKO",
+        "lubricant_id": "lubricant:VG46",
+        "inner_fit_um": 50.0,
+        "outer_fit_um": 10.0,
+        "room_temperature_c": 25.0,
+        "route_id": "candidate-steel-vg46"
+      },
+      {
+        "ball_material_id": "material:Si3N4-JTEKT",
+        "outer_ring_material_id": "material:100Cr6-IBC",
+        "inner_ring_material_id": "material:100Cr6-IBC",
+        "cage_material_id": "material:C45-OVAKO",
+        "shaft_material_id": "material:C45-OVAKO",
+        "housing_material_id": "material:C45-OVAKO",
+        "lubricant_id": "lubricant:VG46",
+        "inner_fit_um": 50.0,
+        "outer_fit_um": 10.0,
+        "room_temperature_c": 25.0,
+        "route_id": "candidate-ceramic-vg46"
+      }
+    ]
+  }
+}

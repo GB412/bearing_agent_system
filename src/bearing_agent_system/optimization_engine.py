@@ -68,8 +68,10 @@ class OptimizationStage(StageEvaluationSummary):
     improved: bool
     failure_examples: tuple[CandidateVerificationResult, ...]
     stop_reason: str
+    geometry_rejection_example: str | None = None
     _source_identity: tuple[str, str, RouteConfig] | None = PrivateAttr(default=None)
     _run_settings: PhysicalRunSettings | None = PrivateAttr(default=None)
+    _source_search_space: tuple[GeometrySpace, GeometrySpace] | None = PrivateAttr(default=None)
 
     @property
     def source_identity(self) -> tuple[str, str, RouteConfig] | None:
@@ -79,6 +81,11 @@ class OptimizationStage(StageEvaluationSummary):
     @property
     def run_settings(self) -> PhysicalRunSettings | None:
         return self._run_settings
+
+    def matches_search_space(self, problem: RouteOptimizationProblem) -> bool | None:
+        if self._source_search_space is None:
+            return None
+        return self._source_search_space == (problem.omega_hard, problem.omega_init)
 
 
 class OptimizationEngine(Protocol[State]):
@@ -252,6 +259,7 @@ class DGBBaselineEngine:
         rejected: Counter[str] = Counter()
         sources: Counter[str] = Counter()
         results = []
+        geometry_rejection_example = None
         for attempt in range(limits.max_proposals):
             anchor = None
             if first_stage and attempt - last_initial <= initial_stall_limit:
@@ -266,9 +274,11 @@ class DGBBaselineEngine:
                 key = _effective_key(problem, candidate)
             except DGBGeometryError as exc:
                 rejected[exc.code] += 1
+                geometry_rejection_example = geometry_rejection_example or str(exc)
                 continue
-            except DesignSpaceError:
+            except DesignSpaceError as exc:
                 rejected["EMPTY_OR_INCOMPATIBLE_PROPOSAL"] += 1
+                geometry_rejection_example = geometry_rejection_example or str(exc)
                 continue
             if key in state._history:
                 rejected["DUPLICATE"] += 1
@@ -305,7 +315,9 @@ class DGBBaselineEngine:
             improved=bool(_front_vectors(history, fronts) - previous_vectors),
             failure_examples=tuple(examples.values()),
             stop_reason="EVALUATION_LIMIT" if len(results) == limits.max_evaluations else "PROPOSAL_LIMIT",
+            geometry_rejection_example=geometry_rejection_example,
         )
         outcome._source_identity = (task_signature(problem.task), problem.route.route_id, problem.route.discrete_config)
         outcome._run_settings = state._settings
+        outcome._source_search_space = (state._problem.omega_hard, state._problem.omega_init)
         return outcome, state
