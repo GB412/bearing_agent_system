@@ -375,6 +375,37 @@ def _ask_soft():
             "soft_field": "D_mm", "proposed_limit_mm": 111}
 
 
+def test_round_fifty_soft_bound_approval_records_requirement_without_regrading(case, monkeypatch):
+    make, _, _ = case
+    reply = "我同意外径上限111毫米"
+    model = _Decider(_ask_soft())
+    workflow = make(model, _Responses(_reply(reply, 111)))
+    workflow.session.replanning_iterations = 49
+    paused = workflow.submit(start=True)
+    old = workflow.session.routes["a"]
+    assert paused["replanning_iterations"] == 50 and paused["pending"]
+    assert old.evaluations and paused["solutions"]
+
+    def unexpected_evaluation(*args, **kwargs):
+        pytest.fail("No candidate may be evaluated after the final clarification")
+
+    monkeypatch.setattr("bearing_agent_system.mas_workflow.evaluate_candidate", unexpected_evaluation)
+    monkeypatch.setattr("bearing_agent_system.engineering_evaluation._run_case", unexpected_evaluation)
+    report = workflow.submit(reply)
+
+    fact = workflow.session.brief.envelope["D_mm"]
+    assert fact.requested.upper == 111 and fact.requested.source.message == reply
+    assert fact.absolute.upper == 112
+    assert report["terminal"] == "REPLANNING_LIMIT" and report["replanning_iterations"] == 50
+    assert report["pending"] is None and len(model.contexts) == 1
+    receipt = report["latest_clarification"]
+    assert receipt["resolution"] == "ACCEPTED" and receipt["user_reply"] == reply
+    assert receipt["requirement_changed"] and not receipt["engineering_change_applied"]
+    assert any("新条件尚未获得计算证据" in notice for notice in report["notices"])
+    assert report["tasks"] == {} and report["solutions"] == []
+    assert workflow.session.previous_task_routes["a"] is old
+
+
 @pytest.mark.parametrize("response", [
     {"reply": "还要想一想。"},
     {"clarification_resolved": True, "resolution_quote": "可以看看。"},

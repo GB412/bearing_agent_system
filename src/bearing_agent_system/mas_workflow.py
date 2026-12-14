@@ -268,6 +268,9 @@ class MASWorkflow:
             interval = Interval(lower=previous.lower if lower is None else lower,
                                 upper=previous.upper if upper is None else upper)
             approved = approve_soft_bound(task, name, interval, approval_source=new.requested.source.message)
+            if s.replanning_iterations >= MAX_REPLANNING_ITERATIONS:
+                s.notices.append("已达到外层重规划上限。用户授权已记录，新条件尚未获得计算证据。")
+                return
             if unchanged and other == {key: value for key, value in before.envelope.items() if key != name}:
                 approved = DesignTaskBrief.model_validate(approved.model_dump() | {"task_id": brief_identity(s.brief)})
                 problems = {
