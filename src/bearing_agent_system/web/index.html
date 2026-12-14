@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>轴承设计工作台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+        <circle cx="18" cy="18" r="14.2"/><circle cx="18" cy="18" r="5.7"/>
+        <circle cx="18" cy="8.2" r="1.5"/><circle cx="18" cy="27.8" r="1.5"/>
+        <circle cx="8.2" cy="18" r="1.5"/><circle cx="27.8" cy="18" r="1.5"/>
+      </svg>
+      <div><h1>轴承设计工作台</h1><span class="muted">深沟球轴承 · RoBAS</span></div>
+    </div>
+    <nav class="toolbar" aria-label="任务操作">
+      <span id="connection" class="connection" role="status">正在连接</span>
+      <button type="button" id="import">导入历史 JSON</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <button type="button" id="settings">运行设置</button>
+      <button type="button" id="new">新任务</button>
+      <button type="button" class="primary" id="start" disabled>开始设计</button>
+      <button type="button" id="return-live" hidden>返回实时任务</button>
+    </nav>
+  </header>
+  <main>
+    <section class="statusbar" aria-label="运行状态">
+      <div id="agents" class="agents" aria-label="Agent 状态"></div>
+      <div id="stats" class="stats" aria-label="运行统计"></div>
+    </section>
+    <div class="alert" id="alert" role="status" hidden></div>
+    <div class="workbench">
+      <section class="panel conversation" aria-labelledby="conversation-title">
+        <header class="panel-head"><h2 id="conversation-title">需求对话</h2><button id="brief" type="button" class="subtle">查看需求与目标</button></header>
+        <div id="messages" class="panel-body messages"></div>
+        <div id="clarification" class="clarification" hidden></div>
+        <form id="compose" class="composer">
+          <label for="message" class="sr-only">需求或澄清答复</label>
+          <textarea id="message" rows="3" placeholder="描述用途、安装尺寸、工况和优化偏好…" required></textarea>
+          <div><span class="muted" id="compose-note">需求就绪后可开始计算</span><button type="submit" class="primary" id="send">发送</button></div>
+        </form>
+      </section>
+      <section class="panel collaboration" aria-labelledby="timeline-title">
+        <header class="panel-head"><h2 id="timeline-title">协同时间线</h2><span id="event-count" class="muted"></span></header>
+        <div id="timeline" class="panel-body timeline"></div>
+      </section>
+      <section class="panel engineering" aria-labelledby="engineering-title">
+        <header class="panel-head"><h2 id="engineering-title">工程结果</h2><span id="task-state" class="tag"></span></header>
+        <div class="tabs" role="tablist" aria-label="工程结果视图">
+          <button type="button" role="tab" aria-selected="true" aria-controls="engineering" id="tab-routes" data-tab="routes">技术路线</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="engineering" id="tab-pareto" data-tab="pareto">Pareto 与候选</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="engineering" id="tab-final" data-tab="final">最终设计成果</button>
+        </div>
+        <div id="engineering" class="panel-body engineering-body" role="tabpanel" aria-labelledby="tab-routes"></div>
+      </section>
+    </div>
+  </main>
+  <dialog id="detail-dialog">
+    <header class="panel-head"><h2 id="detail-title">详细资料</h2><button type="button" data-close="detail-dialog" aria-label="关闭">关闭</button></header>
+    <div id="detail-body" class="dialog-body"></div>
+  </dialog>
+  <dialog id="settings-dialog">
+    <header class="panel-head"><h2>运行设置</h2><button type="button" data-close="settings-dialog" aria-label="关闭">关闭</button></header>
+    <form id="settings-form" class="dialog-body settings-form">
+      <label>随机种子<input name="seed" type="number" step="1" required></label>
+      <label>每路线粗筛样本<input name="samples_per_route" type="number" min="1" step="1" required></label>
+      <label>单阶段提议上限<input name="stage_proposals" type="number" min="1" step="1" required></label>
+      <label>单阶段评价上限<input name="stage_evaluations" type="number" min="1" step="1" required></label>
+      <label>诊断附加试算上限<input name="max_probes" type="number" min="0" max="2" step="1" required></label>
+      <label>单次求解超时（秒）<input name="timeout" type="number" min="1" step="1" required></label>
+      <p class="muted wide">设置应用于新任务。已有计算结果保存在原运行目录中。</p>
+      <div class="wide form-actions"><button type="submit" class="primary">用此设置新建任务</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

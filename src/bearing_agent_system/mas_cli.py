@@ -39,10 +39,9 @@ def build_workflow(model, settings, *, control, limits, mode="autonomous", max_p
                        limits=limits, max_probes=max_probes, on_progress=progress)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resources", type=Path, required=True)
-    parser.add_argument("--reference-data", type=Path, required=True)
+def add_run_arguments(parser, *, require_physics=True):
+    parser.add_argument("--resources", type=Path, required=require_physics)
+    parser.add_argument("--reference-data", type=Path, required=require_physics)
     parser.add_argument("--out", type=Path, default=Path(".bearing_agent/mas_runs"))
     parser.add_argument("--model")
     parser.add_argument("--seed", type=int, default=208)
@@ -51,6 +50,11 @@ def main():
     parser.add_argument("--stage-evaluations", type=int, default=12)
     parser.add_argument("--max-probes", type=int, choices=(0, 1, 2), default=0)
     parser.add_argument("--timeout", type=int, default=40)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_run_arguments(parser)
     parser.add_argument("--auto-start", action="store_true", help="Authorize calculation when requirements are ready")
     args = parser.parse_args()
     model = make_deepseek_model(args.model, api_key=os.environ.get("DEEPSEEK_API_KEY") or getpass("DeepSeek API key: "))

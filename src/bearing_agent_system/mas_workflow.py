@@ -207,6 +207,7 @@ class MASWorkflow:
         if message is not None:
             before, pending = s.brief, s.pending
             s.latest_user_message = message
+            emit_progress(self.on_progress, "requirement_started", iteration=s.replanning_iterations)
             turn = self.requirement.respond(message, clarification_hint=pending.text if pending else None,
                                             external_question=pending)
             s.brief, s.ready = turn.brief, turn.ready_for_design
@@ -378,6 +379,7 @@ class MASWorkflow:
             self._event(event="finished", reason=s.terminal)
             return state
         try:
+            emit_progress(self.on_progress, "supervisor_started", iteration=s.replanning_iterations)
             s.decision = self.supervisor.decide(self._context())
         except (ValueError, OSError, OpenAIError) as exc:
             s.replanning_iterations += 1

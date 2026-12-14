@@ -30,7 +30,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-bearing_agent_system = ["knowledge_records.json"]
+bearing_agent_system = ["knowledge_records.json", "web/*.html", "web/*.css", "web/*.js"]
 
 [tool.ruff]
 target-version = "py311"
