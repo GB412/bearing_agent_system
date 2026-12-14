@@ -231,7 +231,7 @@ def _choices(brief, **request):
 
 @pytest.mark.parametrize("steel", ["100Cr6", "常规轴承钢"])
 def test_group_material_permissions_filter_by_component(steel):
-    brief = _choices(loaded_brief(), materials=(steel, "氮化硅"))
+    brief = _choices(loaded_brief(), materials=(steel, "轴承级氮化硅"))
     choices = compile_task(brief, proposal(loaded=True), _OILS).route_choices
     assert choices["inner_ring_material_id"].allowed_values == ("material:100Cr6-IBC",)
     assert choices["outer_ring_material_id"].allowed_values == ("material:100Cr6-IBC",)

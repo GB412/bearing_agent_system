@@ -1,0 +1,241 @@
+{
+  "live1": {
+    "model": "deepseek-flash",
+    "cases": {
+      "A": {
+        "checks": {
+          "bounded": true,
+          "stage_ran": false,
+          "decision_observed": true,
+          "finished": false,
+          "natural_language": true,
+          "credible_delivery": false
+        },
+        "calls": 2,
+        "usage": {
+          "input_tokens": 7540,
+          "output_tokens": 1088,
+          "total_tokens": 8628
+        },
+        "actions": [
+          "CLARIFY_REQUIREMENT"
+        ],
+        "evaluations": 0,
+        "exe_launches_including_seed": 0,
+        "cache_hits": 0,
+        "delivery": {
+          "terminal": null,
+          "replanning_iterations": 1,
+          "qualifications": {},
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": []
+          },
+          "pending": true,
+          "stages": 0,
+          "diagnoses": 0,
+          "proposals": 0
+        }
+      },
+      "B": {
+        "checks": {
+          "bounded": true,
+          "stage_ran": true,
+          "decision_observed": true,
+          "finished": true,
+          "autonomous_diagnosis": true,
+          "targeted_and_searched": false
+        },
+        "calls": 48,
+        "usage": {
+          "input_tokens": 774960,
+          "output_tokens": 26526,
+          "total_tokens": 801486
+        },
+        "actions": [
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "ACTIVATE_ALTERNATIVE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "ACTIVATE_ALTERNATIVE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "FINISH"
+        ],
+        "evaluations": 53,
+        "exe_launches_including_seed": 89,
+        "cache_hits": 0,
+        "delivery": {
+          "terminal": "SUPERVISOR_FINISHED",
+          "replanning_iterations": 32,
+          "qualifications": {
+            "INFEASIBLE": 21,
+            "CALCULATION_INVALID": 8,
+            "CONDITIONALLY_FEASIBLE": 26
+          },
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-ceramic-vg32:a4ac1b8f83ad06e25060e97506d8e51fd7669c9e85c07c202fc3bb9b80694037",
+              "candidate-ceramic-vg32:d7efbb90bcff9ba711ad03fb8816ac786b4f8b3e136ade6f963891a19a95bd5e"
+            ]
+          },
+          "pending": false,
+          "stages": 23,
+          "diagnoses": 8,
+          "proposals": 58
+        }
+      },
+      "C": {
+        "checks": {
+          "bounded": true,
+          "stage_ran": true,
+          "decision_observed": true,
+          "finished": false
+        },
+        "calls": 10,
+        "usage": {
+          "input_tokens": 83261,
+          "output_tokens": 5562,
+          "total_tokens": 88823
+        },
+        "actions": [
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "CLARIFY_REQUIREMENT",
+          "CLARIFY_REQUIREMENT"
+        ],
+        "evaluations": 10,
+        "exe_launches_including_seed": 10,
+        "cache_hits": 0,
+        "delivery": {
+          "terminal": null,
+          "replanning_iterations": 5,
+          "qualifications": {
+            "INFEASIBLE": 10
+          },
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": []
+          },
+          "pending": true,
+          "stages": 2,
+          "diagnoses": 2,
+          "proposals": 6
+        }
+      }
+    },
+    "total_exe_launches": 99
+  },
+  "alias_recheck": {
+    "model": "deepseek-flash",
+    "cases": {
+      "A": {
+        "checks": {
+          "bounded": true,
+          "stage_ran": true,
+          "decision_observed": true,
+          "finished": true,
+          "natural_language": true,
+          "credible_delivery": true
+        },
+        "calls": 22,
+        "usage": {
+          "input_tokens": 287285,
+          "output_tokens": 8368,
+          "total_tokens": 295653
+        },
+        "actions": [
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "ACTIVATE_ALTERNATIVE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "DIAGNOSE",
+          "RUN_OR_CONTINUE_SEARCH",
+          "RUN_OR_CONTINUE_SEARCH",
+          "FINISH"
+        ],
+        "evaluations": 34,
+        "exe_launches_including_seed": 57,
+        "cache_hits": 0,
+        "delivery": {
+          "terminal": "SUPERVISOR_FINISHED",
+          "replanning_iterations": 16,
+          "qualifications": {
+            "CONDITIONALLY_FEASIBLE": 21,
+            "INFEASIBLE": 11,
+            "CALCULATION_INVALID": 2
+          },
+          "pareto": {
+            "FULLY_VERIFIED_FEASIBLE": [],
+            "CONDITIONALLY_FEASIBLE": [
+              "candidate-ceramic-vg32:a70de17492df8a5bd43137f31a48eab611242fc938c971b1a544136061b9de08",
+              "candidate-ceramic-vg32:1aa1327ad427a1f960bb35e78398afe068ce1427d29f3d3b62e3d7ffab9b4cdd"
+            ]
+          },
+          "pending": false,
+          "stages": 14,
+          "diagnoses": 2,
+          "proposals": 46
+        }
+      }
+    },
+    "total_exe_launches": 57
+  },
+  "controlled_regrade": {
+    "checks": {
+      "new_evaluation_and_task_ids": true,
+      "physical_cache_reused": true,
+      "bounded": true
+    },
+    "regraded": {
+      "event": "regraded",
+      "iteration": 0,
+      "evaluations": 2,
+      "solver_launches": 1,
+      "cache_hits": 3
+    },
+    "calls": 0,
+    "total_exe_launches": 4
+  },
+  "archive": {
+    "name": "pr07_joint_evidence.zip",
+    "files": 1454,
+    "sha256": "2999f89cb928a20c9ae3d086188e0b11ca3db115443320e20c019cbab4c0908e"
+  }
+}

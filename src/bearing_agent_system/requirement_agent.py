@@ -234,7 +234,7 @@ def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | Non
 
     spec = FieldSpec("number", expected)
     tokens = _numbers(edit.quote)
-    if not tokens and question and edit.context_quote and not edit.implicit_zero:
+    if not tokens and question and question.permission_range is None and edit.context_quote and not edit.implicit_zero:
         tokens = _numbers(edit.context_quote)
     supported_units = UNIT_FACTORS.get(expected, {})
     shared_units = {unit for _, unit in tokens if unit is not None}
@@ -334,6 +334,25 @@ def _apply(brief: RequirementBrief, edit: ProposedEdit, source: UserSource,
         old = brief.envelope.get(name, SizeRequirement())
         key = "absolute" if edit.scope == "absolute" else "requested"
         value = old.model_copy(update={key: number(getattr(old, key))})
+        if question and question.permission_range is not None:
+            original, changed = old.requested, value.requested
+            if (not original or original.authority != Authority.USER_SOFT_BOUND
+                    or not changed or changed.authority != Authority.USER_SOFT_BOUND
+                    or edit.authorization != "explicit" or not changed.has_number):
+                raise ValueError("请明确同意并给出新的软边界数值")
+            lower, upper = original.bounds()
+            changed_lower, changed_upper = changed.bounds()
+            allowed = question.permission_range
+            if ((changed_lower is not None and (not allowed.contains(changed_lower)
+                                                 or changed_lower > (lower if lower is not None else allowed.lower)))
+                or (changed_upper is not None and (not allowed.contains(changed_upper)
+                                                     or changed_upper < (upper if upper is not None else allowed.upper)))):
+                raise ValueError("授权范围必须保留原允许区间且不能超过绝对边界")
+            updated = changed.model_dump() | {
+                "lower": lower if changed_lower is None else changed_lower,
+                "upper": upper if changed_upper is None else changed_upper,
+            }
+            value = value.model_copy(update={"requested": NumericFact.model_validate(updated)})
         return brief.model_copy(update={"envelope": _entry(brief.envelope, name, value)})
     if name in _OPERATING or name == "case_note":
         old = brief.operating.get(case, OperatingConditions())
@@ -486,6 +505,11 @@ class RequirementAgent:
         blockers = _blockers(self.brief, self._conflict)
         return (*blockers, self._clarification.question) if self._clarification else blockers
 
+    def record_external_question(self, question: RequirementQuestion) -> None:
+        """Record a question displayed to the user without recording an approval."""
+        self._questions = (question,)
+        self._history = [*self._history[-7:], {"role": "assistant", "content": question.text}]
+
     def respond(self, message: str, *, clarification_hint: str | None = None) -> RequirementTurn:
         if not message.strip():
             raise ValueError("需要非空的用户输入")
@@ -497,6 +521,8 @@ class RequirementAgent:
                    "fields": (*_DIMS, *_OPERATING, *_INTERNAL, *_CHOICES, *_METRICS,
                               "application", "case_note", "preference")}
         messages = [{"role": "system", "content": _SYSTEM + "\n" + _MODE_PROMPTS[self.mode]
+                     + "\n外部软边界问题带 permission_range。只有用户当轮明确给出新边界数值并授权才修改，"
+                       "沿用问题的字段和单位，只提议要改的端点，保留 USER_SOFT_BOUND。单独回答新端点数值可用问题上下文确定含义。"
                      + "\n程序状态：" + json.dumps(
             context, ensure_ascii=False,
         )}, *self._history[-8:], {"role": "user", "content": message}]
@@ -551,6 +577,14 @@ class RequirementAgent:
                 question = next((q for q in self._questions if q.target and edit.context_quote
                                  and edit.context_quote in q.text
                                  and _ref(q.target.field, q.target.case, q.target.scope) == target), None)
+                scoped = next((q for q in self._questions if q.permission_range is not None and q.target
+                               and q.target.field == edit.field), None)
+                if scoped and edit.scope != scoped.target.scope:
+                    raise ValueError("当前澄清只处理生效软边界")
+                if scoped and question is None:
+                    if not _numbers(edit.quote):
+                        raise ValueError("本轮没有明确的软边界数值")
+                    question = scoped
                 if edit.authorization == "explicit" and (
                     (edit.context_quote and question is None)
                     or (clarification and (not clarification.targets or target in clarification.targets))
