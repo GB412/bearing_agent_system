@@ -1,0 +1,289 @@
+{
+  "D": {
+    "case": "D",
+    "checks": {
+      "initial_geometric_failure": true,
+      "autonomous_diagnosis": true,
+      "autonomous_targeted_revision": false,
+      "searched_revised_problem": false
+    },
+    "calls": 13,
+    "usage": {
+      "input_tokens": 170513,
+      "output_tokens": 5554,
+      "total_tokens": 176067
+    },
+    "exe_launches": 16,
+    "requests": 16,
+    "cache_hits": 0,
+    "delivery": {
+      "terminal": null,
+      "iteration": 8,
+      "qualifications": {
+        "INFEASIBLE": 4,
+        "CALCULATION_INVALID": 4,
+        "CONDITIONALLY_FEASIBLE": 1
+      },
+      "solution_count": 1,
+      "decisions": [
+        "BUILD_OR_REVISE_ROUTE",
+        "RUN_OR_CONTINUE_SEARCH",
+        "RUN_OR_CONTINUE_SEARCH",
+        "DIAGNOSE",
+        "RUN_OR_CONTINUE_SEARCH",
+        "DIAGNOSE",
+        "RUN_OR_CONTINUE_SEARCH",
+        "RUN_OR_CONTINUE_SEARCH"
+      ],
+      "evaluations": 8,
+      "last_clarification": null,
+      "revisions": [
+        {
+          "event": "design_completed",
+          "iteration": 1,
+          "routes": [
+            "candidate-steel-vg32",
+            "candidate-ceramic-vg32",
+            "candidate-ceramic-vg46"
+          ],
+          "rejected": {},
+          "target_route": "candidate-steel-vg32",
+          "requested_fields": [],
+          "applied_fields": [],
+          "previous_problem_ref": "1bb38ec26eb56ff79b8ef00252deb49637e8ddec1b13568cd636fcb5ba8e8aae",
+          "problem_ref": "4f3607e3c9b6c97d2794ed59f479e444005c4689c9bbf283e76634276247f1ca",
+          "decline": null,
+          "evaluations": 3,
+          "solver_launches": 3,
+          "cache_hits": 0
+        }
+      ]
+    }
+  },
+  "H": {
+    "case": "H",
+    "checks": {
+      "asked": false
+    },
+    "calls": 20,
+    "usage": {
+      "input_tokens": 209566,
+      "output_tokens": 9532,
+      "total_tokens": 219098
+    },
+    "exe_launches": 11,
+    "requests": 11,
+    "cache_hits": 0,
+    "delivery": {
+      "terminal": null,
+      "iteration": 10,
+      "qualifications": {
+        "INFEASIBLE": 11
+      },
+      "solution_count": 0,
+      "decisions": [
+        "DIAGNOSE",
+        "RUN_OR_CONTINUE_SEARCH",
+        "DIAGNOSE",
+        "BUILD_OR_REVISE_ROUTE",
+        "DIAGNOSE",
+        "RUN_OR_CONTINUE_SEARCH",
+        "DIAGNOSE",
+        "RUN_OR_CONTINUE_SEARCH",
+        "RUN_OR_CONTINUE_SEARCH",
+        "DIAGNOSE"
+      ],
+      "evaluations": 11,
+      "last_clarification": null,
+      "revisions": [
+        {
+          "event": "design_completed",
+          "iteration": 0,
+          "routes": [
+            "candidate-a",
+            "candidate-b",
+            "candidate-c"
+          ],
+          "rejected": {},
+          "target_route": null,
+          "requested_fields": [],
+          "applied_fields": [],
+          "previous_problem_ref": null,
+          "problem_ref": null,
+          "decline": null,
+          "evaluations": 3,
+          "solver_launches": 3,
+          "cache_hits": 0
+        },
+        {
+          "event": "design_completed",
+          "iteration": 4,
+          "routes": [
+            "candidate-a",
+            "candidate-b",
+            "candidate-c"
+          ],
+          "rejected": {},
+          "target_route": "candidate-c",
+          "requested_fields": [],
+          "applied_fields": [],
+          "previous_problem_ref": "cc1e1fe1c0b71961fbd3ccb2e7ab5481e895c0fda6ae7ad7838421a3f24fd686",
+          "problem_ref": "fdfd80b7bbeb11aa04fb15bae4dd7e9c66707e221a78970e568480b2015c1d86",
+          "decline": null,
+          "evaluations": 3,
+          "solver_launches": 3,
+          "cache_hits": 0
+        }
+      ]
+    }
+  },
+  "H2": {
+    "case": "H2",
+    "checks": {
+      "asked": true,
+      "waiting_did_not_compute": true,
+      "exact_reply_retained": true,
+      "conserved_brief_and_bound": true,
+      "resumed_and_retained_state": true,
+      "finished": true
+    },
+    "calls": 7,
+    "usage": {
+      "input_tokens": 54736,
+      "output_tokens": 2919,
+      "total_tokens": 57655
+    },
+    "exe_launches": 4,
+    "requests": 4,
+    "cache_hits": 0,
+    "delivery": {
+      "terminal": "SUPERVISOR_FINISHED",
+      "iteration": 2,
+      "qualifications": {
+        "INFEASIBLE": 4
+      },
+      "solution_count": 0,
+      "decisions": [
+        "CLARIFY_REQUIREMENT",
+        "FINISH"
+      ],
+      "evaluations": 4,
+      "last_clarification": {
+        "question": "首阶段试算已完成：三套初算方案的峰值接触应力分别约为 2215、2742、2414 MPa，均远高于您设定的 200 MPa 研究筛查上限，目前没有可行方案。请问您是否坚持 200 MPa 的研究筛查要求？若坚持，我将继续在现有外形与工况下搜索；若您希望放宽该筛查上限（例如作为研究筛查而非工程认证判据），请明确给出新的上限值，我再据此调整路线。",
+        "user_reply": "不放宽200 MPa的研究筛查上限，也不改现有安装尺寸或112毫米的绝对上限。请继续按原要求判断。如果目前没有达标方案，就按现有证据结束并交付。",
+        "resolution": "ANSWERED",
+        "requirement_result": "已明确：200 MPa 研究筛查上限、现有安装尺寸及 112 mm 绝对上限均保持不变。按现有证据，在给定外形与工况下未找到满足 200 MPa 的方案，将按此结论结束并交付。",
+        "requirement_ready": true,
+        "changed_fields": [],
+        "requirement_changed": false,
+        "brief_revision": 1,
+        "engineering_change_applied": false,
+        "rejected": [],
+        "blockers": [],
+        "error": null
+      },
+      "revisions": [
+        {
+          "event": "design_completed",
+          "iteration": 0,
+          "routes": [
+            "candidate-a",
+            "candidate-b",
+            "candidate-c"
+          ],
+          "rejected": {},
+          "added_routes": [
+            "candidate-a",
+            "candidate-b",
+            "candidate-c"
+          ],
+          "target_route": null,
+          "requested_fields": [],
+          "applied_fields": [],
+          "changed_fields": [],
+          "previous_problem_ref": null,
+          "problem_ref": null,
+          "decline": null,
+          "evaluations": 3,
+          "solver_launches": 3,
+          "cache_hits": 0
+        }
+      ]
+    }
+  },
+  "H2_replay": {
+    "case": "H2_replay",
+    "checks": {
+      "asked": true,
+      "waiting_did_not_compute": true,
+      "exact_reply_retained": true,
+      "conserved_brief_and_bound": true,
+      "resumed_and_retained_state": true,
+      "finished": true
+    },
+    "calls": 0,
+    "saved_responses": 7,
+    "exe_launches": 0,
+    "requests": 4,
+    "cache_hits": 4,
+    "delivery": {
+      "terminal": "SUPERVISOR_FINISHED",
+      "iteration": 2,
+      "qualifications": {
+        "INFEASIBLE": 4
+      },
+      "solution_count": 0,
+      "decisions": [
+        "CLARIFY_REQUIREMENT",
+        "FINISH"
+      ],
+      "evaluations": 4,
+      "last_clarification": {
+        "question": "首阶段试算已完成：三套初算方案的峰值接触应力分别约为 2215、2742、2414 MPa，均远高于您设定的 200 MPa 研究筛查上限，目前没有可行方案。请问您是否坚持 200 MPa 的研究筛查要求？若坚持，我将继续在现有外形与工况下搜索；若您希望放宽该筛查上限（例如作为研究筛查而非工程认证判据），请明确给出新的上限值，我再据此调整路线。",
+        "user_reply": "不放宽200 MPa的研究筛查上限，也不改现有安装尺寸或112毫米的绝对上限。请继续按原要求判断。如果目前没有达标方案，就按现有证据结束并交付。",
+        "resolution": "ANSWERED",
+        "requirement_result": "已明确：200 MPa 研究筛查上限、现有安装尺寸及 112 mm 绝对上限均保持不变。按现有证据，在给定外形与工况下未找到满足 200 MPa 的方案，将按此结论结束并交付。",
+        "requirement_ready": true,
+        "changed_fields": [],
+        "requirement_changed": false,
+        "brief_revision": 1,
+        "engineering_change_applied": false,
+        "rejected": [],
+        "blockers": [],
+        "error": null
+      },
+      "revisions": [
+        {
+          "event": "design_completed",
+          "iteration": 0,
+          "routes": [
+            "candidate-a",
+            "candidate-b",
+            "candidate-c"
+          ],
+          "rejected": {},
+          "added_routes": [
+            "candidate-a",
+            "candidate-b",
+            "candidate-c"
+          ],
+          "target_route": null,
+          "requested_fields": [],
+          "applied_fields": [],
+          "changed_fields": [],
+          "previous_problem_ref": null,
+          "problem_ref": null,
+          "decline": null,
+          "evaluations": 3,
+          "solver_launches": 0,
+          "cache_hits": 3
+        }
+      ]
+    }
+  },
+  "archive": {
+    "name": "pr07_closeout_evidence.zip",
+    "files": 310,
+    "sha256": "00deea6eea4177c8a4767f55f772477e19e4cc8cc4c37d3e6c2e636d231b73ff"
+  }
+}

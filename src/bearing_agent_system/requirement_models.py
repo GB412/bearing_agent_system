@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from .design_task import Authority, Number, TaskModel, Text
+from .design_task import Authority, Interval, Number, TaskModel, Text
 
 Dimension = Literal["d_mm", "D_mm", "B_mm"]
 OperatingField = Literal[
@@ -116,6 +116,7 @@ class RequirementQuestion(TaskModel):
     text: Text
     target: EditRef | None = None
     unit: Text | None = None
+    permission_range: Interval | None = None
 
 
 class ProposedEdit(Quantity):
@@ -185,3 +186,4 @@ class RequirementTurn(TaskModel):
     rejected: tuple[RejectedEdit, ...] = ()
     usage: dict[str, int] = Field(default_factory=dict)
     error_type: str | None = None
+    external_resolution: Literal["ACCEPTED", "DECLINED", "ANSWERED", "PENDING"] | None = None

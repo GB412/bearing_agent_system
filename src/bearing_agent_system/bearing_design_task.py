@@ -48,7 +48,7 @@ _ALIASES = {
     "100cr6": ("100Cr6-IBC", "ALIAS"), "gcr15": ("100Cr6-IBC", "NOMINAL_PROXY"),
     "m50": ("M50-VIMVAR-NOMINAL", "ALIAS"), "vim-var m50": ("M50-VIMVAR-NOMINAL", "ALIAS"),
     "si3n4": ("Si3N4-JTEKT", "ALIAS"), "氮化硅": ("Si3N4-JTEKT", "ALIAS"),
-    "氮化硅陶瓷": ("Si3N4-JTEKT", "ALIAS"),
+    "氮化硅陶瓷": ("Si3N4-JTEKT", "ALIAS"), "轴承级氮化硅": ("Si3N4-JTEKT", "ALIAS"),
     "c45": ("C45-OVAKO", "ALIAS"), "45钢": ("C45-OVAKO", "NOMINAL_PROXY"),
 }
 _FAMILIES = {"100Cr6-IBC": "conventional bearing steel", "M50-VIMVAR-NOMINAL": "high-temperature bearing steel",
