@@ -186,3 +186,4 @@ class RequirementTurn(TaskModel):
     rejected: tuple[RejectedEdit, ...] = ()
     usage: dict[str, int] = Field(default_factory=dict)
     error_type: str | None = None
+    external_resolution: Literal["ACCEPTED", "DECLINED", "ANSWERED", "PENDING"] | None = None

@@ -510,7 +510,8 @@ class RequirementAgent:
         self._questions = (question,)
         self._history = [*self._history[-7:], {"role": "assistant", "content": question.text}]
 
-    def respond(self, message: str, *, clarification_hint: str | None = None) -> RequirementTurn:
+    def respond(self, message: str, *, clarification_hint: str | None = None,
+                external_question: RequirementQuestion | None = None) -> RequirementTurn:
         if not message.strip():
             raise ValueError("需要非空的用户输入")
         self._turn += 1
@@ -518,11 +519,16 @@ class RequirementAgent:
                    "blockers": self.status(), "clarification_hint": clarification_hint,
                    "pending_clarification": self._clarification.model_dump() if self._clarification else None,
                    "last_questions": [q.model_dump() for q in self._questions],
+                   "external_question": external_question.model_dump() if external_question else None,
                    "fields": (*_DIMS, *_OPERATING, *_INTERNAL, *_CHOICES, *_METRICS,
                               "application", "case_note", "preference")}
         messages = [{"role": "system", "content": _SYSTEM + "\n" + _MODE_PROMPTS[self.mode]
                      + "\n外部软边界问题带 permission_range。只有用户当轮明确给出新边界数值并授权才修改，"
                        "沿用问题的字段和单位，只提议要改的端点，保留 USER_SOFT_BOUND。单独回答新端点数值可用问题上下文确定含义。"
+                     + "\n回答 external_question 时，用户明确拒绝、保留现有效条件或撤回这项申请，用 "
+                       "clarification_withdrawn=true 并引用本轮 resolution_quote。明确答完一般问题或给出继续、换路线或结束的"
+                       "执行指示，用 clarification_resolved=true 及原话。含糊、尚未决定或单纯应答保持两个标志为 false。"
+                       "软边界问题的同意必须另有有效数值编辑；不因没有 edits 就视为拒绝。"
                      + "\n程序状态：" + json.dumps(
             context, ensure_ascii=False,
         )}, *self._history[-8:], {"role": "user", "content": message}]
@@ -535,7 +541,8 @@ class RequirementAgent:
         except Exception as exc:
             return RequirementTurn(brief=self.brief, ready_for_design=False, blockers=self.status(),
                                    reply="本轮未能整理出有效的需求更新，请重试。",
-                                   usage=usage, error_type=type(exc).__name__)
+                                   usage=usage, error_type=type(exc).__name__,
+                                   external_resolution="PENDING" if external_question else None)
 
         previous = updated = self.brief
         accepted = []
@@ -549,14 +556,20 @@ class RequirementAgent:
             clarification = None
         resolution_supported = draft.resolution_quote is not None and draft.resolution_quote in message
         requested_resolutions = set(draft.resolve_conflicts) if resolution_supported else set()
+        external_soft = external_question is not None and external_question.permission_range is not None
+        external_target = external_question.target if external_soft else None
+        withdrawal = bool(external_question and resolution_supported and draft.clarification_withdrawn)
+        if external_soft and withdrawal:
+            requested_resolutions.clear()
 
         def reject(proposal, exc):
             name = proposal.get("field")
             rejected.append(RejectedEdit(field=str(name or "unknown"), reason=str(exc).splitlines()[0]))
             if name in _KEY_FIELDS and (was_ready or proposal.get("operation") in ("replace", "remove")):
                 case = proposal.get("case")
-                failed.append(_ref(name, case if isinstance(case, str) and case.strip() else None,
-                                   "absolute" if proposal.get("scope") == "absolute" else "active"))
+                target = _ref(name, case if isinstance(case, str) and case.strip() else None,
+                              "absolute" if proposal.get("scope") == "absolute" else "active")
+                failed.append(external_target if external_target and name == external_target.field else target)
 
         for proposed in draft.edits:
             name = proposed.get("field")
@@ -574,6 +587,8 @@ class RequirementAgent:
                 if edit.operation == "remove" and edit.field in self._conflict:
                     raise ValueError("请先明确撤回的是冲突提议还是原有尺寸要求")
                 target = _ref(edit.field, edit.case, edit.scope)
+                if withdrawal and external_target and edit.field == external_target.field:
+                    raise ValueError("同一软边界不能同时申请修改和撤回")
                 question = next((q for q in self._questions if q.target and edit.context_quote
                                  and edit.context_quote in q.text
                                  and _ref(q.target.field, q.target.case, q.target.scope) == target), None)
@@ -630,7 +645,12 @@ class RequirementAgent:
         else:
             changed = ()
         pending = self._clarification
-        if pending and resolution_supported and not rejected and (
+        if pending and withdrawal and external_soft and not any(t == external_target for t in failed):
+            remaining = tuple(t for t in pending.targets if t != external_target)
+            if remaining != pending.targets:
+                pending = _failed_change(remaining, pending.quote) if remaining else None
+        elif pending and (not external_question or external_question.text == pending.question) \
+                and resolution_supported and not rejected and (
             draft.clarification_withdrawn or (draft.clarification_resolved and not pending.targets)
         ):
             pending = None
@@ -670,6 +690,19 @@ class RequirementAgent:
             reply = "\n".join(filter(None, (reply, "需求已具备交给方案设计 Agent 的条件。")))
         transcript_reply = "\n".join(text for text in (reply, *questions) if text)
         self._history = [*self._history[-6:], messages[-1], {"role": "assistant", "content": transcript_reply}]
+        external_resolution = None
+        if external_question:
+            external_resolution = "PENDING"
+            if external_soft:
+                if external_target in accepted and external_target.field in changed and external_target not in failed:
+                    external_resolution = "ACCEPTED"
+                elif withdrawal and not any(t == external_target for t in failed):
+                    external_resolution = "DECLINED"
+            elif withdrawal and not rejected:
+                external_resolution = "DECLINED"
+            elif resolution_supported and draft.clarification_resolved and not rejected and not blockers:
+                external_resolution = "ANSWERED"
         return RequirementTurn(brief=self.brief, ready_for_design=not blockers, blockers=blockers,
                                pending_design_bounds=self.brief.pending_design_bounds(), questions=questions,
-                               reply=reply, changed=changed, rejected=tuple(rejected), usage=usage)
+                               reply=reply, changed=changed, rejected=tuple(rejected), usage=usage,
+                               external_resolution=external_resolution)

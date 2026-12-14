@@ -1,6 +1,8 @@
 """In-process V2 design loop. All physical work remains in the existing agents and engine."""
 
 from dataclasses import dataclass, field
+from hashlib import sha256
+from itertools import islice, zip_longest
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -42,6 +44,8 @@ class RouteRun:
     evaluations: dict[str, CandidateVerificationResult] = field(default_factory=dict)
     stage: OptimizationStage | None = None
     diagnosis: DiagnosisReport | None = None
+    search_imports: set[str] = field(default_factory=set)
+    search_evaluated: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -60,6 +64,9 @@ class _Session:
     terminal: str | None = None
     trace: list[dict] = field(default_factory=list)
     notices: list[str] = field(default_factory=list)
+    latest_clarification: dict | None = None
+    latest_revision: dict | None = None
+    latest_user_message: str | None = None
 
 
 class _GraphState(TypedDict):
@@ -128,6 +135,37 @@ def _changed_fields(old, new):
     return fields
 
 
+def _problem_ref(problem):
+    return sha256(problem.model_dump_json().encode()).hexdigest()
+
+
+def _front_order(route):
+    rows = route.evaluations
+    front = pareto_fronts(tuple(rows.values()))
+    yield from ((0, rows[key]) for ids in front.values() for key in ids)
+    yield from ((1, row) for row in rows.values() if row.qualification in front)
+    if route.stage:
+        yield from ((2, rows[row.candidate_id]) for row in route.stage.failure_examples if row.candidate_id in rows)
+    yield from ((2, row) for row in rows.values())
+
+
+def _case_checks(row, task):
+    specs = {spec.constraint_id: spec for spec in task.performance_requirements.constraints}
+    result = []
+    for case in row.cases:
+        for check in case.checks:
+            spec = specs[check.constraint_id]
+            excess = None
+            if check.state == "FAIL" and check.observed is not None:
+                excess = (check.observed - spec.threshold if spec.operator == "<="
+                          else spec.threshold - check.observed)
+            result.append({"case": case.case_id, "constraint": spec.constraint_id, "metric": spec.metric,
+                           "observed": check.observed, "limit": spec.threshold, "operator": spec.operator,
+                           "unit": spec.unit, "state": check.state, "scope": check.scope,
+                           "excess": excess, "reason": check.reason})
+    return result
+
+
 class MASWorkflow:
     def __init__(self, requirement, designer, optimizer, diagnosis, supervisor, *,
                  settings: PhysicalRunSettings, stage_control: StageControl, limits: StageLimits,
@@ -168,18 +206,36 @@ class MASWorkflow:
             raise ValueError("This design task is finished")
         if message is not None:
             before, pending = s.brief, s.pending
-            turn = self.requirement.respond(message, clarification_hint=pending.text if pending else None)
-            s.brief, s.ready, s.pending = turn.brief, turn.ready_for_design, None
+            s.latest_user_message = message
+            turn = self.requirement.respond(message, clarification_hint=pending.text if pending else None,
+                                            external_question=pending)
+            s.brief, s.ready = turn.brief, turn.ready_for_design
             s.notices = [turn.reply, *turn.questions]
             self._event(event="requirement", changed=turn.changed, rejected=[item.model_dump() for item in turn.rejected],
                         usage=turn.usage, ready=s.ready)
+            resolution = turn.external_resolution if pending else None
             if before != s.brief:
-                self._change_brief(before, pending)
-            if pending and not s.ready:
-                s.pending = pending
+                self._change_brief(before, pending if resolution == "ACCEPTED" else None)
+            if pending and resolution in ("ACCEPTED", "DECLINED", "ANSWERED"):
+                s.pending = None
+                start = s.ready
+            elif pending:
                 self.requirement.record_external_question(pending)
-            if pending and s.ready:
-                start = True
+            if pending:
+                record = {"question": pending.text, "user_reply": message,
+                          "resolution": resolution or "PENDING", "requirement_result": turn.reply,
+                          "requirement_ready": turn.ready_for_design, "changed_fields": turn.changed,
+                          "requirement_changed": before != s.brief,
+                          "brief_revision": s.brief.revision,
+                          "engineering_change_applied": before != s.brief and s.ready and s.pending is None
+                          and bool(s.routes),
+                          "rejected": [item.model_dump() for item in turn.rejected],
+                          "blockers": [*turn.blockers, *s.notices[1 + len(turn.questions):]],
+                          "error": turn.error_type}
+                if s.pending is not None:
+                    record["blockers"].append("等待可核验的澄清答复")
+                s.latest_clarification = record
+                self._event(event="clarification_answer", **record)
         if start and s.ready and not s.pending:
             self.graph.invoke({"session": s}, config={"recursion_limit": 120})
         return self.report()
@@ -244,8 +300,8 @@ class MASWorkflow:
             problem.check_consistency()
             if problem.task.task_id != brief_identity(s.brief):
                 raise ValueError("The route problem does not belong to the active requirement")
-        routes, regraded = {}, []
-        remaining = self.limits.max_evaluations
+        routes, regraded, waiting = {}, [], {}
+        original_count = 0
         for key, problem in problems.items():
             old = s.routes.get(key) or s.previous_task_routes.get(key)
             if old and old.settings == s.settings and _same_problem(old.problem, problem):
@@ -259,26 +315,38 @@ class MASWorkflow:
                 if _same_physical_problem(old.problem, problem) and old.problem.task == problem.task:
                     _remember(route, old.evaluations.values())
                 elif _can_regrade(old.problem, problem):
+                    original_count += len(old.evaluations)
                     geometries = {row.candidate.model_dump_json() for row in route.evaluations.values()}
-                    for row in old.evaluations.values():
-                        if remaining == 0:
-                            break
-                        if row.candidate.model_dump_json() in geometries:
+                    candidates = []
+                    for rank, row in _front_order(old):
+                        geometry = row.candidate.model_dump_json()
+                        if geometry in geometries or not _eligible(row, old.problem, old.settings):
                             continue
                         try:
                             checked_geometry(row.candidate, problem.omega_hard)
                         except ValueError:
                             continue
-                        result = evaluate_candidate(problem, row.candidate, s.settings)
-                        remaining -= 1
-                        regraded.append(result)
-                        _remember(route, (result,))
+                        candidates.append((rank, route, row.candidate))
+                        geometries.add(geometry)
+                    waiting[key] = candidates
             routes[key] = route
-            self._event(event="route_prepared", route=key, reusable=len(route.evaluations))
-        if regraded:
+        queues = [waiting[key] for key in sorted(waiting, key=lambda key: (key != lead, key))]
+        ordered = (item for rank in range(3)
+                   for group in zip_longest(*(tuple(entry for entry in queue if entry[0] == rank) for queue in queues))
+                   for item in group if item is not None)
+        for _, route, candidate in islice(ordered, self.limits.max_evaluations):
+            result = evaluate_candidate(route.problem, candidate, s.settings)
+            regraded.append(result)
+            _remember(route, (result,))
+        for key, route in routes.items():
+            if route is not s.routes.get(key):
+                self._event(event="route_prepared", route=key, reusable=len(route.evaluations),
+                            problem_ref=_problem_ref(route.problem))
+        if waiting:
             summary = summarize_stage(tuple(regraded), stage_id="regrade")
             self._event(event="regraded", evaluations=len(regraded), solver_launches=summary.solver_launches,
-                        cache_hits=summary.cache_hits)
+                        cache_hits=summary.cache_hits, original_candidates=original_count,
+                        eligible_for_regrade=sum(map(len, queues)), not_regraded=original_count - len(regraded))
         s.routes, s.previous_task_routes = routes, {}
         s.active_route = lead if lead in routes else next(iter(routes), None)
 
@@ -347,6 +415,8 @@ class MASWorkflow:
                   "solver_launches": sum(row.solver_launches for row in calc),
                   "cache_hits": sum(row.cache_hits for row in calc)}
         if not result.screens or not result.task or result.blockers:
+            s.latest_revision = {"status": "BLOCKED", "blockers": result.blockers,
+                                 "rejected": result.rejected_routes}
             self._event(event="design_blocked", reasons=result.blockers, rejected=result.rejected_routes, **counts)
             return
         problems = {screen.problem.route.route_id: screen.problem for screen in result.screens}
@@ -355,17 +425,28 @@ class MASWorkflow:
             if problem.task != result.task:
                 raise ValueError("The screen task differs from the compiled authoritative task")
         old = s.routes.get(feedback.route_id) if feedback else None
+        old_ids = set(s.routes)
         lead = s.active_route if s.active_route in problems else (
             result.recommendation.lead_route_id if result.recommendation else None
         )
         self._install(problems, coarse, lead)
         s.design = result
+        if (s.latest_clarification and s.latest_clarification["requirement_changed"]
+                and s.latest_clarification["brief_revision"] == s.brief.revision):
+            s.latest_clarification = s.latest_clarification | {"engineering_change_applied": True}
         new = s.routes.get(feedback.route_id) if feedback else None
-        applied = sorted(_changed_fields(old.problem, new.problem) & set(feedback.affected_fields)) if old and new else []
-        self._event(event="design_completed", routes=tuple(problems), rejected=result.rejected_routes,
-                    requested_fields=feedback.affected_fields if feedback else (), applied_fields=applied,
-                    decline=result.feedback_decline.model_dump(mode="json") if result.feedback_decline else None,
-                    **counts)
+        changed = _changed_fields(old.problem, new.problem) if old and new else set()
+        applied = sorted(changed & set(feedback.affected_fields)) if feedback else []
+        s.latest_revision = {"routes": tuple(problems), "rejected": result.rejected_routes,
+                             "added_routes": sorted(problems.keys() - old_ids),
+                             "target_route": feedback.route_id if feedback else None,
+                             "requested_fields": feedback.affected_fields if feedback else (),
+                             "applied_fields": applied, "changed_fields": sorted(changed),
+                             "previous_problem_ref": _problem_ref(old.problem) if old else None,
+                             "problem_ref": _problem_ref(new.problem) if new else None,
+                             "decline": result.feedback_decline.model_dump(mode="json")
+                             if result.feedback_decline else None}
+        self._event(event="design_completed", **s.latest_revision, **counts)
 
     def _design_action(self, decision):
         feedback = None
@@ -391,16 +472,20 @@ class MASWorkflow:
         if route.optimizer_state is None:
             route.optimizer_state = self.optimizer.start(route.problem, self.control.seed,
                                                           coarse_results=tuple(route.evaluations.values()))
+            route.search_imports = set(route.evaluations)
         stage, route.optimizer_state = self.optimizer.run_stage(route.problem, route.optimizer_state, self.limits)
         route.stage = stage
+        route.search_evaluated.update(row.candidate_id for row in stage.candidates)
         _remember(route, stage.candidates)
         self._event(event="search_completed", route=key, stage_id=stage.stage_id, proposals=stage.proposals,
                     evaluations=stage.evaluations, solver_launches=stage.solver_launches,
-                    cache_hits=stage.cache_hits, improved=stage.improved, rejected=stage.rejected)
+                    cache_hits=stage.cache_hits, improved=stage.improved, rejected=stage.rejected,
+                    calculation_issues=stage.calculation_issues, problem_ref=_problem_ref(route.problem))
 
     def _search_action(self, decision):
+        if decision.route_id and decision.route_id != self.session.active_route:
+            raise ValueError("Activate the other route before continuing its search")
         route = self._route(decision)
-        self.session.active_route = route.problem.route.route_id
         self._search(route)
 
     def _diagnose_action(self, decision):
@@ -457,33 +542,101 @@ class MASWorkflow:
         context = {}
         for key, route in s.routes.items():
             stage = route.stage
+            problem_ref = _problem_ref(route.problem)
             front = pareto_fronts(tuple(route.evaluations.values()))
             representatives = [route.evaluations[cid] for ids in front.values() for cid in ids][:4]
+            failures = tuple(stage.failure_examples) if stage else ()
+            if not failures:
+                failures = tuple(row for row in route.evaluations.values()
+                                 if row.qualification in ("INFEASIBLE", "CALCULATION_INVALID"))[:2]
+            stage_summary = stage.model_dump(mode="json", include={
+                "stage_id", "proposals", "evaluations", "solver_launches", "cache_hits", "improved",
+                "qualifications", "failed_checks", "calculation_issues", "stop_reason", "geometry_rejection_example",
+                "rejected", "cumulative",
+            }) if stage else None
+            trials = []
+            for probe in route.diagnosis.probes if route.diagnosis else ():
+                if probe.candidate is not None:
+                    cid = probe.candidate.candidate_id
+                    membership = ("STAGE_EVALUATED" if cid in route.search_evaluated else
+                                  "START_IMPORT_INPUT" if cid in route.search_imports else "PORTFOLIO_ONLY")
+                    trials.append({"candidate_id": cid, "search_membership": membership, "changes": probe.changes,
+                                   "included_in_portfolio": cid in route.evaluations})
             context[key] = {
                 "configuration": route.problem.route.discrete_config.model_dump(mode="json"),
-                "pareto": front, "evaluated": len(route.evaluations),
+                "omega_init": route.problem.omega_init.model_dump(mode="json"),
+                "omega_hard": route.problem.omega_hard.model_dump(mode="json"),
+                "pareto": {group: {"count": len(ids), "examples": ids[:3]} for group, ids in front.items()},
+                "evaluated": len(route.evaluations),
                 "representatives": [row.model_dump(mode="json", exclude={"cases"}) for row in representatives],
-                "stage": stage.model_dump(mode="json", exclude={"candidates", "failure_examples"}) if stage else None,
-                "failure_examples": [{"qualification": row.qualification, "checks": row.check_states}
-                                     for row in stage.failure_examples] if stage else [],
+                "stage": stage_summary,
+                "recent_search": [
+                    {name: row[name] for name in ("stage_id", "evaluations", "improved", "rejected", "calculation_issues")}
+                    for row in s.trace if row["event"] == "search_completed" and row["route"] == key
+                    and row["problem_ref"] == problem_ref
+                ][-3:],
+                "failure_examples": [{"candidate_id": row.candidate_id, "qualification": row.qualification,
+                                      "checks": sorted(_case_checks(row, route.problem.task),
+                                                       key=lambda item: item["state"] != "FAIL")[:8],
+                                      "invalid_cases": [{"case": case.case_id, "exit": case.process_exit_code,
+                                                         "reason": case.reason} for case in row.cases
+                                                        if case.state == "INVALID"]}
+                                     for row in failures[:2]],
+                "diagnostic_trials": trials,
                 "diagnosis": route.diagnosis.model_dump(mode="json", exclude={"facts", "probes"}) if route.diagnosis
                 else None,
             }
+        rows = self._current_rows()
+        front = pareto_fronts(tuple(rows.values()))
+        global_front = {
+            group: {"count": len(ids), "examples": [
+                {"route": rows[cid].route_id, "candidate_id": cid,
+                 "objectives": [(ob.objective.metric, ob.value, ob.unit) for ob in rows[cid].objectives]}
+                for cid in ids[:4]]} for group, ids in front.items()
+        }
         return {"brief": s.brief.model_dump(mode="json"), "active_route": s.active_route, "routes": context,
                 "task": next(iter(s.routes.values())).problem.task.model_dump(mode="json") if s.routes else None,
-                "remaining": MAX_REPLANNING_ITERATIONS - s.replanning_iterations, "recent": s.trace[-5:]}
+                "remaining": MAX_REPLANNING_ITERATIONS - s.replanning_iterations, "recent": s.trace[-5:],
+                "stage_limits": self.limits.model_dump(mode="json"), "global_pareto": global_front,
+                "latest_user_message": s.latest_user_message,
+                "latest_clarification": s.latest_clarification, "latest_revision": s.latest_revision}
+
+    def _current_rows(self):
+        s = self.session
+        signature = brief_identity(s.brief)
+        return {row.candidate_id: row for run in s.routes.values() if run.problem.task.task_id == signature
+                for row in run.evaluations.values()}
 
     def report(self):
         s = self.session
-        rows = {row.candidate_id: row for run in s.routes.values() for row in run.evaluations.values()
-                if run.problem.task.task_id == brief_identity(s.brief)}
+        rows = self._current_rows()
         front = pareto_fronts(tuple(rows.values()))
         tasks = {key: run.problem.task.model_dump(mode="json") for key, run in s.routes.items()}
+        failed = []
+        if not any(front.values()):
+            for route in s.routes.values():
+                row = next((row for row in route.evaluations.values() if row.qualification == "INFEASIBLE"
+                            and any(check.state == "FAIL" for case in row.cases for check in case.checks)), None)
+                if row is not None:
+                    failed.append(row.model_dump(mode="json") | {
+                        "constraint_details": _case_checks(row, route.problem.task),
+                    })
+        invalid = []
+        for row in rows.values():
+            cases = [case.model_dump(mode="json", exclude={"metrics", "checks"}) for case in row.cases
+                     if case.state == "INVALID"]
+            if cases:
+                invalid.append({"candidate_id": row.candidate_id, "route": row.route_id, "cases": cases})
         return {"brief": s.brief.model_dump(mode="json"), "ready": s.ready, "active_route": s.active_route,
                 "pending": s.pending.text if s.pending else None, "terminal": s.terminal,
+                "finish_reason": next((item["reason"] for item in reversed(s.trace)
+                                       if item["event"] == "finished"), None),
                 "replanning_iterations": s.replanning_iterations, "notices": s.notices, "tasks": tasks,
                 "routes": self._context()["routes"], "pareto": front,
                 "solutions": [rows[cid].model_dump(mode="json") for ids in front.values() for cid in ids],
+                "representative_violations": failed[:3], "calculation_failures": invalid[:3],
+                "calculation_failure_count": len(invalid),
+                "latest_clarification": s.latest_clarification, "latest_revision": s.latest_revision,
                 "diagnoses": {key: run.diagnosis.model_dump(mode="json") for key, run in s.routes.items()
                               if run.diagnosis is not None},
                 "qualifications": summarize_stage(tuple(rows.values()), stage_id="delivery").qualifications,
