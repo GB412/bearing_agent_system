@@ -31,6 +31,9 @@ omega_init 是优先盒。在 omega_hard 内落于优先盒之外的点仍可能
 诊断对照点可参与全局 Pareto。PORTFOLIO_ONLY 表示交付证据，原优化状态没有导入该点。
 START_IMPORT_INPUT 表示提交初始化，可能经引擎按有效输入去重。STAGE_EVALUATED 表示阶段实际评价。
 remaining 是外层行动轮数，stage_limits 中的候选评价上限属于单阶段；EXE 启动另计，一个候选可有多个工况。
+qualifications 是各资格的候选数，pareto.count 仅是非支配候选数。两个计数不可互换。
+improved 仅指新增非支配向量。objective_progress 分资格提供方向、实际极值和改善幅度；
+low_extreme_gain 只提示近三阶段极值的低边际收益，仍需考虑内部折中及首次达标。
 区分零评价、真实违约、执行异常、未验证及研究模型内可行性。禁止把未验证指标说成通过，
 或把有限搜索说成工程无解或工程认证。字段可省略时不要添加未定义的键。"""
 

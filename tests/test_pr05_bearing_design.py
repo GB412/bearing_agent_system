@@ -32,7 +32,12 @@ from bearing_agent_system.optimization_engine import (
     propose_dgb_geometry,
 )
 from bearing_agent_system.requirement_agent import RequirementAgent
-from bearing_agent_system.requirement_models import RoutePreference, UserSource
+from bearing_agent_system.requirement_models import (
+    ObjectivePreference,
+    RoutePreference,
+    Statement,
+    UserSource,
+)
 from examples.pr05_design_acceptance import gearbox_brief, loaded_brief
 
 _OILS = {"VG32": {}, "VG46": {}}
@@ -84,6 +89,60 @@ def test_compiler_preserves_permissions_and_checks_every_user_threshold():
         ("user-2-upper", "power_loss_w", 5000, "RESEARCH", True),
         ("user-3-upper", "steady_bearing_temperature_c", 95, "ENGINEERING", False),
     ]
+
+
+def _preference(text):
+    return Statement(text=text, source=UserSource(turn=2, quote=text, message=text))
+
+
+def test_user_goal_binding_enforces_separate_life_floor_power_and_volume(tmp_path, monkeypatch):
+    seed = gearbox_brief()
+    floor = seed.quantitative_requirements[0].model_copy(update={"limit": seed.quantitative_requirements[0].limit.model_copy(
+        update={"lower": 300, "source": UserSource(turn=1, message="基本额定寿命至少300小时", quote="基本额定寿命至少300小时")},
+    )})
+    brief = seed.model_copy(update={"quantitative_requirements": (floor,), "preferences": (
+        _preference("功耗越低越好"), _preference("外体积尽量紧凑"),
+    )})
+    draft = proposal().model_dump(mode="json")
+    draft["life_metric"] = "life_gz_basic_h"
+    draft["objectives"][1].update(metric="envelope_volume_mm3", direction="MIN", reason="Optimize the requested envelope")
+    valid = compile_task(brief, DesignProposal.model_validate(draft), _OILS)
+    req = valid.performance_requirements
+    assert [(x.metric, x.direction) for x in req.objectives] == [("power_loss_w", "MIN"), ("envelope_volume_mm3", "MIN")]
+    assert [(x.metric, x.operator, x.threshold) for x in req.constraints] == [("life_gz_basic_h", ">=", 300)]
+    broken = json.loads(json.dumps(draft))
+    broken["objectives"][1].update(metric="life_h", direction="MAX")
+    with pytest.raises(DesignInputError, match="conflicts with user preference"):
+        compile_task(brief, DesignProposal.model_validate(broken), _OILS)
+    model = SimpleNamespace(bind=lambda **kwargs: SimpleNamespace(
+        invoke=lambda messages: SimpleNamespace(content=json.dumps(broken)),
+    ))
+    monkeypatch.setattr("bearing_agent_system.bearing_design_agent._catalog_rows", lambda *_: _OILS)
+    monkeypatch.setattr(BearingDesignAgent, "_screen", lambda *a, **kw: pytest.fail("Invalid objectives reached the physical screen"))
+    settings = PhysicalRunSettings(tmp_path, tmp_path / "ref", tmp_path / "runs")
+    result = BearingDesignAgent(model).design(brief, settings=settings, stage_control=_CONTROL)
+    assert result.blockers and not result.screens and "conflicts with user preference" in result.blockers[0]
+    broken["objectives"] = draft["objectives"][:1]
+    broken["preference_treatments"] = [{"preference_index": 1, "kind": "QUALITATIVE", "reason": "ignore volume"}]
+    with pytest.raises(DesignInputError, match="requires the objective envelope_volume_mm3 MIN"):
+        compile_task(brief, DesignProposal.model_validate(broken), _OILS)
+
+
+def test_explicit_maximum_and_negated_goal_keep_their_actual_intent():
+    seed = gearbox_brief()
+    declaration = _preference("寿命越长越好")
+    structured = ObjectivePreference(**declaration.model_dump(), objective={"metric": "life_h", "direction": "MAX"})
+    brief = seed.model_copy(update={"preferences": (_preference("功耗越低越好"), structured)})
+    draft = proposal()
+    assert compile_task(brief, draft, _OILS).performance_requirements.objectives[1].direction == "MAX"
+    negated = brief.model_copy(update={"preferences": (brief.preferences[0], _preference("不追求包络体积最小"))})
+    raw = draft.model_dump()
+    raw["objectives"][1].update(metric="envelope_volume_mm3", direction="MIN")
+    with pytest.raises(DesignInputError, match="conflicts with user preference"):
+        compile_task(negated, DesignProposal.model_validate(raw), _OILS)
+    raw["objectives"] = raw["objectives"][:1]
+    raw["preference_treatments"] = [{"preference_index": 1, "kind": "QUALITATIVE", "reason": "The user rules out volume ranking"}]
+    assert len(compile_task(negated, DesignProposal.model_validate(raw), _OILS).performance_requirements.objectives) == 1
 
 
 def test_alias_proxy_never_unlocks_the_user_material():

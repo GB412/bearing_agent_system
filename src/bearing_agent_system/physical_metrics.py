@@ -30,6 +30,17 @@ def geometry_metrics(geometry: DerivedDGBGeometry) -> dict[str, MetricEvidence]:
                                source=geometry.rule_id, aggregation="effective solver dimension")
         for metric, value in dimensions.items()
     }
+    section = (geometry.outside_d_mm - geometry.bore_d_mm) / 2
+    inner = (geometry.inner_groove_diameter_mm - geometry.bore_d_mm) / 2
+    outer = (geometry.outside_d_mm - geometry.outer_groove_diameter_mm) / 2
+    for ring, thickness in (("inner", inner), ("outer", outer)):
+        for metric, value, unit in ((f"{ring}_groove_wall_mm", thickness, "mm"),
+                                    (f"{ring}_groove_wall_ratio", thickness / section, "1")):
+            result[metric] = MetricEvidence(
+                value=value, unit=unit, status="VALID", use="GEOMETRY", source=geometry.rule_id,
+                aggregation="source-rounded geometry; H = (D - d) / 2 for ratios",
+                limitation="Positive radial wall is a geometry check; structural strength is unverified",
+            )
     result["envelope_volume_mm3"] = MetricEvidence(
         value=pi / 4 * (geometry.outside_d_mm**2 - geometry.bore_d_mm**2) * geometry.bearing_width_mm,
         unit="mm³", status="VALID", use="GEOMETRY", source=geometry.rule_id,

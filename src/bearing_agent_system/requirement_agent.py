@@ -15,6 +15,7 @@ from .requirement_models import (
     EditRef,
     InternalField,
     NumericFact,
+    ObjectivePreference,
     OperatingConditions,
     OperatingField,
     ProposedEdit,
@@ -63,10 +64,17 @@ _LABELS = {
     "d_mm": "安装内径", "D_mm": "允许外径", "B_mm": "允许宽度",
     "inner_speed_rpm": "轴承内圈转速", "outer_speed_rpm": "外圈转速或是否固定",
     "radial_load_n": "单轴承径向载荷", "axial_load_n": "单轴承轴向载荷",
+    "inner_ring_material": "内圈材料", "outer_ring_material": "外圈材料", "ball_material": "滚动体材料",
 }
 PROMPT_VERSION = "requirement-v14"
 _SYSTEM = """你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
 JSON 使用 edits 数组、questions 数组（最多两个，按重要性排序）及 reply 字符串。
+对于明确提出优化方向且有对应指标的 preference，在保留用户原话的同时可加
+objective={"metric":"power_loss_w","direction":"MIN"}。仅在用户明确要求优化时填写。
+支持 power_loss_w、envelope_volume_mm3、bore_diameter_mm、outside_diameter_mm、width_mm、life_h、
+peak_contact_stress_mpa、peak_local_film_temperature_c、working_clearance_m。
+门槛、否定偏好、定性偏好不可标为优化目标。不要选寿命模型、权重或工况聚合。
+材料等固定选项的 text 应保留用户表达中的名称或牌号，不要替换为内部目录名称。
 对已知字段使用问题对象，例如 {"text":"安装内径是多少毫米？","target":{"field":"d_mm"},"unit":"mm"}。
 工况和绝对边界另在 target 写 case 或 scope；只问外圈是否静止也标 field="outer_speed_rpm", unit="rpm"。
 无明确字段的开放问题仍可用字符串。
@@ -172,6 +180,25 @@ def _numbers(quote: str) -> list[tuple[float, str | None]]:
     text = re.sub(r"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", text)
     return [(_read_number(match["value"]), _ALIASES.get(match["unit"]))
             for match in _NUMBER.finditer(text)]
+
+
+def _grounded_new_lock(proposal: dict, quote: str) -> bool:
+    if proposal.get("authority") not in (Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.USER_SOFT_BOUND):
+        return False
+    if proposal.get("field") not in _CHOICES:
+        supplied = [proposal.get(key) for key in ("value", "lower", "upper")]
+        return any(number in supplied for number, _ in _numbers(quote))
+    options = proposal.get("options")
+    values = options if isinstance(options, (list, tuple)) else (proposal.get("text"),)
+    values = values or (proposal.get("text"),)
+    citation = unicodedata.normalize("NFKC", quote).casefold()
+    # A catalog rendering can surround the original grade with qualifiers (e.g. hyphenated IDs).
+    grade = re.compile(r"[a-z0-9]*[a-z][a-z0-9]*", re.ASCII)
+    cited_grades = {token for token in grade.findall(citation) if any(ch.isdigit() for ch in token)}
+    return any(isinstance(value, str) and value.strip() and (
+        (normalized := unicodedata.normalize("NFKC", value).casefold().strip()) in citation
+        or bool(cited_grades.intersection(grade.findall(normalized)))
+    ) for value in values)
 
 
 def _unit(unit: str | None, expected: str | None) -> str | None:
@@ -402,6 +429,8 @@ def _apply(brief: RequirementBrief, edit: ProposedEdit, source: UserSource,
         if name == "application":
             return brief.model_copy(update={"application": _replace(brief.application, value, edit)})
         items = list(brief.preferences)
+        if value is not None and edit.objective is not None:
+            value = ObjectivePreference(text=value.text, source=value.source, objective=edit.objective)
         if edit.operation in ("remove", "replace"):
             index = next((i for i, item in enumerate(items) if item.text == edit.target), None)
             if index is None:
@@ -565,7 +594,10 @@ class RequirementAgent:
         def reject(proposal, exc):
             name = proposal.get("field")
             rejected.append(RejectedEdit(field=str(name or "unknown"), reason=str(exc).splitlines()[0]))
-            if name in _KEY_FIELDS and (was_ready or proposal.get("operation") in ("replace", "remove")):
+            quote = proposal.get("quote")
+            if (name in _KEY_FIELDS and isinstance(quote, str) and quote.strip() and quote in message
+                    and (was_ready or proposal.get("operation") in ("replace", "remove")
+                         or _grounded_new_lock(proposal, quote))):
                 case = proposal.get("case")
                 target = _ref(name, case if isinstance(case, str) and case.strip() else None,
                               "absolute" if proposal.get("scope") == "absolute" else "active")
@@ -587,6 +619,10 @@ class RequirementAgent:
                 if edit.operation == "remove" and edit.field in self._conflict:
                     raise ValueError("请先明确撤回的是冲突提议还是原有尺寸要求")
                 target = _ref(edit.field, edit.case, edit.scope)
+                if (self._clarification and target in self._clarification.targets and edit.field in _CHOICES
+                        and (edit.authority == Authority.AGENT_DECIDED or edit.operation == "remove")
+                        and not (draft.clarification_withdrawn and resolution_supported)):
+                    raise ValueError("请明确撤回本字段尚未生效的用户选择，再委托设计")
                 if withdrawal and external_target and edit.field == external_target.field:
                     raise ValueError("同一软边界不能同时申请修改和撤回")
                 question = next((q for q in self._questions if q.target and edit.context_quote
@@ -685,7 +721,8 @@ class RequirementAgent:
         self._questions = chosen
         questions = tuple(q.text for q in chosen)
         # A draft may describe a rejected change as accepted. Use only the verified feedback for that turn.
-        reply = "有要求未能写入，请核对本轮回执。" if rejected else draft.reply.strip()
+        reply = ("；".join(f"{_LABELS.get(item.field, item.field)}未写入：{item.reason}" for item in rejected)
+                 if rejected else draft.reply.strip())
         if not blockers and (changed or not reply):
             reply = "\n".join(filter(None, (reply, "需求已具备交给方案设计 Agent 的条件。")))
         transcript_reply = "\n".join(text for text in (reply, *questions) if text)

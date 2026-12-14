@@ -18,6 +18,7 @@ from bearing_agent_system.engineering_evaluation import (
     CandidateVerificationResult,
     evaluate_candidate,
     pareto_fronts,
+    pareto_representatives,
     summarize_stage,
 )
 from bearing_agent_system.optimization_engine import (
@@ -102,6 +103,51 @@ def test_new_pareto_trade_off_improves_even_with_same_extremes(sample_solver, mo
     assert stages[1].best_objectives == stages[2].best_objectives
     assert [stage.improved for stage in stages] == [True, True, True, False, False]
     assert [len(stage.global_pareto["CONDITIONALLY_FEASIBLE"]) for stage in stages] == [1, 2, 3, 4, 4]
+    assert all(row["delta"] == 0 for row in stages[2].objective_progress["CONDITIONALLY_FEASIBLE"])
+    assert stages[0].objective_progress["CONDITIONALLY_FEASIBLE"][0]["relative"] is None
+
+
+def test_endpoints_are_selected_after_first_four_and_include_an_actual_compromise(sample_solver):
+    settings, _ = sample_solver
+    problem = route_problem(gearbox_task(), "m50")
+    seed = evaluate_candidate(problem, coarse_sample(problem).candidates[0], settings)
+    assert all(term.objective.direction == "MIN" for term in seed.objectives)
+    rows = tuple(seed.model_copy(update={"candidate_id": f"point-{index}", "objectives": tuple(
+        term.model_copy(update={"value": value}) for term, value in zip(seed.objectives, vector, strict=True)
+    )}) for index, vector in enumerate(((6, 2), (5, 3), (4, 4), (3, 5), (7, 1), (1, 7))))
+    representatives = pareto_representatives(rows, pareto_fronts(rows))[seed.qualification]
+    assert representatives == ("point-5", "point-4", "point-2")
+
+
+def test_objective_progress_accounts_for_max_negative_values_and_zero_baselines():
+    from types import SimpleNamespace
+
+    terms = (SimpleNamespace(metric="loss", direction="MIN"), SimpleNamespace(metric="clearance", direction="MAX"))
+    changes = optimization_engine._objective_progress(terms, {"same": (0.0, -5.0)}, {"same": (-2.0, -4.0)})["same"]
+    assert changes[0]["delta"] == 2 and changes[0]["relative"] is None
+    assert changes[1]["delta"] == 1 and changes[1]["relative"] == pytest.approx(.20)
+
+
+def test_zero_wall_cannot_be_imported_or_reach_the_solver(sample_solver):
+    settings, calls = sample_solver
+    base = expansion_problem()
+    candidate = CandidateParameters(d_mm=48, D_mm=70.01, B_mm=20, Dw_mm=10, Z=8, Dpw_mm=60,
+                                    fi=.52, fo=.5002, free_clearance_um=0)
+    task_data = base.task.model_dump()
+    for name in ("d_mm", "D_mm", "B_mm"):
+        value = getattr(candidate, name)
+        task_data["envelope_specs"][name].update(lower=value, upper=value, authority="USER_FIXED",
+                                                  absolute_bounds=None, discrete_values=None)
+    task_data["internal_specs"] = {}
+    problem = build_route_problem(DesignTaskBrief.model_validate(task_data), base.route, omega_llm={},
+                                  recommendation_source="confirmed zero-wall regression", stage_control=base.stage_control)
+    current = evaluate_candidate(problem, candidate, settings)
+    assert current.qualification == "INFEASIBLE" and "groove walls" in current.geometry_error
+    assert not calls and all(case.state == "SKIPPED" for case in current.cases)
+    former = current.model_copy(update={"qualification": "FULLY_VERIFIED_FEASIBLE", "geometry_error": None})
+    with pytest.raises(DGBGeometryError, match="groove walls"):
+        DGBBaselineEngine(settings).start(problem, 208, coarse_results=(former,))
+    assert not calls
 
 
 def test_physical_settings_stay_bound_to_state_and_in_process_coarse_results(sample_solver):

@@ -204,6 +204,9 @@ def derive_dgb_geometry(
         raise DGBGeometryError("INVALID_SHOULDERS", "Race shoulders do not fit the DGB envelope")
     if pitch / 2 - inner_radius <= d / 2 or pitch / 2 + outer_radius >= outside / 2:
         raise DGBGeometryError("RACEWAY_BREACH", "Groove cuts through bore or outer envelope")
+    if inner_groove <= d or outer_groove >= outside:
+        raise DGBGeometryError("NONPOSITIVE_GROOVE_WALL",
+                               "Source-rounded inner and outer groove walls must both be positive")
     if not (
         pitch - 2 * inner_radius < inner_shoulder < pitch - ball + 2 * inner_radius
         and pitch + ball - 2 * outer_radius < outer_shoulder < pitch + 2 * outer_radius

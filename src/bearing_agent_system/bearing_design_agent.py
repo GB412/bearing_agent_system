@@ -34,6 +34,7 @@ from .engineering_evaluation import (
     PhysicalRunSettings,
     StageEvaluationSummary,
     evaluate_samples,
+    pareto_representatives,
     summarize_stage,
     task_signature,
     verify_candidate_evidence,
@@ -73,7 +74,9 @@ prescribed a solid reference it controls. Without temperature evidence, declare 
 reference and its limitations. Do not infer steady bearing temperature.
 Cover every user preference by its zero-based preference_index. Every objective must cite a valid integer
 preference_index. Use supported objectives in the direction requested by the user; omit objectives with
-no user preference basis. A cited objective covers the preference, so only add preference_treatments for
+no user preference basis. An explicit objective in the brief must match in metric and direction. Do not
+use a threshold as evidence for optimizing that metric. Map explicit compactness to annular envelope
+volume where envelope dimensions can vary. A cited objective covers the preference, so only add preference_treatments for
 other dispositions, such as
 {"preference_index":1,"kind":"QUALITATIVE","reason":"specific influence on route choice"}.
 Use UNQUANTIFIABLE with a reason if no measurable counterpart exists, or CONSTRAINT with reason and
@@ -170,11 +173,13 @@ def _summary(screen: RouteScreen) -> dict:
     return {
         "route": screen.problem.route.model_dump(mode="json"),
         "omega_llm": {field: value.model_dump() for field, value in screen.problem.omega_llm.items()},
-        "geometry": {"sample_count": len(screen.samples.candidates), "rejected": screen.samples.rejected,
+        "geometry": {"sample_count": len(screen.samples.candidates), "proposals": screen.samples.proposals,
+                     "rejected": screen.samples.rejected,
                      "used": screen.samples.space_used, "notes": screen.samples.notes},
         "kappa": screen.kappa, "solver_launches": stage.solver_launches, "cache_hits": stage.cache_hits,
         "qualifications": stage.qualifications, "failed_checks": stage.failed_checks,
         "calculation_issues": stage.calculation_issues, "pareto": stage.pareto,
+        "pareto_representatives": pareto_representatives(stage.candidates, stage.pareto),
         "candidates": [{"id": item.candidate_id, "qualification": item.qualification,
                         "objectives": {obj.objective.metric: obj.value for obj in item.objectives},
                         "unverified": [key for key, state in item.check_states.items() if state == "UNVERIFIED"],

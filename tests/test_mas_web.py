@@ -1,3 +1,4 @@
+import argparse
 import json
 from contextlib import contextmanager
 from threading import Event, Thread
@@ -9,10 +10,22 @@ import pytest
 from test_pr07_mas import _Decider, _reply, _Responses
 from test_pr07_mas import case as case
 
+from bearing_agent_system.mas_cli import add_run_arguments
 from bearing_agent_system.mas_web import MASWebServer, RunOptions, WebTask, _presentation
 from bearing_agent_system.mas_workflow import _case_checks
 
 OPTIONS = RunOptions(308, 1, 8, 1, 1, 40)
+
+
+def test_cli_and_web_share_v3_defaults_and_separate_proposal_budgets():
+    parser = argparse.ArgumentParser()
+    add_run_arguments(parser, require_physics=False)
+    args = parser.parse_args([])
+    options = RunOptions(*(getattr(args, key) for key in RunOptions.__dataclass_fields__))
+    coarse, stages = options.controls()
+    assert (coarse.sample_count, coarse.max_proposals, stages.max_evaluations, stages.max_proposals) == (20, 200, 20, 200)
+    assert options.max_probes == 1
+    assert OPTIONS.controls()[0].max_proposals == 200 and OPTIONS.controls()[1].max_proposals == 8
 
 
 @contextmanager

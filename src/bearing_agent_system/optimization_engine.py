@@ -6,7 +6,7 @@ from math import asin, floor, isfinite, nextafter, pi
 from random import Random
 from typing import Protocol, TypeVar
 
-from pydantic import PositiveInt, PrivateAttr, model_validator
+from pydantic import Field, PositiveInt, PrivateAttr, model_validator
 
 from .design_space import (
     _DIGITS,
@@ -65,6 +65,8 @@ class OptimizationStage(StageEvaluationSummary):
     cumulative: SearchCounts
     global_pareto: dict[str, tuple[str, ...]]
     best_objectives: dict[str, tuple[float, ...]]
+    objective_progress: dict[str, tuple[dict, ...]] = Field(default_factory=dict)
+    first_fully_verified: bool = False
     improved: bool
     failure_examples: tuple[CandidateVerificationResult, ...]
     stop_reason: str
@@ -210,6 +212,21 @@ def _front_vectors(history, fronts) -> set[tuple]:
             for qualification, ids in fronts.items() for cid in ids}
 
 
+def _objective_progress(terms, previous, current):
+    progress = {}
+    for group, values in current.items():
+        rows = []
+        for index, (term, value) in enumerate(zip(terms, values, strict=True)):
+            before = previous[group][index] if group in previous else None
+            delta = None if before is None else (before - value if term.direction == "MIN" else value - before)
+            relative = delta / abs(before) if delta is not None and before else None
+            rows.append({"metric": term.metric, "direction": term.direction, "previous": before, "current": value,
+                         "delta": delta if delta is not None and isfinite(delta) else None,
+                         "relative": relative if relative is not None and isfinite(relative) else None})
+        progress[group] = tuple(rows)
+    return progress
+
+
 class DGBBaselineEngine:
     def __init__(self, settings: PhysicalRunSettings):
         self.settings = settings
@@ -244,6 +261,7 @@ class DGBBaselineEngine:
 
         history = tuple(state._history.values())
         previous_fronts = pareto_fronts(history)
+        previous_best = _best(history, previous_fronts)
         previous_vectors = _front_vectors(history, previous_fronts)
         constraints = {spec.constraint_id: spec for spec in problem.task.performance_requirements.constraints}
         front_ids = {cid for ids in previous_fronts.values() for cid in ids}
@@ -312,6 +330,8 @@ class DGBBaselineEngine:
             proposals=proposals, evaluations=len(results), rejected=dict(rejected),
             evaluated_sources=dict(sources), imported=state._imported, cumulative=state._counts,
             global_pareto=fronts, best_objectives=best,
+            objective_progress=_objective_progress(problem.task.performance_requirements.objectives, previous_best, best),
+            first_fully_verified="FULLY_VERIFIED_FEASIBLE" in best and "FULLY_VERIFIED_FEASIBLE" not in previous_best,
             improved=bool(_front_vectors(history, fronts) - previous_vectors),
             failure_examples=tuple(examples.values()),
             stop_reason="EVALUATION_LIMIT" if len(results) == limits.max_evaluations else "PROPOSAL_LIMIT",

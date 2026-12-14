@@ -12,12 +12,10 @@ from time import perf_counter, time
 from uuid import uuid4
 
 from .bearing_design_task import brief_identity
-from .design_space import StageControl
 from .engineering_evaluation import PhysicalRunSettings
 from .llm_client import make_deepseek_model
-from .mas_cli import add_run_arguments, build_workflow
+from .mas_cli import add_run_arguments, build_workflow, run_controls
 from .mas_workflow import _case_checks
-from .optimization_engine import StageLimits
 
 _ASSETS = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
            "/app.js": ("app.js", "text/javascript")}
@@ -25,7 +23,8 @@ _COUNTS = ("evaluations", "solver_launches", "cache_hits")
 _RESULT_EVENTS = {"design_completed", "design_blocked", "search_completed", "diagnosis_completed",
                   "route_activated", "waiting", "finished", "task_superseded"}
 _METRICS = {"power_loss_w", "working_clearance_m", "peak_contact_stress_mpa",
-            "peak_local_film_temperature_c", "steady_bearing_temperature_c"}
+            "peak_local_film_temperature_c", "steady_bearing_temperature_c", "inner_groove_wall_mm",
+            "outer_groove_wall_mm", "inner_groove_wall_ratio", "outer_groove_wall_ratio"}
 
 
 @dataclass(frozen=True)
@@ -42,9 +41,7 @@ class RunOptions:
             raise ValueError("运行设置必须为整数。")
         if not 0 <= self.max_probes <= 2 or self.timeout <= 0:
             raise ValueError("诊断试算上限为 0–2，求解超时须大于零。")
-        return (StageControl(seed=self.seed, sample_count=self.samples_per_route,
-                             max_proposals=max(self.stage_proposals, self.samples_per_route)),
-                StageLimits(max_proposals=self.stage_proposals, max_evaluations=self.stage_evaluations))
+        return run_controls(self.seed, self.samples_per_route, self.stage_proposals, self.stage_evaluations)
 
 
 def _presentation(workflow, report=None):
@@ -73,9 +70,12 @@ def _presentation(workflow, report=None):
                 ) | {"evaluations": len(screen.evidence.candidates)}
     report["route_recommendation"] = recommendation
     points = []
+    current = workflow._current_rows()
     for run in routes.values():
         task = run.problem.task
         for row in run.evaluations.values():
+            if row.candidate_id not in current:
+                continue
             metrics = _METRICS | {item.objective.metric for item in row.objectives}
             fields = {
                 "case_id", "state", "reason", "process_status", "process_exit_code", "output_validity",
@@ -86,7 +86,8 @@ def _presentation(workflow, report=None):
                             for name, value in case.metrics.items()
                             if name in metrics},
             } for case in row.cases]
-            objectives = [{"objective": {"metric": item.objective.metric}, "value": item.value, "unit": item.unit}
+            objectives = [{"objective": {"metric": item.objective.metric, "direction": item.objective.direction},
+                           "value": item.value, "unit": item.unit}
                           for item in row.objectives]
             points.append(row.model_dump(mode="json", include={
                 "candidate_id", "evaluation_id", "route_id", "task_signature", "candidate", "qualification",
@@ -156,7 +157,7 @@ class WebTask:
                         raise ValueError("Invalid run options")
                     self._reset(RunOptions(**raw_options))
                 except (TypeError, ValueError):
-                    return 400, "运行设置无效。候选评价上限不能超过提议上限。"
+                    return 400, "运行设置无效。粗筛样本最多 200，单阶段评价上限不能超过提议上限。"
                 self._publish()
                 return 200, "已创建新任务。"
             if self.factory is None:

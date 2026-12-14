@@ -32,7 +32,7 @@ from .design_task import (
 )
 from .dgb_geometry import C0_BORE_LIMITS_MM, CAGE_POCKET_EDGE_ALLOWANCE_MM
 from .requirement_agent import _numbers
-from .requirement_models import Dimension, RequirementBrief, UserSource
+from .requirement_models import Dimension, ObjectivePreference, RequirementBrief, UserSource
 from .robas_dgb_input import _SOURCED_MATERIALS
 
 _OPERATING = {"radial_load_n": "N", "axial_load_n": "N",
@@ -519,8 +519,48 @@ def route_config(task: DesignTaskBrief, proposal: RouteProposal, oils: dict) -> 
     return RouteConfig.model_validate(values)
 
 
-def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_sources):
+_LEGACY_GOAL_TERMS = {
+    "功耗": "power_loss_w", "体积": "envelope_volume_mm3", "外体积": "envelope_volume_mm3",
+    "包络体积": "envelope_volume_mm3", "环形包络体积": "envelope_volume_mm3",
+    "内径": "bore_diameter_mm", "外径": "outside_diameter_mm", "宽度": "width_mm",
+    "寿命": "life_h", "基本寿命": "life_h", "接触应力": "peak_contact_stress_mpa",
+    "峰值接触应力": "peak_contact_stress_mpa",
+}
+_GOAL_TERMS = "|".join(sorted(_LEGACY_GOAL_TERMS, key=len, reverse=True))
+_LEGACY_GOAL = re.compile(
+    rf"(?:(最小化|降低|缩小|最大化|提高|延长)({_GOAL_TERMS})|"
+    rf"({_GOAL_TERMS})(?:尽量)?(越低越好|越小越好|最低|最小|紧凑|越高越好|越大越好|越长越好|最高|最长))"
+)
+_NEGATED_GOAL = re.compile(rf"(?:不追求|不要求|不考虑|无需优化)\s*(?:{_GOAL_TERMS}|紧凑)")
+
+
+def _preference_goal(preference):
+    # Older briefs have only original text. Interpret a small set of unambiguous metric/direction forms.
+    quote = preference.source.quote or preference.source.message
+    if _NEGATED_GOAL.match(quote.strip()) or _NEGATED_GOAL.match(preference.text.strip()):
+        return None, True
+    text = preference.text.strip().strip("。.!！")
+    if text not in quote:
+        text = quote.strip().strip("。.!！")
+    recognized = _LEGACY_GOAL.fullmatch(text)
+    literal = None
+    if recognized:
+        verb, prefix_term, suffix_term, comparison = recognized.groups()
+        direction = "MAX" if (verb or comparison) in {
+            "最大化", "提高", "延长", "越高越好", "越大越好", "越长越好", "最高", "最长",
+        } else "MIN"
+        literal = (_LEGACY_GOAL_TERMS[prefix_term or suffix_term], direction)
+    if isinstance(preference, ObjectivePreference):
+        typed = (preference.objective.metric, preference.objective.direction)
+        if literal is not None and typed != literal:
+            raise DesignInputError("Structured preference conflicts with the user's objective wording")
+        return typed, False
+    return literal, False
+
+
+def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_sources, envelope_specs):
     objectives = []
+    goals = [_preference_goal(item) for item in brief.preferences]
     if proposal.life_metric not in LIFE_METRICS:
         raise DesignInputError("Select a single supported lifetime model before comparing routes")
     for candidate in proposal.objectives:
@@ -531,6 +571,17 @@ def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_
             raise DesignInputError(f"Unsupported objective: {metric}")
         if candidate.preference_index >= len(brief.preferences):
             raise DesignInputError("Objective does not cite an original preference")
+        expected, negated = goals[candidate.preference_index]
+        intent = ("life_h" if metric in LIFE_METRICS else metric, candidate.direction)
+        if negated or (expected is not None and intent != expected):
+            raise DesignInputError(f"Objective {metric} {candidate.direction} conflicts with user preference "
+                                   f"{candidate.preference_index}: {brief.preferences[candidate.preference_index].text}")
+        preference = brief.preferences[candidate.preference_index]
+        lifetime_preference = re.fullmatch(
+            r"(?:同时)?(?:兼顾|追求|希望)(?:(?:更?长)(?:的)?寿命|寿命更?长)", preference.text,
+        )
+        if metric in LIFE_METRICS and expected is None and not (lifetime_preference and candidate.direction == "MAX"):
+            raise DesignInputError("A lifetime objective requires a separate affirmative lifetime preference")
         if candidate.aggregation == "TIME_WEIGHTED" and (
             metric != "power_loss_w" or any(case.duty_weight is None for case in cases)
             or not isclose(sum(case.duty_weight for case in cases), 1.0, abs_tol=1e-9)
@@ -563,7 +614,8 @@ def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_
             basic = "_basic_" in metric
             if (any(re.search(rf"(?<![a-z0-9]){label}(?![a-z0-9])", quote) and token not in metric
                     for label, token in methods)
-                    or ("修正寿命" in quote and basic) or ("基本寿命" in quote and not basic)):
+                    or ("修正寿命" in quote and basic)
+                    or (re.search(r"基本(?:额定)?寿命", quote) and not basic)):
                 raise DesignInputError("The proposed fatigue model conflicts with the user's lifetime threshold")
         applicable = "ALL_CASES" if requirement.case is None else case_sources.get(requirement.case)
         if not applicable:
@@ -597,17 +649,29 @@ def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_
     missing = set(range(len(brief.preferences))) - covered
     if missing:
         raise DesignInputError(f"Uncovered user optimization preferences: {sorted(missing)}")
+    geometry_variables = {"bore_diameter_mm": ("d_mm",), "outside_diameter_mm": ("D_mm",),
+                          "width_mm": ("B_mm",), "envelope_volume_mm3": DIMENSIONS}
+    compiled = {obj.preference_index for obj in proposal.objectives}
+    for index, (goal, _) in enumerate(goals):
+        if goal is None or index in compiled:
+            continue
+        dimensions = geometry_variables.get(goal[0], ())
+        if dimensions and all(envelope_specs[key].lower == envelope_specs[key].upper
+                              or len(envelope_specs[key].discrete_values or ()) == 1 for key in dimensions):
+            continue
+        raise DesignInputError(f"User preference {index} requires the objective {goal[0]} {goal[1]}")
     return PerformanceRequirements(user_preferences=tuple(p.text for p in brief.preferences),
                                    objectives=tuple(objectives), constraints=tuple(constraints))
 
 
 def compile_task(brief: RequirementBrief, proposal: DesignProposal, oils: dict) -> DesignTaskBrief:
     cases, ranges, case_sources = operating_cases(brief, proposal)
+    envelope = _envelope(brief, proposal)
     task = DesignTaskBrief(
-        task_id=brief_identity(brief), envelope_specs=_envelope(brief, proposal), internal_specs=_internal(brief),
+        task_id=brief_identity(brief), envelope_specs=envelope, internal_specs=_internal(brief),
         operating_cases=cases, operating_ranges=ranges,
         route_choices=_route_choices(brief, oils) | _fit_choices(brief, proposal),
-        performance_requirements=_performance(brief, proposal, cases, case_sources),
+        performance_requirements=_performance(brief, proposal, cases, case_sources, envelope),
     )
     build_engineering_space(task)
     return task

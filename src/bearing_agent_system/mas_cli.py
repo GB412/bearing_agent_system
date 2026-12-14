@@ -45,11 +45,16 @@ def add_run_arguments(parser, *, require_physics=True):
     parser.add_argument("--out", type=Path, default=Path(".bearing_agent/mas_runs"))
     parser.add_argument("--model")
     parser.add_argument("--seed", type=int, default=208)
-    parser.add_argument("--samples-per-route", type=int, default=3)
-    parser.add_argument("--stage-proposals", type=int, default=100)
-    parser.add_argument("--stage-evaluations", type=int, default=12)
-    parser.add_argument("--max-probes", type=int, choices=(0, 1, 2), default=0)
+    parser.add_argument("--samples-per-route", type=int, default=20)
+    parser.add_argument("--stage-proposals", type=int, default=200)
+    parser.add_argument("--stage-evaluations", type=int, default=20)
+    parser.add_argument("--max-probes", type=int, choices=(0, 1, 2), default=1)
     parser.add_argument("--timeout", type=int, default=40)
+
+
+def run_controls(seed, samples_per_route, stage_proposals, stage_evaluations):
+    return (StageControl(seed=seed, sample_count=samples_per_route, max_proposals=200),
+            StageLimits(max_proposals=stage_proposals, max_evaluations=stage_evaluations))
 
 
 def main():
@@ -57,11 +62,12 @@ def main():
     add_run_arguments(parser)
     parser.add_argument("--auto-start", action="store_true", help="Authorize calculation when requirements are ready")
     args = parser.parse_args()
+    try:
+        control, limits = run_controls(args.seed, args.samples_per_route, args.stage_proposals, args.stage_evaluations)
+    except ValueError as exc:
+        parser.error(str(exc))
     model = make_deepseek_model(args.model, api_key=os.environ.get("DEEPSEEK_API_KEY") or getpass("DeepSeek API key: "))
     root = args.out.resolve()
-    control = StageControl(seed=args.seed, sample_count=args.samples_per_route,
-                           max_proposals=max(args.stage_proposals, args.samples_per_route))
-    limits = StageLimits(max_proposals=args.stage_proposals, max_evaluations=args.stage_evaluations)
 
     def start():
         folder = root / f"mas-{uuid4().hex[:12]}"

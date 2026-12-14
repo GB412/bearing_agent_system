@@ -358,6 +358,32 @@ def pareto_fronts(results: tuple[CandidateVerificationResult, ...]) -> dict[str,
     return fronts
 
 
+def pareto_representatives(results, fronts):
+    """Select real endpoints and, in two dimensions, one interior compromise per qualification."""
+    by_id = {row.candidate_id: row for row in results}
+    selected = {}
+    for group, ids in fronts.items():
+        if not ids:
+            selected[group] = ()
+            continue
+        vectors = {cid: tuple(item.value if item.objective.direction == "MIN" else -item.value
+                              for item in by_id[cid].objectives) for cid in ids}
+        axes = range(len(vectors[ids[0]]))
+        endpoints = dict.fromkeys(min(ids, key=lambda cid: (vectors[cid][axis], cid)) for axis in axes)
+        if len(axes) == 2:
+            endpoint_vectors = {vectors[cid] for cid in endpoints}
+            middle = [cid for cid in ids if vectors[cid] not in endpoint_vectors]
+            limits = [(min(v[axis] for v in vectors.values()), max(v[axis] for v in vectors.values()))
+                      for axis in axes]
+            # Select an actual interior point. A flat dimension contributes no distance.
+            if middle and all(high > low for low, high in limits):
+                best = min(middle, key=lambda cid: (sum(((x - low) / (high - low)) ** 2
+                                                        for x, (low, high) in zip(vectors[cid], limits, strict=True)), cid))
+                endpoints[best] = None
+        selected[group] = tuple(endpoints)
+    return selected
+
+
 def summarize_stage(results: tuple[CandidateVerificationResult, ...], *,
                     stage_id: str) -> StageEvaluationSummary:
     cases = tuple(case for result in results for case in result.cases)

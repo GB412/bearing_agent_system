@@ -1,5 +1,6 @@
 """In-process V2 design loop. All physical work remains in the existing agents and engine."""
 
+from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
 from itertools import islice, zip_longest
@@ -25,6 +26,7 @@ from .engineering_evaluation import (
     PhysicalRunSettings,
     evaluate_candidate,
     pareto_fronts,
+    pareto_representatives,
     summarize_stage,
     verify_candidate_evidence,
 )
@@ -64,6 +66,7 @@ class _Session:
     terminal: str | None = None
     trace: list[dict] = field(default_factory=list)
     notices: list[str] = field(default_factory=list)
+    requirement_blockers: tuple[str, ...] = ()
     latest_clarification: dict | None = None
     latest_revision: dict | None = None
     latest_user_message: str | None = None
@@ -211,9 +214,10 @@ class MASWorkflow:
             turn = self.requirement.respond(message, clarification_hint=pending.text if pending else None,
                                             external_question=pending)
             s.brief, s.ready = turn.brief, turn.ready_for_design
+            s.requirement_blockers = turn.blockers
             s.notices = [turn.reply, *turn.questions]
             self._event(event="requirement", changed=turn.changed, rejected=[item.model_dump() for item in turn.rejected],
-                        usage=turn.usage, ready=s.ready)
+                        usage=turn.usage, ready=s.ready, blockers=turn.blockers)
             resolution = turn.external_resolution if pending else None
             if before != s.brief:
                 self._change_brief(before, pending if resolution == "ACCEPTED" else None)
@@ -473,9 +477,10 @@ class MASWorkflow:
             raise ValueError("No validated optimization problem for the current requirements")
         if route.settings != s.settings or getattr(self.optimizer, "settings", s.settings) != s.settings:
             raise ValueError("Search requires an engine configured with the current physical settings")
-        self._event(event="search_started", route=key)
+        problem_ref = _problem_ref(route.problem)
+        self._event(event="search_started", route=key, problem_ref=problem_ref)
         if route.optimizer_state is None:
-            route.optimizer_state = self.optimizer.start(route.problem, self.control.seed,
+            route.optimizer_state = self.optimizer.start(route.problem, self.control.seed + 10007,
                                                           coarse_results=tuple(route.evaluations.values()))
             route.search_imports = set(route.evaluations)
         stage, route.optimizer_state = self.optimizer.run_stage(route.problem, route.optimizer_state, self.limits)
@@ -485,7 +490,8 @@ class MASWorkflow:
         self._event(event="search_completed", route=key, stage_id=stage.stage_id, proposals=stage.proposals,
                     evaluations=stage.evaluations, solver_launches=stage.solver_launches,
                     cache_hits=stage.cache_hits, improved=stage.improved, rejected=stage.rejected,
-                    calculation_issues=stage.calculation_issues, problem_ref=_problem_ref(route.problem))
+                    calculation_issues=stage.calculation_issues, problem_ref=problem_ref,
+                    objective_progress=stage.objective_progress, first_fully_verified=stage.first_fully_verified)
 
     def _search_action(self, decision):
         if decision.route_id and decision.route_id != self.session.active_route:
@@ -545,11 +551,35 @@ class MASWorkflow:
     def _context(self):
         s = self.session
         context = {}
+        screens = {item.problem.route.route_id: item for item in s.design.screens} if s.design else {}
         for key, route in s.routes.items():
             stage = route.stage
             problem_ref = _problem_ref(route.problem)
             front = pareto_fronts(tuple(route.evaluations.values()))
-            representatives = [route.evaluations[cid] for ids in front.values() for cid in ids][:4]
+            representative_ids = pareto_representatives(route.evaluations.values(), front)
+            representatives = [route.evaluations[cid] for ids in representative_ids.values() for cid in ids]
+            qualifications = dict(Counter(row.qualification for row in route.evaluations.values()))
+            screen = screens.get(key)
+            coarse_count = None if screen is None else len(screen.evidence.candidates)
+            if screen and screen.samples.space_used == "REAPPRAISAL":
+                coarse_count = 0
+            valid_evaluations = 0
+            for row in route.evaluations.values():
+                states = {case.state for case in row.cases}
+                valid_evaluations += "EVALUATED" in states and "INVALID" not in states
+            recent_search = [
+                {name: row.get(name) for name in ("stage_id", "evaluations", "improved", "rejected",
+                                                 "calculation_issues", "objective_progress", "first_fully_verified")}
+                for row in s.trace if row["event"] == "search_completed" and row["route"] == key
+                and row["problem_ref"] == problem_ref
+            ][-3:]
+            group = ("FULLY_VERIFIED_FEASIBLE" if front["FULLY_VERIFIED_FEASIBLE"] else "CONDITIONALLY_FEASIBLE")
+            changes = [(item.get("objective_progress") or {}).get(group, ()) for item in recent_search]
+            comparable = (len(changes) == 3 and all(item["evaluations"] > 0 for item in recent_search)
+                          and all(setpoint and all(term["relative"] is not None for term in setpoint)
+                                  for setpoint in changes))
+            low_extreme_gain = (all(0 <= term["relative"] < 0.01 for step in changes for term in step)
+                                if comparable else None)
             failures = tuple(stage.failure_examples) if stage else ()
             if not failures:
                 failures = tuple(row for row in route.evaluations.values()
@@ -557,7 +587,7 @@ class MASWorkflow:
             stage_summary = stage.model_dump(mode="json", include={
                 "stage_id", "proposals", "evaluations", "solver_launches", "cache_hits", "improved",
                 "qualifications", "failed_checks", "calculation_issues", "stop_reason", "geometry_rejection_example",
-                "rejected", "cumulative",
+                "rejected", "cumulative", "best_objectives", "objective_progress", "first_fully_verified",
             }) if stage else None
             trials = []
             for probe in route.diagnosis.probes if route.diagnosis else ():
@@ -571,15 +601,15 @@ class MASWorkflow:
                 "configuration": route.problem.route.discrete_config.model_dump(mode="json"),
                 "omega_init": route.problem.omega_init.model_dump(mode="json"),
                 "omega_hard": route.problem.omega_hard.model_dump(mode="json"),
-                "pareto": {group: {"count": len(ids), "examples": ids[:3]} for group, ids in front.items()},
+                "pareto": {group: {"count": len(ids), "examples": representative_ids[group]}
+                           for group, ids in front.items()},
                 "evaluated": len(route.evaluations),
+                "valid_evaluations": valid_evaluations,
+                "coarse_evaluations": coarse_count,
+                "search_evaluations": len(route.search_evaluated), "qualifications": qualifications,
                 "representatives": [row.model_dump(mode="json", exclude={"cases"}) for row in representatives],
                 "stage": stage_summary,
-                "recent_search": [
-                    {name: row[name] for name in ("stage_id", "evaluations", "improved", "rejected", "calculation_issues")}
-                    for row in s.trace if row["event"] == "search_completed" and row["route"] == key
-                    and row["problem_ref"] == problem_ref
-                ][-3:],
+                "recent_search": recent_search, "low_extreme_gain": low_extreme_gain,
                 "failure_examples": [{"candidate_id": row.candidate_id, "qualification": row.qualification,
                                       "checks": sorted(_case_checks(row, route.problem.task),
                                                        key=lambda item: item["state"] != "FAIL")[:8],
@@ -593,11 +623,12 @@ class MASWorkflow:
             }
         rows = self._current_rows()
         front = pareto_fronts(tuple(rows.values()))
+        representatives = pareto_representatives(rows.values(), front)
         global_front = {
             group: {"count": len(ids), "examples": [
                 {"route": rows[cid].route_id, "candidate_id": cid,
                  "objectives": [(ob.objective.metric, ob.value, ob.unit) for ob in rows[cid].objectives]}
-                for cid in ids[:4]]} for group, ids in front.items()
+                for cid in representatives[group]]} for group, ids in front.items()
         }
         return {"brief": s.brief.model_dump(mode="json"), "active_route": s.active_route, "routes": context,
                 "task": next(iter(s.routes.values())).problem.task.model_dump(mode="json") if s.routes else None,
@@ -610,7 +641,7 @@ class MASWorkflow:
         s = self.session
         signature = brief_identity(s.brief)
         return {row.candidate_id: row for run in s.routes.values() if run.problem.task.task_id == signature
-                for row in run.evaluations.values()}
+                for row in run.evaluations.values() if not s.terminal or _eligible(row, run.problem, s.settings)}
 
     def report(self):
         s = self.session
@@ -632,12 +663,21 @@ class MASWorkflow:
                      if case.state == "INVALID"]
             if cases:
                 invalid.append({"candidate_id": row.candidate_id, "route": row.route_id, "cases": cases})
+        extrema = {}
+        for group, ids in front.items():
+            if ids:
+                terms = rows[ids[0]].objectives
+                extrema[group] = [{"metric": term.objective.metric, "direction": term.objective.direction,
+                                   "unit": term.unit, "value": (min if term.objective.direction == "MIN" else max)(
+                                       rows[cid].objectives[index].value for cid in ids)}
+                                  for index, term in enumerate(terms)]
         return {"brief": s.brief.model_dump(mode="json"), "ready": s.ready, "active_route": s.active_route,
+                "requirement_blockers": s.requirement_blockers,
                 "pending": s.pending.text if s.pending else None, "terminal": s.terminal,
                 "finish_reason": next((item["reason"] for item in reversed(s.trace)
                                        if item["event"] == "finished"), None),
                 "replanning_iterations": s.replanning_iterations, "notices": s.notices, "tasks": tasks,
-                "routes": self._context()["routes"], "pareto": front,
+                "routes": self._context()["routes"], "pareto": front, "objective_extrema": extrema,
                 "solutions": [rows[cid].model_dump(mode="json") for ids in front.values() for cid in ids],
                 "representative_violations": failed[:3], "calculation_failures": invalid[:3],
                 "calculation_failure_count": len(invalid),

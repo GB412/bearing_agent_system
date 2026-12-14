@@ -52,6 +52,43 @@ _EDITED = (
 )
 
 
+@pytest.mark.parametrize("withdraw", [False, True])
+def test_grounded_first_material_lock_blocks_until_corrected_or_withdrawn(withdraw):
+    quote = "两套圈必须用高温轴承钢M50"
+    fields = ("inner_ring_material", "outer_ring_material")
+    def choices(text, authority, citation):
+        return [{"field": field, "authority": authority, "text": text, "quote": citation} for field in fields]
+
+    correction = "撤回两套圈的M50要求，套圈材料交给你" if withdraw else "确认两套圈均固定使用M50"
+    last = _turn(*choices(None if withdraw else "M50", "AGENT_DECIDED" if withdraw else "USER_FIXED", correction))
+    if withdraw:
+        last.update(clarification_withdrawn=True, resolution_quote=correction)
+    agent = RequirementAgent(_Model(
+        _turn(*_EDITED, *choices("M50-VIMVAR-NOMINAL", "USER_FIXED", quote)),
+        _turn(*choices(None, "AGENT_DECIDED", "其他材料你来定")), last,
+    ))
+    rejected = agent.respond(_MESSAGE + quote)
+    assert not rejected.ready_for_design and not rejected.brief.design_choices
+    assert {row.field for row in rejected.rejected} == set(fields)
+    assert "内圈材料" in rejected.reply and "外圈材料" in rejected.reply
+    assert not agent.respond("其他材料你来定").ready_for_design
+    fixed = agent.respond(correction)
+    assert fixed.ready_for_design and not fixed.rejected
+    for field in fields:
+        assert fixed.brief.design_choices[field].authority == ("AGENT_DECIDED" if withdraw else "USER_FIXED")
+        assert fixed.brief.design_choices[field].selection == (None if withdraw else "M50")
+
+
+def test_first_turn_invented_material_edit_does_not_create_a_lock():
+    agent = RequirementAgent(_Model(_turn(*_EDITED,
+        {"field": "inner_ring_material", "authority": "USER_FIXED", "text": "M50", "quote": "我在齿轮箱用"},
+        {"field": "outer_ring_material", "authority": "USER_FIXED", "text": "M50", "quote": "两套圈必须M50"},
+    )))
+    turn = agent.respond(_MESSAGE)
+    assert turn.ready_for_design and not turn.brief.design_choices
+    assert {edit.field for edit in turn.rejected} == {"inner_ring_material", "outer_ring_material"}
+
+
 @pytest.mark.parametrize("mode", ["collaborative", "autonomous"])
 def test_ready_same_turn_with_typed_raw_conditions_and_delegation(mode):
     agent = RequirementAgent(_Model(_turn(
