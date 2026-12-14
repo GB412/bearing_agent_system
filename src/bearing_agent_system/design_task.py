@@ -17,6 +17,7 @@ CaseField = Literal["radial_load_n", "axial_load_n", "inner_speed_rpm", "outer_s
 RouteField = Literal["ball_material_id", "outer_ring_material_id", "inner_ring_material_id",
                      "cage_material_id", "shaft_material_id", "housing_material_id", "lubricant_id",
                      "inner_fit_um", "outer_fit_um", "room_temperature_c"]
+AdjustmentField = GeometryField | RouteField
 DIMENSIONS = ("d_mm", "D_mm", "B_mm")
 CANDIDATE_FIELDS = ("Dw_mm", "Z", "Dpw_mm", "fi", "fo")
 

@@ -349,7 +349,7 @@ def test_configuration_explanation_cannot_supply_or_override_a_fit():
 @pytest.mark.parametrize("scenario", [
     "populated", "single", "empty", "task", "route", "configuration", "settings",
     "empty_duplicate", "empty_configuration", "empty_settings", "empty_serialized",
-    "serialized_stage", "serialized_candidate",
+    "serialized_stage", "serialized_candidate", "decline", "decline_wrong_field",
 ])
 def test_revision_accepts_engine_stage_and_preserves_unchanged_route(tmp_path, monkeypatch, scenario):
     directory = tmp_path / "Resource"
@@ -371,8 +371,13 @@ def test_revision_accepts_engine_stage_and_preserves_unchanged_route(tmp_path, m
         return {"lead_route_id": route["route"]["route_id"], "evidence_ids": [route["candidates"][0]["id"]],
                 "rationale": "Screening"}
 
-    model = _ScriptedModel(initial.model_dump(mode="json"), select,
-                           {"routes": [revised.model_dump(mode="json")]}, select)
+    revision_response = {"routes": [revised.model_dump(mode="json")]}
+    if scenario.startswith("decline"):
+        revision_response = {"routes": [], "feedback_decline": {
+            "affected_fields": ["Dw_mm" if scenario == "decline" else "B_mm"],
+            "reason": "This contrast does not support narrowing the ball diameter interval",
+        }}
+    model = _ScriptedModel(initial.model_dump(mode="json"), select, revision_response, select)
     agent = BearingDesignAgent(model)
     settings = PhysicalRunSettings(tmp_path, tmp_path / "reference", tmp_path / "runs")
     brief = loaded_brief()
@@ -423,10 +428,19 @@ def test_revision_accepts_engine_stage_and_preserves_unchanged_route(tmp_path, m
             settings = replace(settings, timeout_s=settings.timeout_s + 1)
     if scenario == "serialized_candidate":
         evidence = new
-    feedback = DesignFeedback(route_id="steel", note="Use later candidate evidence", evidence=(evidence,))
+    feedback = DesignFeedback(route_id="steel", note="Use later candidate evidence", evidence=(evidence,),
+                              affected_fields=("Dw_mm",))
     if "serialized" in scenario:
         feedback = DesignFeedback.model_validate_json(feedback.model_dump_json())
     result = agent.design(brief, settings=settings, stage_control=_CONTROL, previous=previous, feedback=feedback)
+    if scenario.startswith("decline"):
+        assert result.screens[0].evidence is previous.screens[0].evidence
+        if scenario == "decline":
+            assert result.lead and result.feedback_decline.affected_fields == ("Dw_mm",)
+            assert model.requests[2]["feedback"]["affected_fields"] == ["Dw_mm"]
+        else:
+            assert result.lead is None and "requested adjustment fields" in result.blockers[0]
+        return
     if expected_error:
         assert result.blockers and expected_error in result.blockers[0]
         assert result.lead is None

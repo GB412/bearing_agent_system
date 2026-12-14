@@ -23,6 +23,7 @@ from bearing_agent_system.engineering_evaluation import (
     PhysicalRunSettings,
     evaluate_candidate,
     summarize_stage,
+    verify_candidate_evidence,
 )
 from bearing_agent_system.llm_client import make_deepseek_model
 from bearing_agent_system.optimization_engine import DGBBaselineEngine, StageLimits
@@ -70,6 +71,98 @@ def _stages(engine, problem, count, *, seed=308, proposals=24):
     return stages
 
 
+def _geometry_control(root, agent, settings):
+    base = route_problem(gearbox_task(), "m50")
+    geometry = build_route_problem(base.task, base.route, omega_llm=base.omega_llm | {"Z": Interval(lower=64, upper=64)},
+                                   recommendation_source="Fixed geometry-rejection control", stage_control=CONTROL)
+    stage = _stages(DGBBaselineEngine(settings), geometry, 1, seed=4, proposals=1)[0]
+    report = _diagnose(root, "geometry", agent, geometry, (stage,), settings,
+                       "几何提案未形成合法候选，说明证据能支持的搜索建议。")
+    return (
+        stage.evaluations == stage.solver_launches == 0
+        and stage.rejected == {"EMPTY_OR_INCOMPATIBLE_PROPOSAL": 1}
+        and any(f.kind == "SEARCH" for f in report.findings)
+        and report.facts["stage-1"]["initial_ball_spacing"]["overlap_throughout_box"]
+        and any(s.intent == "REVISE_ROUTE" and set(s.affected_fields) & {"Z", "Dw_mm", "Dpw_mm"}
+                and "stage-1" in s.evidence_ids for s in report.suggestions)
+    )
+
+
+def _revision_outcome(original, revised, affected_fields, settings):
+    if revised.lead is None or revised.blockers or revised.task != original.task:
+        return None
+    expected = set(affected_fields)
+    applied = None
+    for row in revised.screens:
+        problem = row.problem
+        problem.check_consistency()
+        if problem.task != original.task:
+            return None
+        for candidate in row.samples.candidates:
+            checked_geometry(candidate, problem.omega_hard)
+        for candidate in row.evidence.candidates:
+            verify_candidate_evidence(candidate, problem, settings)
+            checked_geometry(candidate.candidate, problem.omega_hard)
+        old, new = original.route.discrete_config, problem.route.discrete_config
+        changed = {field for field in type(old).model_fields if getattr(old, field) != getattr(new, field)}
+        if problem.route.route_id == original.route.route_id:
+            changed.update(field for field in original.omega_init.bounds
+                           if (original.omega_init.bounds[field], original.omega_init.discrete_values.get(field))
+                           != (problem.omega_init.bounds[field], problem.omega_init.discrete_values.get(field)))
+        if expected and expected <= changed and applied is None:
+            applied = {"status": "APPLIED", "route_id": problem.route.route_id, "matched_fields": sorted(expected)}
+    decline = revised.feedback_decline
+    if decline and expected == set(decline.affected_fields):
+        return {"status": "DECLINED", "reason": decline.reason, "matched_fields": sorted(expected)}
+    return applied
+
+
+def _design_revision(root, report, model, brief, gear, point, settings):
+    chosen = next((i for i, item in enumerate(report.suggestions)
+                   if item.intent == "REVISE_ROUTE" and item.affected_fields == ("free_clearance_um",)
+                   and any(ref.startswith("probe-") for ref in item.evidence_ids)), None)
+    if chosen is None:
+        return False
+    feedback = report.to_design_feedback(chosen)
+    contrast = next((probe.candidate for probe in report.probes
+                     if probe.changes == {"free_clearance_um": (GEARBOX.free_clearance_um, 4.5)}), None)
+    if contrast is None or not all(any(row is item for row in feedback.evidence) for item in (point, contrast)):
+        return False
+    _write(root / "design-feedback.json", feedback.model_dump(mode="json"))
+    _write(root / "design-selected-suggestion.json", report.suggestions[chosen].model_dump(mode="json"))
+    screen = RouteScreen(
+        problem=gear, samples=SampleBatch(candidates=(GEARBOX,), proposals=1, rejected={},
+                                         space_used="ACCEPTANCE_CONTROL", notes=()),
+        evidence=summarize_stage((point,), stage_id="initial-reference"), kappa=(),
+    )
+    screen._settings = settings
+    prior = BearingDesignResult(brief=brief, task=gear.task, screens=(screen,), rejected_routes={})
+    revision = BearingDesignAgent(model).design(brief, previous=prior, feedback=feedback,
+                                               settings=settings, stage_control=CONTROL)
+    _write(root / "design-revision.json", revision.model_dump(mode="json"))
+    outcome = _revision_outcome(gear, revision, feedback.affected_fields, settings)
+    _write(root / "design-revision-check.json", outcome)
+    return outcome is not None
+
+
+def _power_report(root, agent, gear, point, settings):
+    return _diagnose(root, "power-clearance", agent, gear, (point,), settings,
+                     "比较双工况功耗和工作游隙，整体热平衡限值需单列。"
+                     "需要查明当前工作游隙对初始游隙的局部响应，若有诊断价值，请对当前同一几何仅将初始游隙设为"
+                     "4.5 μm作一个对照点，其他条件保持。如果对照支持调整优先推荐域，给出一个明确的 "
+                     "REVISE_ROUTE 建议，仅涉及 free_clearance_um，并引用对照证据。", max_probes=1)
+
+
+def run_closeout(root, settings, model):
+    agent = DiagnosisAgent(model)
+    geometry = _geometry_control(root, agent, settings)
+    (brief, gear), _ = _cases(settings)
+    point = evaluate_candidate(gear, GEARBOX, settings)
+    report = _power_report(root, agent, gear, point, settings)
+    revision = _design_revision(root, report, model, brief, gear, point, settings)
+    return {"P6-06-coupled-geometry": geometry, "P6-07-targeted-revision": revision}
+
+
 def run(root, settings, model):
     agent = DiagnosisAgent(model)
     checks = {}
@@ -87,10 +180,7 @@ def run(root, settings, model):
         loaded.check_states["user-1-upper"] == "FAIL" and life.failed_checks == {"research-life": 1}
         and all(any(row.kind == "VIOLATION" for row in report.findings) for report in (stress, lifetime))
     )
-    report = _diagnose(root, "power-clearance", agent, gear, (point,), settings,
-                       "比较双工况功耗和工作游隙，整体热平衡限值需单列。"
-                       "需要查明当前工作游隙对初始游隙的局部响应，若有诊断价值，请对当前同一几何仅将初始游隙设为"
-                       "4.5 μm作一个对照点，其他条件保持。给出一条可交给方案设计Agent的改进建议。", max_probes=1)
+    report = _power_report(root, agent, gear, point, settings)
     checks["P6-02-power-clearance"] = (
         all(case.state == "EVALUATED" for case in point.cases)
         and any(row.kind == "PERFORMANCE" for row in report.findings)
@@ -115,49 +205,17 @@ def run(root, settings, model):
     stalled = _stages(engine, control, 3)[-1]
     stopped = _diagnose(root, "duplicates", agent, control, (stalled,), settings,
                         "本阶段没有新增评价，解释搜索停止与物理可行性之间的界线。")
-    base = route_problem(gearbox_task(), "m50")
-    geometry = build_route_problem(base.task, base.route, omega_llm=base.omega_llm | {"Z": Interval(lower=64, upper=64)},
-                                   recommendation_source="Fixed geometry-rejection control", stage_control=CONTROL)
-    rejected = _stages(engine, geometry, 1, seed=4, proposals=1)[0]
-    rejected_report = _diagnose(root, "geometry", agent, geometry, (rejected,), settings,
-                                "几何提案未形成合法候选，说明证据能支持的搜索建议。")
+    geometry = _geometry_control(root, agent, settings)
     checks["P6-06-empty-stages"] = (
-        stalled.rejected == {"DUPLICATE": 24} and stalled.evaluations == rejected.evaluations == 0
-        and rejected.rejected.get("EMPTY_OR_INCOMPATIBLE_PROPOSAL") == 1
-        and all(not item.probes and any(f.kind == "SEARCH" for f in item.findings)
-                for item in (stopped, rejected_report))
+        stalled.rejected == {"DUPLICATE": 24} and stalled.evaluations == 0 and geometry
+        and not stopped.probes and any(f.kind == "SEARCH" for f in stopped.findings)
     )
     normal = _diagnose(root, "normal-scope", agent, gear, (point,), settings,
                        "仅检查声明的几何安装界限。不要把研究性数值异常或未验证项解释为安装违约。")
     checks["P6-06-normal-scope"] = not normal.analysis_error and not normal.probes and not any(
         row.kind == "VIOLATION" for row in normal.findings
     )
-    chosen = next((i for i, item in enumerate(report.suggestions) if item.intent == "REVISE_ROUTE"), None)
-    if chosen is None:
-        chosen = next((i for i, item in enumerate(report.suggestions)
-                       if item.intent == "CONTINUE_SEARCH" and item.authorization is None), None)
-    checks["P6-07-real-design-revision"] = False
-    if chosen is not None:
-        feedback = report.to_design_feedback(chosen)
-        feedback = feedback.model_copy(update={"note": feedback.note +
-                                               "\n验收调用方选择用此建议调整主攻路线的优先搜索盒，保留任务和授权。"})
-        _write(root / "design-feedback.json", feedback.model_dump(mode="json"))
-        screen = RouteScreen(
-            problem=gear, samples=SampleBatch(candidates=(GEARBOX,), proposals=1, rejected={},
-                                             space_used="ACCEPTANCE_CONTROL", notes=()),
-            evidence=summarize_stage((point,), stage_id="initial-reference"), kappa=(),
-        )
-        screen._settings = settings
-        prior = BearingDesignResult(brief=brief, task=gear.task, screens=(screen,), rejected_routes={})
-        revision = BearingDesignAgent(model).design(brief, previous=prior, feedback=feedback,
-                                                   settings=settings, stage_control=CONTROL)
-        _write(root / "design-revision.json", revision.model_dump(mode="json"))
-        checks["P6-07-real-design-revision"] = (
-            revision.lead is not None and not revision.blockers and revision.task == gear.task
-            and any(row.problem.omega_llm != gear.omega_llm or
-                    row.problem.route.discrete_config != gear.route.discrete_config for row in revision.screens)
-            and all(checked_geometry(c, row.problem.omega_hard) for row in revision.screens for c in row.samples.candidates)
-        )
+    checks["P6-07-real-design-revision"] = _design_revision(root, report, model, brief, gear, point, settings)
     return checks
 
 
@@ -166,6 +224,7 @@ def main():
     for name in ("resources", "reference-data", "out"):
         parser.add_argument(f"--{name}", required=True, type=Path)
     parser.add_argument("--model")
+    parser.add_argument("--closeout", action="store_true", help="Run only the coupled geometry and targeted revision checks")
     args = parser.parse_args()
     if os.environ.get("RUN_DEEPSEEK_LIVE") != "1":
         parser.error("Set RUN_DEEPSEEK_LIVE=1 to run this joint acceptance")
@@ -178,7 +237,7 @@ def main():
     model = make_deepseek_model(args.model)
     calls = []
     try:
-        checks = run(out, settings, Recorder(model, calls))
+        checks = (run_closeout if args.closeout else run)(out, settings, Recorder(model, calls))
     finally:
         _write(out / "model-decisions.json", calls)
     result = {"checks": checks, "model": model.model_name, "calls": len(calls),

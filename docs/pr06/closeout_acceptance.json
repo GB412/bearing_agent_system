@@ -1,0 +1,125 @@
+{
+  "closeout1": {
+    "checks": {
+      "P6-06-coupled-geometry": true,
+      "P6-07-targeted-revision": false
+    },
+    "model": "deepseek-flash",
+    "calls": 2,
+    "usage": {
+      "input_tokens": 20264,
+      "output_tokens": 1964,
+      "total_tokens": 22228
+    },
+    "physical": {
+      "requests": 2,
+      "exe_launches": 2,
+      "cache_hits": 0
+    }
+  },
+  "closeout2": {
+    "checks": {
+      "P6-06-coupled-geometry": true,
+      "P6-07-targeted-revision": true
+    },
+    "model": "deepseek-flash",
+    "calls": 5,
+    "usage": {
+      "input_tokens": 81603,
+      "output_tokens": 4469,
+      "total_tokens": 86072
+    },
+    "physical": {
+      "requests": 10,
+      "exe_launches": 10,
+      "cache_hits": 0
+    }
+  },
+  "closeout_replay": {
+    "checks": {
+      "P6-06-coupled-geometry": true,
+      "P6-07-targeted-revision": true
+    },
+    "saved_responses": 5,
+    "calls": 0,
+    "requests": 10,
+    "exe_launches": 0,
+    "cache_hits": 10,
+    "physical": {
+      "requests": 10,
+      "exe_launches": 0,
+      "cache_hits": 10
+    }
+  },
+  "targeted_revision": {
+    "status": "APPLIED",
+    "route_id": "candidate-steel-vg32",
+    "matched_fields": [
+      "free_clearance_um"
+    ],
+    "before": {
+      "lower": 0.0,
+      "upper": 5.0
+    },
+    "after": {
+      "lower": 4.0,
+      "upper": 5.0
+    },
+    "unchanged_config": true,
+    "suggestion": {
+      "intent": "REVISE_ROUTE",
+      "direction": "将 free_clearance_um 的优先推荐域从当前约 2.29 μm 上调至接近 omega_hard 上限的区间（例如 4.0–5.0 μm），仅调整该几何字段；对照证据显示 4.5 μm 时两工况功耗下降、基本寿命上升，且约束仍 PASS。",
+      "affected_fields": [
+        "free_clearance_um"
+      ],
+      "evidence_ids": [
+        "case-1",
+        "case-2",
+        "probe-1"
+      ],
+      "authorization": null
+    }
+  },
+  "geometry": {
+    "minimum_Z": 64,
+    "maximum_Dpw_mm": 75.0,
+    "minimum_Dw_mm": 22.0,
+    "maximum_adjacent_spacing_mm": 3.680075574556351,
+    "overlap_throughout_box": true,
+    "coupled_fields": [
+      "Z",
+      "Dw_mm",
+      "Dpw_mm"
+    ],
+    "rejection_example": "No representable proposal for Z",
+    "suggestions": [
+      {
+        "intent": "REVISE_ROUTE",
+        "direction": "在 omega_hard 内修订冲突的推荐几何字段：将 Z 从固定 64 下调到与 Dw、Dpw 相容的取值（使 Dpw*sin(pi/Z) 分别大于 Dw 与兜孔直径），并相应调整 Dw_mm/Dpw_mm；不要在同一矛盾盒内重采样。",
+        "affected_fields": [
+          "Z",
+          "Dw_mm",
+          "Dpw_mm"
+        ],
+        "evidence_ids": [
+          "stage-1"
+        ],
+        "authorization": null
+      },
+      {
+        "intent": "REQUEST_INFORMATION",
+        "direction": "请提供兜孔直径或兜孔几何来源，以便分别核验间距大于球径与大于兜孔直径两个条件。",
+        "affected_fields": [],
+        "evidence_ids": [
+          "stage-1"
+        ],
+        "authorization": null
+      }
+    ]
+  },
+  "archive": {
+    "file": "pr06_closeout_evidence.zip",
+    "files": 199,
+    "sha256": "c1e5cb9797377cc7ce6bd79b6b2c97e0c8d7f7485748d578a7a7beace0da5713"
+  }
+}

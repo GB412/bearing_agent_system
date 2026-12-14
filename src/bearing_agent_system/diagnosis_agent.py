@@ -1,16 +1,25 @@
 """Evidence-based route diagnosis and bounded, same-route contrast evaluations."""
 
 import json
-from math import isfinite
+from math import ceil, isfinite
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from openai import OpenAIError
-from pydantic import Field, PrivateAttr, StrictInt
+from pydantic import Field, PrivateAttr, StrictInt, ValidationError
 
 from .bearing_design_agent import DesignFeedback
-from .design_space import RouteOptimizationProblem, checked_geometry
-from .design_task import CandidateParameters, GeometryField, Number, TaskModel, Text
+from .design_space import GeometrySpace, RouteOptimizationProblem, checked_geometry
+from .design_task import (
+    AdjustmentField,
+    CandidateParameters,
+    GeometryField,
+    Number,
+    RouteField,
+    TaskModel,
+    Text,
+)
+from .dgb_geometry import C0_BORE_LIMITS_MM, CAGE_POCKET_EDGE_ALLOWANCE_MM, adjacent_ball_spacing_mm
 from .engineering_evaluation import (
     CandidateVerificationResult,
     CaseEvaluation,
@@ -25,6 +34,7 @@ from .optimization_engine import OptimizationStage
 
 Evidence = StageEvaluationSummary | CandidateVerificationResult
 Intent = Literal["CONTINUE_SEARCH", "REVISE_ROUTE", "CONSIDER_ALTERNATIVE", "REQUEST_INFORMATION", "NO_ACTION"]
+_ROUTE_FIELDS = frozenset(get_args(RouteField))
 _LIMITS = (
     "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
     "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
@@ -45,6 +55,10 @@ Do not infer engineering approval, actual convergence, a complete power decompos
 A negative working clearance alone does not prove seizure. Invalid execution does not prove infeasibility.
 Use the declared fatigue model; do not fill missing readings or replace unverified steady temperature with film temperature.
 Diagnose a search box only when search_space_verified is true. Finite rejection does not prove an empty legal domain.
+If initial_ball_spacing proves overlap throughout omega_init, recommend REVISE_ROUTE on the conflicting recommended
+geometry fields that can be adjusted within omega_hard. Do not recommend resampling the same contradictory box.
+Spacing must exceed each of ball diameter and pocket diameter separately, never their sum. Revising a recommendation
+inside omega_hard needs no user authorization unless a separately stated user lock would be changed.
 Stage Pareto is local to that batch; global Pareto may include candidates from earlier stages.
 Propose specific changes or checks tied to evidence. User locks, effective soft bounds and absolute boundaries
 are distinct. Merely request authorization when necessary. Keep task, cases and route configuration unchanged.
@@ -52,9 +66,15 @@ Respond with this structure (the IDs and text below are examples only):
 {"findings":[{"kind":"PERFORMANCE","observation":"observed difference","hypothesis":"possible explanation",
 "uncertainty":"unresolved distinction","evidence_ids":["case-1"]}],
 "suggestions":[{"intent":"CONTINUE_SEARCH","direction":"specific follow-up",
-"evidence_ids":["case-1"],"authorization":null}],"probes":[]}.
+"affected_fields":["free_clearance_um"],"evidence_ids":["case-1"],"authorization":null}],"probes":[]}.
 Finding kinds: VIOLATION, PERFORMANCE, SEARCH, CALCULATION, UNVERIFIED.
-Suggestion intents: CONTINUE_SEARCH, REVISE_ROUTE, CONSIDER_ALTERNATIVE, REQUEST_INFORMATION, NO_ACTION.
+Explicitly list all affected_fields using the actual candidate geometry or route configuration keys, or []
+when none apply. The structured list and direction must agree:
+- CONTINUE_SEARCH: search the same task, effective route configuration and existing search problem, geometry only.
+- REVISE_ROUTE: change the recommended search box or an allowed route configuration field. List the changed fields.
+- CONSIDER_ALTERNATIVE: consider a different legal route. List the distinguishing route configuration fields.
+- REQUEST_INFORMATION: seek evidence or approval; any authorization request must be plain text or null.
+- NO_ACTION: no change sought, with an empty affected_fields list.
 An observation must only describe data supplied. When no fault is supported, use NO_ACTION as appropriate.
 When probe_budget is positive and a contrast can resolve a concrete gap, propose only this structure:
 {"baseline_id":"case-1","changes":{"free_clearance_um":4},"purpose":"question and metrics/cases to compare",
@@ -75,6 +95,7 @@ class DiagnosisFinding(TaskModel):
 class DiagnosisSuggestion(TaskModel):
     intent: Intent
     direction: Text
+    affected_fields: tuple[AdjustmentField, ...] | None = None
     evidence_ids: tuple[Text, ...] = Field(min_length=1)
     authorization: Text | None = None
 
@@ -88,7 +109,7 @@ class _ProbeRequest(TaskModel):
 
 class _Analysis(TaskModel):
     findings: tuple[DiagnosisFinding, ...]
-    suggestions: tuple[DiagnosisSuggestion, ...] = Field(min_length=1)
+    suggestions: tuple[DiagnosisSuggestion | dict, ...] = Field(min_length=1)
     probes: tuple[_ProbeRequest, ...] = Field(default=(), max_length=2)
 
 
@@ -112,6 +133,7 @@ class DiagnosisReport(TaskModel):
     probe_evaluations: int = 0
     solver_launches: int = 0
     cache_hits: int = 0
+    status: Literal["COMPLETE", "ANALYSIS_FAILED", "PROBE_ANALYSIS_FAILED"] = "COMPLETE"
     analysis_error: str | None = None
     analysis_warnings: tuple[str, ...] = ()
     limitations: tuple[str, ...] = _LIMITS
@@ -119,7 +141,11 @@ class DiagnosisReport(TaskModel):
 
     def to_design_feedback(self, suggestion_index: int) -> DesignFeedback:
         """Transfer a caller-selected suggestion with its original same-process evidence."""
+        if self.status != "COMPLETE" or self.analysis_error:
+            raise ValueError("A completed diagnosis is required for design feedback")
         suggestion = self.suggestions[suggestion_index]
+        if suggestion.intent not in ("REVISE_ROUTE", "CONSIDER_ALTERNATIVE") or not suggestion.affected_fields:
+            raise ValueError("Design feedback requires a targeted route or recommendation change")
         if not self._originals:
             raise ValueError("Diagnosis report lacks in-process evidence for design feedback")
         evidence = []
@@ -129,10 +155,8 @@ class DiagnosisReport(TaskModel):
                     evidence.append(item)
         if not evidence:
             raise ValueError("Selected suggestion has no transferable engineering evidence")
-        note = suggestion.direction
-        if suggestion.authorization:
-            note += f"\nAuthorization required before acting. {suggestion.authorization}"
-        return DesignFeedback(route_id=self.route_id, note=note, evidence=tuple(evidence))
+        return DesignFeedback(route_id=self.route_id, note=suggestion.direction, evidence=tuple(evidence),
+                              affected_fields=suggestion.affected_fields)
 
 
 _CONTACT_FIELDS = ("load", "stress", "contact_loss", "film_thickness", "spin_roll_ratio", "max_slip_velocity")
@@ -185,9 +209,21 @@ def _case_fact(candidate, case) -> dict:
             "case": case.model_dump(mode="json"), "detail": _observations(case)}
 
 
+def _initial_ball_spacing(space: GeometrySpace) -> dict:
+    # checked_geometry enforces these bounds on the effective source-rounded dimensions too.
+    min_count = int(min(space.discrete_values["Z"])) if "Z" in space.discrete_values else ceil(space.bounds["Z"].lower)
+    max_pitch = max(space.discrete_values["Dpw_mm"]) if "Dpw_mm" in space.discrete_values else space.bounds["Dpw_mm"].upper
+    min_ball = min(space.discrete_values["Dw_mm"]) if "Dw_mm" in space.discrete_values else space.bounds["Dw_mm"].lower
+    max_spacing = adjacent_ball_spacing_mm(max_pitch, min_count)
+    return {"minimum_Z": min_count, "maximum_Dpw_mm": max_pitch, "minimum_Dw_mm": min_ball,
+            "maximum_adjacent_spacing_mm": max_spacing, "overlap_throughout_box": max_spacing <= min_ball,
+            "coupled_fields": ("Z", "Dw_mm", "Dpw_mm")}
+
+
 def _evidence_context(problem, evidence, settings):
     identity = (task_signature(problem.task), problem.route.route_id, problem.route.discrete_config)
     facts, sources, verified = {}, {}, {}
+    preferred = []
     for item in evidence:
         stage = isinstance(item, StageEvaluationSummary)
         candidates = item.candidates if stage else (item,)
@@ -205,18 +241,26 @@ def _evidence_context(problem, evidence, settings):
             ref = f"stage-{len(facts) + 1}"
             stats = summarize_stage(candidates, stage_id=item.stage_id).model_dump(mode="json", exclude={"candidates"})
             stats["stage_pareto"] = stats.pop("pareto")
+            for ids in stats["stage_pareto"].values():
+                preferred.extend(ids)
             if isinstance(item, OptimizationStage):
                 stats.update(item.model_dump(mode="json", include={
                     "proposals", "evaluations", "rejected", "evaluated_sources", "improved", "stop_reason", "cumulative",
+                    "geometry_rejection_example",
                 }))
                 stats["search_space_verified"] = item.matches_search_space(problem) is True
                 stats["global_pareto"] = item.global_pareto
+                if stats["search_space_verified"] and item.rejected.keys() - {"DUPLICATE"}:
+                    stats["initial_ball_spacing"] = _initial_ball_spacing(problem.omega_init)
+                preferred.extend(row.candidate_id for row in item.failure_examples)
+                for ids in item.global_pareto.values():
+                    preferred.extend(ids)
             facts[ref], sources[ref] = stats, (item,)
-    # Keep one representative for each qualification before filling the remaining slots.
+    priority = tuple(dict.fromkeys(cid for cid in (*preferred, *verified) if cid in verified))
     representatives = {}
-    for row, *_ in verified.values():
-        representatives.setdefault(row.qualification, row.candidate_id)
-    ids = tuple(dict.fromkeys((*representatives.values(), *verified)))[:6]
+    for cid in priority:
+        representatives.setdefault(verified[cid][0].qualification, cid)
+    ids = tuple(dict.fromkeys((*representatives.values(), *priority)))[:6]
     for cid in ids:
         row, *_ = verified[cid]
         for case in row.cases:
@@ -267,6 +311,19 @@ def _execution_observation(evidence_ids: tuple[str, ...], facts: dict[str, dict]
     )
 
 
+def _matches_intent(suggestion: DiagnosisSuggestion) -> bool:
+    fields = suggestion.affected_fields
+    if fields is None or (suggestion.authorization and suggestion.intent != "REQUEST_INFORMATION"):
+        return False
+    if suggestion.intent == "CONTINUE_SEARCH":
+        return _ROUTE_FIELDS.isdisjoint(fields)
+    if suggestion.intent == "REVISE_ROUTE":
+        return bool(fields)
+    if suggestion.intent == "CONSIDER_ALTERNATIVE":
+        return not _ROUTE_FIELDS.isdisjoint(fields)
+    return suggestion.intent == "REQUEST_INFORMATION" or not fields
+
+
 class DiagnosisAgent:
     def __init__(self, model):
         self.model = model.bind(response_format={"type": "json_object"}, max_tokens=3000)
@@ -277,16 +334,34 @@ class DiagnosisAgent:
         analysis = _Analysis.model_validate_json(response.content)
         if len(analysis.probes) > budget:
             raise ValueError("The proposed diagnosis probes exceed the allowed budget")
-        invalid = {ref for statement in (*analysis.findings, *analysis.suggestions)
+        parsed = []
+        for index, item in enumerate(analysis.suggestions):
+            try:
+                parsed.append(DiagnosisSuggestion.model_validate(item))
+            except ValidationError:
+                warnings.append(f"Discarded malformed suggestion {index + 1}")
+        invalid = {ref for statement in (*analysis.findings, *parsed)
                    for ref in statement.evidence_ids if ref not in payload["facts"]}
-        if not invalid:
-            return analysis
-        warnings.append(f"Discarded claims or suggestions with unknown evidence: {', '.join(sorted(invalid))}")
+        if invalid:
+            warnings.append(f"Discarded claims or suggestions with unknown evidence: {', '.join(sorted(invalid))}")
         findings = tuple(item for item in analysis.findings if not invalid.intersection(item.evidence_ids))
-        suggestions = tuple(item for item in analysis.suggestions if not invalid.intersection(item.evidence_ids))
+        suggestions = []
+        for item in parsed:
+            if invalid.intersection(item.evidence_ids):
+                continue
+            if not _matches_intent(item):
+                warnings.append(f"Discarded {item.intent} with incompatible or undeclared adjustment fields")
+                continue
+            if item.intent == "CONTINUE_SEARCH" and all(
+                payload["facts"][ref].get("initial_ball_spacing", {}).get("overlap_throughout_box")
+                and payload["facts"][ref]["evaluations"] == 0 for ref in item.evidence_ids
+            ):
+                warnings.append("Discarded continuation of a verified contradictory recommendation box")
+                continue
+            suggestions.append(item)
         if not findings and not suggestions:
             raise ValueError("Diagnosis cites no available evidence")
-        return analysis.model_copy(update={"findings": findings, "suggestions": suggestions})
+        return analysis.model_copy(update={"findings": findings, "suggestions": tuple(suggestions)})
 
     def diagnose(self, problem: RouteOptimizationProblem, evidence: Evidence | tuple[Evidence, ...], *,
                  settings: PhysicalRunSettings, focus: str | None = None, max_probes: int = 0) -> DiagnosisReport:
@@ -300,8 +375,17 @@ class DiagnosisAgent:
         payload = {"task": problem.task.model_dump(mode="json"), **identity,
                    "omega_hard": problem.omega_hard.model_dump(mode="json"),
                    "omega_init": problem.omega_init.model_dump(mode="json"),
-                   "focus": focus, "facts": facts, "limitations": _LIMITS, "probe_budget": max_probes}
+                   "focus": focus, "facts": facts, "limitations": _LIMITS, "probe_budget": max_probes,
+                   "geometry_support": {
+                       "bore_C0_mm": {"lower_inclusive": C0_BORE_LIMITS_MM[0], "upper_exclusive": C0_BORE_LIMITS_MM[1]},
+                       "raceway": "d + 2*fi*Dw < Dpw < D - 2*fo*Dw, fi and fo > 0.5",
+                       "ball_spacing": "Dpw*sin(pi/Z) > Dw and Dpw*sin(pi/Z) > cage pocket diameter",
+                       "cage": "Source cage width must be less than bearing width for DATA",
+                       "cage_pocket_edge_allowance_mm": CAGE_POCKET_EDGE_ALLOWANCE_MM,
+                   }}
+        visible = {id(items[0]) for ref, items in sources.items() if ref.startswith("case-")}
         probes, warnings, analysis, error = [], [], None, None
+        needs_closeout = False
         try:
             analysis = self._analyze(payload, max_probes, warnings)
             for request in analysis.probes:
@@ -311,12 +395,15 @@ class DiagnosisAgent:
                 facts[ref] = probe.model_dump(mode="json")
                 originals = sources.get(request.baseline_id, ())
                 if probe.candidate is not None:
+                    needs_closeout |= probe.status == "EVALUATED" or id(probe.candidate) not in visible
                     originals = (*originals, probe.candidate)
                     known = (*known, probe.candidate)
                 sources[ref] = originals
-            if any(probe.status == "EVALUATED" for probe in probes):
+            if needs_closeout:
+                analysis = None
                 analysis = self._analyze(payload | {"probe_budget": 0}, 0, warnings)
         except (OpenAIError, ValueError, OSError) as exc:
+            analysis = None
             error = f"{type(exc).__name__}: {exc}" if not isinstance(exc, OpenAIError) else type(exc).__name__
         new_cases = [case for probe in probes if probe.status == "EVALUATED"
                      for case in probe.candidate.cases]
@@ -332,6 +419,7 @@ class DiagnosisAgent:
                 findings.append(finding)
         report = DiagnosisReport(
             **identity, facts=facts, probes=tuple(probes), analysis_error=error,
+            status=("PROBE_ANALYSIS_FAILED" if needs_closeout else "ANALYSIS_FAILED") if error else "COMPLETE",
             findings=tuple(findings), suggestions=analysis.suggestions if analysis else (),
             analysis_warnings=tuple(warnings),
             probe_evaluations=sum(probe.status == "EVALUATED" for probe in probes),

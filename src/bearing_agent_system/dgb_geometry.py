@@ -30,6 +30,10 @@ C0_BORE_LIMITS_MM = (_C0_TABLE[0][0], _C0_TABLE[-1][1])
 CAGE_POCKET_EDGE_ALLOWANCE_MM = 2.5
 
 
+def adjacent_ball_spacing_mm(pitch_mm: float, count: int) -> float:
+    return pitch_mm * math.sin(math.pi / count)
+
+
 def source_precision_ticks(lower: float, upper: float, scale: int) -> tuple[int, int]:
     """Inclusive integer ticks, comparing in original units at both endpoints."""
     first, last = math.floor(lower * scale), math.ceil(upper * scale)
@@ -206,7 +210,7 @@ def derive_dgb_geometry(
     ):
         raise DGBGeometryError("GROOVE_SHOULDER_CONFLICT", "Shoulder misses the raceway section")
 
-    spacing = pitch * math.sin(math.pi / z)
+    spacing = adjacent_ball_spacing_mm(pitch, z)
     if spacing <= ball:
         raise DGBGeometryError("BALL_OVERLAP", "Adjacent balls intersect at this pitch and count")
 

@@ -11,6 +11,7 @@ from .bearing_design_task import (
     RESEARCH_OBJECTIVES,
     DesignInputError,
     DesignProposal,
+    FeedbackDecline,
     PreferenceTreatment,
     _route_choices,
     brief_identity,
@@ -27,7 +28,7 @@ from .design_space import (
     checked_geometry,
     coarse_sample,
 )
-from .design_task import DesignTaskBrief, TaskModel, TechnicalRoute, Text
+from .design_task import AdjustmentField, DesignTaskBrief, TaskModel, TechnicalRoute, Text
 from .engineering_evaluation import (
     CandidateVerificationResult,
     PhysicalRunSettings,
@@ -101,6 +102,9 @@ and source geometry of the task; ranges are hypotheses for screening, not guaran
 If a previous task is frozen for revision, propose changes only. Omitted legal routes stay available.
 Reuse an existing ID to revise its recommendations or configuration; introduce new IDs only for distinct
 configurations. Read the validated stage/diagnostic observations and respect all original permissions.
+When feedback gives affected_fields, address those specific effective settings or recommended bounds.
+If the evidence does not support the proposed change, return routes=[] and
+feedback_decline={"affected_fields":[...],"reason":"why this particular change is not justified or permitted"}.
 When analyzing oil choices, directory viscosity is only a screening input at enabled cage contacts plus
 the diagnostic kappa calculation. Never predict that changing this oil improves the fixed raceway film,
 contact stress or fatigue by itself. Mark geometry and physics reasoning as hypotheses until evaluated.
@@ -123,6 +127,7 @@ class DesignFeedback(TaskModel):
     note: Text
     evidence_ids: tuple[Text, ...] = ()
     evidence: tuple[OptimizationStage | StageEvaluationSummary | CandidateVerificationResult, ...] = ()
+    affected_fields: tuple[AdjustmentField, ...] = ()
 
 
 class RouteRecommendation(TaskModel):
@@ -150,6 +155,7 @@ class BearingDesignResult(TaskModel):
     preference_treatments: tuple[PreferenceTreatment, ...] = ()
     rejected_routes: dict[str, str]
     blockers: tuple[str, ...] = ()
+    feedback_decline: FeedbackDecline | None = None
     limitations: tuple[str, ...] = _LIMITATIONS
 
     @property
@@ -217,6 +223,7 @@ def _feedback_context(feedback: DesignFeedback, prior: RouteScreen, settings: Ph
     ids = tuple(dict.fromkeys([*feedback.evidence_ids, *supplied, *known]))[:6]
     return {
         "route_id": feedback.route_id, "note": feedback.note, "evidence_ids": feedback.evidence_ids,
+        "affected_fields": feedback.affected_fields,
         "stages": stages, "representative_candidates": [available[id].model_dump(mode="json") for id in ids],
     }
 
@@ -323,6 +330,11 @@ class BearingDesignAgent:
                                     if row._settings == settings] if feedback else [],
                 "feedback": feedback_context,
             }, DesignProposal)
+            if choice.feedback_decline is not None and (
+                feedback is None or not feedback.affected_fields
+                or set(choice.feedback_decline.affected_fields) != set(feedback.affected_fields)
+            ):
+                raise DesignInputError("A feedback decline must address the requested adjustment fields")
             task = retained_task or compile_task(source, choice, oils)
         except (OSError, ValueError, OpenAIError) as exc:
             available = tuple(row for row in prior_by_id.values()
@@ -405,4 +417,5 @@ class BearingDesignAgent:
             brief=source, task=task, screens=tuple(screens), recommendation=_verified_recommendation(recommendation, lead),
             backup_route_ids=tuple(row.problem.route.route_id for row in screens if row is not lead),
             rejected_routes=rejected, preference_treatments=treatments,
+            feedback_decline=choice.feedback_decline,
         )
