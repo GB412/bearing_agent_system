@@ -1,0 +1,656 @@
+[
+  {
+    "phase": "gearbox proposal",
+    "response": {
+      "cases": [
+        {
+          "case_id": "speed_low",
+          "source_case": "default",
+          "points": {
+            "inner_speed_rpm": 6000,
+            "radial_load_n": 4500,
+            "axial_load_n": 1000,
+            "outer_speed_rpm": 0
+          },
+          "solid_temperature_c": 70,
+          "rationale": "Lower endpoint of user inner-speed range 6000-12000 rpm with fixed 4.5 kN radial and 1 kN axial; ambient 50 C and oil inlet 60 C kept separate. Prescribed uniform solid reference 70 C is a borrowed research assumption between inlet and the 95 C limit, not a predicted steady bearing temperature."
+        },
+        {
+          "case_id": "speed_high",
+          "source_case": "default",
+          "points": {
+            "inner_speed_rpm": 12000,
+            "radial_load_n": 4500,
+            "axial_load_n": 1000,
+            "outer_speed_rpm": 0
+          },
+          "solid_temperature_c": 70,
+          "rationale": "Upper endpoint of user inner-speed range with same fixed loads; covers the other closed-range endpoint. Same borrowed 70 C uniform solid reference; thermal equilibrium unverified."
+        }
+      ],
+      "objectives": [
+        {
+          "metric": "power_loss_w",
+          "direction": "MIN",
+          "aggregation": "WORST_CASE",
+          "preference_index": 0,
+          "reason": "User's primary preference is saving power; minimize worst-case loss across both speed endpoints."
+        },
+        {
+          "metric": "life_current_lp_basic_h",
+          "direction": "MAX",
+          "aggregation": "WORST_CASE",
+          "preference_index": 1,
+          "reason": "User asks to balance long life; maximize worst-case basic rating life across declared cases."
+        }
+      ],
+      "envelope_study": {
+        "D_mm": {
+          "lower": 50.0,
+          "upper": 108.0,
+          "source": "d fixed at 50 mm; user soft outer-diameter limit 108 mm with absolute installation limit 112 mm. Bounds are screening hypotheses, not guaranteed feasible geometry."
+        },
+        "B_mm": {
+          "lower": 20.0,
+          "upper": 30.0,
+          "source": "User bounded width 20-30 mm; treated as research bounds for screening."
+        }
+      },
+      "life_metric": "life_current_lp_basic_h",
+      "routes": [
+        {
+          "route_id": "candidate-steel-vg32",
+          "materials": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC"
+          },
+          "lubricant_id": "lubricant:VG32",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 11.0,
+              "upper": 13.0
+            },
+            "Z": {
+              "lower": 10,
+              "upper": 12
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 74.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 10,
+              "upper": 25
+            }
+          },
+          "rationale": "All-steel 100Cr6 baseline with lower-viscosity VG32 to screen power loss; provisional geometry keeps D under the 108 mm soft limit and B within 20-30 mm. Geometry and physics are hypotheses pending evaluation."
+        },
+        {
+          "route_id": "candidate-ceramic-vg32",
+          "materials": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC"
+          },
+          "lubricant_id": "lubricant:VG32",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 11.0,
+              "upper": 13.0
+            },
+            "Z": {
+              "lower": 10,
+              "upper": 12
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 74.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 10,
+              "upper": 25
+            }
+          },
+          "rationale": "Same 100Cr6 rings with silicon nitride balls to compare against the steel-ball route under VG32; lower ball density may reduce centrifugal effects at 12000 rpm, but this is a hypothesis until evaluated."
+        },
+        {
+          "route_id": "candidate-ceramic-vg46",
+          "materials": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC"
+          },
+          "lubricant_id": "lubricant:VG46",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 11.0,
+              "upper": 13.0
+            },
+            "Z": {
+              "lower": 10,
+              "upper": 12
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 74.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 10,
+              "upper": 25
+            }
+          },
+          "rationale": "Ceramic-ball variant with higher-viscosity VG46 to screen the life-versus-power trade-off; directory viscosity only affects enabled cage contacts and diagnostics, not a predicted raceway film improvement."
+        },
+        {
+          "route_id": "candidate-steel-vg46",
+          "materials": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC"
+          },
+          "lubricant_id": "lubricant:VG46",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 11.0,
+              "upper": 13.0
+            },
+            "Z": {
+              "lower": 10,
+              "upper": 12
+            },
+            "Dpw_mm": {
+              "lower": 68.0,
+              "upper": 74.0
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 10,
+              "upper": 25
+            }
+          },
+          "rationale": "All-steel 100Cr6 with VG46 as the higher-viscosity counterpart to the steel VG32 route; supports the user-requested oil comparison. Geometry and physics reasoning remain hypotheses."
+        }
+      ]
+    },
+    "elapsed_seconds": 4.177525200007949,
+    "usage": {
+      "input_tokens": 8768,
+      "output_tokens": 1305,
+      "total_tokens": 10073,
+      "input_token_details": {
+        "cache_read": 640
+      },
+      "output_token_details": {}
+    }
+  },
+  {
+    "phase": "gearbox evidence decision",
+    "response": {
+      "lead_route_id": "candidate-steel-vg32",
+      "evidence_ids": [
+        "candidate-steel-vg32:b0f785b8a789c821823fbb4994ac461f7c6e24608c56f99478a9f51678ce2798"
+      ],
+      "rationale": "All four legal routes are ACTIVE and only CONDITIONALLY_FEASIBLE (no FULLY_VERIFIED_FEASIBLE samples); every candidate carries the unverified user-3-upper requirement and UNKNOWN convergence, so this is screening evidence, not certification. Under the same task metrics, the steel-VG32 route's best sampled point (b0f785b8...) gives the lowest power loss (626.9 W) with a mid-range basic life (42.25 h), beating the steel-VG46 counterpart (647.1 W / 42.25 h) and clearly outperforming both ceramic routes on power (728.3 W and 750.7 W) and life (15.72 h). The ceramic routes' lower-density hypothesis did not translate into a sampled advantage here. Kappa values (1.64 low / 2.31 high for VG32) are directory-viscosity diagnostics only and do not establish raceway film thickness or verified oil selection. Geometry notes show an empty free_clearance_um interval and 4 NO_CONDITIONAL_PROPOSAL rejections per route, which are additional proposals that did not yield valid samples, not route rejections. Remaining uncertainties: sparse coarse sample (3 points), unverified upper-bound requirement, unknown convergence, and unverified whole-bearing thermal balance; the other three routes remain available as backups pending finer sampling.",
+      "type": "json_object"
+    },
+    "elapsed_seconds": 1.6869456999993417,
+    "usage": {
+      "input_tokens": 5816,
+      "output_tokens": 363,
+      "total_tokens": 6179,
+      "input_token_details": {
+        "cache_read": 256
+      },
+      "output_token_details": {}
+    }
+  },
+  {
+    "phase": "revision proposal",
+    "response": {
+      "cases": [
+        {
+          "case_id": "speed_low",
+          "source_case": "default",
+          "points": {
+            "radial_load_n": 4500,
+            "axial_load_n": 1000,
+            "inner_speed_rpm": 6000,
+            "outer_speed_rpm": 0
+          },
+          "solid_temperature_c": 70,
+          "rationale": "Lower endpoint of user inner-speed range 6000-12000 rpm with fixed 4.5 kN radial and 1 kN axial; ambient 50 C and oil inlet 60 C kept separate. Prescribed uniform solid reference 70 C is a borrowed research assumption between inlet and the 95 C limit, not a predicted steady bearing temperature; thermal balance unverified."
+        },
+        {
+          "case_id": "speed_high",
+          "source_case": "default",
+          "points": {
+            "radial_load_n": 4500,
+            "axial_load_n": 1000,
+            "inner_speed_rpm": 12000,
+            "outer_speed_rpm": 0
+          },
+          "solid_temperature_c": 70,
+          "rationale": "Upper endpoint of user inner-speed range with same fixed loads; covers the other closed-range endpoint. Same borrowed 70 C uniform solid reference; thermal equilibrium unverified."
+        }
+      ],
+      "objectives": [
+        {
+          "metric": "power_loss_w",
+          "direction": "MIN",
+          "aggregation": "WORST_CASE",
+          "preference_index": 0,
+          "reason": "User's primary preference is saving power; minimize worst-case loss across both speed endpoints."
+        },
+        {
+          "metric": "life_current_lp_basic_h",
+          "direction": "MAX",
+          "aggregation": "WORST_CASE",
+          "preference_index": 1,
+          "reason": "User asks to balance long life; maximize worst-case basic rating life across declared cases."
+        }
+      ],
+      "envelope_study": {},
+      "life_metric": "life_current_lp_basic_h",
+      "routes": [
+        {
+          "route_id": "candidate-steel-vg32",
+          "materials": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC"
+          },
+          "lubricant_id": "lubricant:VG32",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 11.5,
+              "upper": 13.5
+            },
+            "Z": {
+              "lower": 9,
+              "upper": 11
+            },
+            "Dpw_mm": {
+              "lower": 68,
+              "upper": 72
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 0,
+              "upper": 5
+            }
+          },
+          "rationale": "All-steel 100Cr6 baseline with lower-viscosity VG32 to screen power loss; provisional geometry keeps D under the 108 mm soft limit and B within 20-30 mm. Geometry and physics are hypotheses pending evaluation."
+        },
+        {
+          "route_id": "candidate-ceramic-vg32",
+          "materials": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC"
+          },
+          "lubricant_id": "lubricant:VG32",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 11.5,
+              "upper": 13.5
+            },
+            "Z": {
+              "lower": 9,
+              "upper": 11
+            },
+            "Dpw_mm": {
+              "lower": 68,
+              "upper": 72
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 0,
+              "upper": 5
+            }
+          },
+          "rationale": "Same 100Cr6 rings with silicon nitride balls to compare against the steel-ball route under VG32; lower ball density may reduce centrifugal effects at 12000 rpm, but this is a hypothesis until evaluated."
+        },
+        {
+          "route_id": "candidate-ceramic-vg46",
+          "materials": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC"
+          },
+          "lubricant_id": "lubricant:VG46",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 11.5,
+              "upper": 13.5
+            },
+            "Z": {
+              "lower": 9,
+              "upper": 11
+            },
+            "Dpw_mm": {
+              "lower": 68,
+              "upper": 72
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 0,
+              "upper": 5
+            }
+          },
+          "rationale": "Ceramic-ball variant with higher-viscosity VG46 to screen the life-versus-power trade-off; directory viscosity only affects enabled cage contacts and diagnostics, not a predicted raceway film improvement."
+        },
+        {
+          "route_id": "candidate-steel-vg46",
+          "materials": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC"
+          },
+          "lubricant_id": "lubricant:VG46",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 11.5,
+              "upper": 13.5
+            },
+            "Z": {
+              "lower": 9,
+              "upper": 11
+            },
+            "Dpw_mm": {
+              "lower": 68,
+              "upper": 72
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 0,
+              "upper": 5
+            }
+          },
+          "rationale": "All-steel 100Cr6 with VG46 as the higher-viscosity counterpart to the steel VG32 route; supports the user-requested oil comparison. Geometry and physics reasoning remain hypotheses."
+        }
+      ]
+    },
+    "elapsed_seconds": 3.0344897000177298,
+    "usage": {
+      "input_tokens": 18021,
+      "output_tokens": 1205,
+      "total_tokens": 19226,
+      "input_token_details": {
+        "cache_read": 8704
+      },
+      "output_token_details": {}
+    }
+  },
+  {
+    "phase": "revision evidence decision",
+    "response": {
+      "lead_route_id": "candidate-steel-vg32",
+      "evidence_ids": [
+        "candidate-steel-vg32:03e23dc86a294c6ce299de06db40c66b72ff6230e03c7d107527a87646af4d7c"
+      ],
+      "rationale": "All four legal routes are ACTIVE and only CONDITIONALLY_FEASIBLE (no FULLY_VERIFIED_FEASIBLE), so this is a screening recommendation, not certification. Within this batch, candidate-steel-vg32's best sampled point (03e23dc8...) gives the lowest power loss (550.7 W) while retaining a mid-range basic life (48.85 h), and its sibling e334a354... offers the highest life (65.69 h) at higher power (870.4 W). The steel-VG46 counterpart is nearly identical (560.8 W / 48.85 h) but slightly worse on power, and ceramic routes show lower life (11.76-24.48 h) at comparable or higher power, so steel-VG32 is the most balanced lead. Kappa values (1.63 low-speed, 2.31 high-speed) are directory-viscosity diagnostics only and do not establish raceway film thickness or verified oil selection. Uncertainties: all candidates carry unverified user-3-upper, convergence is UNKNOWN, geometry had 4 NO_CONDITIONAL_PROPOSAL rejections per route, and thermal balance is unverified; the coarse sample does not establish infeasibility of other routes, which remain backups."
+    },
+    "elapsed_seconds": 1.9236159999854863,
+    "usage": {
+      "input_tokens": 5744,
+      "output_tokens": 337,
+      "total_tokens": 6081,
+      "input_token_details": {
+        "cache_read": 256
+      },
+      "output_token_details": {}
+    }
+  },
+  {
+    "phase": "loaded proposal",
+    "response": {
+      "cases": [
+        {
+          "case_id": "rated",
+          "source_case": "default",
+          "points": {
+            "radial_load_n": 6000,
+            "axial_load_n": 700,
+            "inner_speed_rpm": 800,
+            "outer_speed_rpm": 0
+          },
+          "solid_temperature_c": 70,
+          "rationale": "单一用户工况：径向6000 N、轴向700 N、内圈800 rpm、外圈固定。固体参考温度70 °C为借用研究假设（介于环境35 °C与进油55 °C之上），非稳态轴承温度推断；环境与进油温度分别保留在brief中。"
+        }
+      ],
+      "objectives": [
+        {
+          "metric": "peak_contact_stress_mpa",
+          "direction": "MIN",
+          "aggregation": "WORST_CASE",
+          "preference_index": 0,
+          "reason": "用户偏好降低接触应力，且上限200 MPa由程序映射；在唯一工况上取最坏值最小化。"
+        },
+        {
+          "metric": "life_current_lp_basic_h",
+          "direction": "MAX",
+          "aggregation": "WORST_CASE",
+          "preference_index": 0,
+          "reason": "可靠承载优先，用同一寿命指标在声明工况上取最坏值最大化。"
+        }
+      ],
+      "envelope_study": {
+        "B_mm": {
+          "lower": 27,
+          "upper": 45,
+          "source": "既有方案宽27 mm且空间有余量；宽度为设计变量，上限45 mm为研究假设，需结构校核。"
+        }
+      },
+      "life_metric": "life_current_lp_basic_h",
+      "routes": [
+        {
+          "route_id": "candidate-a",
+          "materials": {
+            "ball_material_id": "material:100Cr6-IBC",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "cage_material_id": "material:C45-OVAKO"
+          },
+          "lubricant_id": "lubricant:VG46",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 16,
+              "upper": 19
+            },
+            "Z": {
+              "lower": 10,
+              "upper": 12
+            },
+            "Dpw_mm": {
+              "lower": 72,
+              "upper": 80
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 10,
+              "upper": 25
+            }
+          },
+          "rationale": "全钢100Cr6方案，低速重载下以较大球径与较多球数降低单球载荷与接触应力（假设，待评估）；VG46在55 °C进油下提供较厚基础油膜筛选。几何满足d<D与Dpw约束，宽度需容纳球径加保持架。"
+        },
+        {
+          "route_id": "candidate-b",
+          "materials": {
+            "ball_material_id": "material:Si3N4-JTEKT",
+            "inner_ring_material_id": "material:100Cr6-IBC",
+            "outer_ring_material_id": "material:100Cr6-IBC",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "cage_material_id": "material:C45-OVAKO"
+          },
+          "lubricant_id": "lubricant:VG32",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 17,
+              "upper": 20
+            },
+            "Z": {
+              "lower": 10,
+              "upper": 12
+            },
+            "Dpw_mm": {
+              "lower": 73,
+              "upper": 81
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 10,
+              "upper": 25
+            }
+          },
+          "rationale": "混合陶瓷球方案，Si3N4高弹性模量与低密度可改变接触椭圆与离心效应（假设，待评估）；钢圈保持承载能力。VG32为较低粘度筛选，仅用于保持架接触与诊断kappa，不预测改变滚道膜厚。"
+        },
+        {
+          "route_id": "candidate-c",
+          "materials": {
+            "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+            "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+            "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+            "shaft_material_id": "material:C45-OVAKO",
+            "housing_material_id": "material:C45-OVAKO",
+            "cage_material_id": "material:C45-OVAKO"
+          },
+          "lubricant_id": "lubricant:VG68",
+          "omega_llm": {
+            "Dw_mm": {
+              "lower": 15,
+              "upper": 18
+            },
+            "Z": {
+              "lower": 11,
+              "upper": 13
+            },
+            "Dpw_mm": {
+              "lower": 72,
+              "upper": 80
+            },
+            "fi": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "fo": {
+              "lower": 0.51,
+              "upper": 0.53
+            },
+            "free_clearance_um": {
+              "lower": 10,
+              "upper": 25
+            }
+          },
+          "rationale": "M50全钢高温合金方案，名义性能来自公开样本，疲劳与高温适用性未验证；较多小球数分散载荷。VG68较高粘度用于低速膜厚筛选，仅作假设。"
+        }
+      ]
+    },
+    "elapsed_seconds": 4.036699599993881,
+    "usage": {
+      "input_tokens": 7715,
+      "output_tokens": 1079,
+      "total_tokens": 8794,
+      "input_token_details": {
+        "cache_read": 768
+      },
+      "output_token_details": {}
+    }
+  },
+  {
+    "phase": "loaded evidence decision",
+    "response": {
+      "lead_route_id": "candidate-c",
+      "evidence_ids": [
+        "candidate-c:2ea6cb6f8b0260e2de2057a5ad5009def4c1f31e4d023fb39167f9f9477367b1"
+      ],
+      "rationale": "All three routes are INFEASIBLE on the same failed check (user-1-upper) across all sampled points, so none is a verified feasible lead; this is a screening recommendation for further investigation only. Within this coarse batch, candidate-c shows the most favorable comparable metrics: its best sampled point (candidate-c:2ea6cb6f...) has the lowest peak contact stress (1986 MPa) and longest basic life (6095 h) among all candidates, and its kappa (1.03) is the highest directory-viscosity diagnostic, though kappa cannot establish actual raceway film thickness or verified oil selection. candidate-a is intermediate (best 2027 MPa / 5560 h, kappa 0.77) and candidate-b is weakest (best 2121 MPa / 4010 h, kappa 0.58). Uncertainties remain: every sampled point fails the upper check, convergence is UNKNOWN, thermal balance and material suitability (M50 nominal properties, high-temperature fatigue) are unverified, and the free_clearance_um domain was empty. Geometry rejections were not reported. Recommend candidate-c for further search while retaining candidate-a and candidate-b as backups; no engineering certification is implied."
+    },
+    "elapsed_seconds": 1.5785717999970075,
+    "usage": {
+      "input_tokens": 3224,
+      "output_tokens": 319,
+      "total_tokens": 3543,
+      "input_token_details": {
+        "cache_read": 0
+      },
+      "output_token_details": {}
+    }
+  }
+]

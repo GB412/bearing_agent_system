@@ -7,6 +7,7 @@ import io
 import json
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,10 +22,12 @@ from bearing_agent_system.robas_dgb_cli import main as run_cli
 from bearing_agent_system.robas_dgb_input import (
     BUILTIN_LAYOUT,
     LAYOUT,
+    DGBPoint,
     DGBProfile,
     RoBASInputError,
     _read_reference,
     build_dgb_data,
+    build_dgb_point_data,
 )
 
 
@@ -110,6 +113,44 @@ def value(payload, record, key):
     return float(rows[i][BUILTIN_LAYOUT[i][1].index(key) + 1])
 
 
+@pytest.mark.parametrize(("ball", "ring", "density"), [
+    ("100Cr6-IBC", "100Cr6-IBC", 7830),
+    ("Si3N4-JTEKT", "100Cr6-IBC", 3200),
+    ("M50-VIMVAR-NOMINAL", "M50-VIMVAR-NOMINAL", 7972),
+])
+def test_sourced_point_materials_and_shared_data_builder(source_files, ball, ring, density):
+    reference, materials, lubricant = source_files
+    cage = "material:C45-OVAKO"
+    point = DGBPoint(
+        dimensions={"d_mm": 50, "D_mm": 110, "B_mm": 27}, candidate=candidate(),
+        radial_load_n=5000, axial_load_n=1000, outer_speed_rpm=0, inner_speed_rpm=6000,
+        work_temperature_c=80, ball_material_id=f"material:{ball}", cage_material_id=cage,
+        outer_ring_material_id=f"material:{ring}", inner_ring_material_id=f"material:{ring}",
+        lubricant_id="lubricant:VG32",
+        profile=DGBProfile(require_sourced_materials=True, shaft_material_id=cage,
+                           housing_material_id=cage, outer_fit_um=10, inner_fit_um=50,
+                           free_clearance_um=0),
+    )
+    files = {"reference_data": reference, "material_csv": materials, "lubricant_csv": lubricant}
+    prepared = build_dgb_point_data(point=point, **files)
+    assert value(prepared.payload, "rec 8.1", "density") == density
+    assert prepared.manifest["material_use"] == "SOURCED_NOMINAL_ONLY"
+    if ball == "M50-VIMVAR-NOMINAL":
+        sources = prepared.manifest["material_sources_by_record"]["rec 8.1"]["property_sources"]
+        assert set(sources) == {"density", "elasticModules", "poissonRatio", "thermalExpansion",
+                                "specificHeat", "conductivity"}
+    if ball == "Si3N4-JTEKT":
+        with pytest.raises(RoBASInputError, match="no sourced configuration for rec 8.2.1"):
+            build_dgb_point_data(point=replace(point, outer_ring_material_id=point.ball_material_id),
+                                 **files)
+    legacy = brief()
+    legacy.engineering.materials.ball_id = fact(point.ball_material_id)
+    legacy.engineering.materials.inner_ring_id = fact(point.inner_ring_material_id)
+    legacy.engineering.materials.outer_ring_id = fact(point.outer_ring_material_id)
+    legacy.engineering.cage.material_id = fact(point.cage_material_id)
+    assert prepared.payload == build(source_files, legacy, profile=point.profile).payload
+
+
 @pytest.mark.parametrize("bad_record", ["VG46", ""])
 def test_oil_lookup_rejects_invalid_records_after_selected_oil(source_files, bad_record):
     oil_file = source_files[2]
@@ -128,6 +169,67 @@ def test_layout_contract_and_reference_roundtrip(source_files):
     assert len(rows) == 43
     assert sha == hashlib.sha256(reference_bytes()).hexdigest()
     assert rows[0][1] == "-1"
+
+
+def test_explicit_clearance_and_fits_write_only_their_solver_fields(source_files):
+    base = build(source_files)
+    override = build(source_files, profile=DGBProfile(free_clearance_um=5, outer_fit_um=0,
+                                                     inner_fit_um=-10))
+    expected = {"free_clearance": ("rec 5A", "freeIntCls", 5e-6),
+                "outer_fit": ("rec 9.0", "raceFit1", 0),
+                "inner_fit": ("rec 9.0", "raceFit2", -1e-5)}
+    for name, (record, key, metres) in expected.items():
+        assert value(override.payload, record, key) == pytest.approx(metres)
+        assert override.manifest["fit_and_clearance_inputs"][name]["source"] == "explicit_profile"
+    assert base.manifest["geometry_clearance_mm"] == override.manifest["geometry_clearance_mm"]
+    with pytest.raises(RoBASInputError, match="finite"):
+        build(source_files, profile=DGBProfile(inner_fit_um=float("nan")))
+
+
+def test_sourced_grade_requires_its_own_id_and_preserves_legacy_records(source_files):
+    design = brief()
+    design.engineering.materials.ball_id.value = "material:100Cr6-IBC"
+    result = build(source_files, design=design)
+    assert value(result.payload, "rec 8.1", "elasticModules") == 208e9
+    assert value(result.payload, "rec 8.2.1", "elasticModules") == 210e9
+    sources = result.manifest["material_sources_by_record"]
+    assert sources["rec 8.1"]["status"] == "SOURCED_NOMINAL"
+    assert sources["rec 8.1"]["reference"].startswith("https://www.ibc-waelzlager.com/")
+    assert sources["rec 8.2.1"]["status"] == "LEGACY_UNVERIFIED"
+
+
+def test_formal_material_policy_rejects_unverified_and_inherited_properties(source_files):
+    design = brief()
+    for part in ("ball_id", "inner_ring_id", "outer_ring_id"):
+        getattr(design.engineering.materials, part).value = "material:100Cr6-IBC"
+    replay = build(source_files, design=design)
+    assert replay.manifest["material_use"] == "REGRESSION_OR_EXPLORATION_ONLY"
+    assert replay.manifest["material_sources_by_record"]["rec 8.3"]["status"] == "INHERITED_UNVERIFIED"
+    with pytest.raises(RoBASInputError, match=r"rec 8\.5 \(LEGACY_UNVERIFIED\).*rec 8\.3 \(INHERITED_UNVERIFIED\)"):
+        build(source_files, design=design, profile=DGBProfile(require_sourced_materials=True))
+
+
+def test_sourced_research_materials_reach_each_data_record(source_files):
+    design = brief()
+    for part in ("ball_id", "inner_ring_id", "outer_ring_id"):
+        getattr(design.engineering.materials, part).value = "material:100Cr6-IBC"
+    steel = "material:C45-OVAKO"
+    design.engineering.cage.material_id.value = steel
+    profile = DGBProfile(shaft_material_id=steel, housing_material_id=steel,
+                         require_sourced_materials=True)
+    result = build(source_files, design=design, profile=profile)
+    for record in ("rec 8.3", "rec 8.4", "rec 8.5"):
+        assert value(result.payload, record, "density") == 7800
+        assert value(result.payload, record, "elasticModules") == 210e9
+        assert value(result.payload, record, "thermalExpansion") == 12e-6
+        assert value(result.payload, record, "conductivity") == 42.5
+    assert value(result.payload, "rec 8.5", "specificHeat") == 470
+    assert result.manifest["material_use"] == "SOURCED_NOMINAL_ONLY"
+    assert result.manifest["material_provenance_scope"] == "bulk_properties_only"
+    assert result.manifest["inherited_material_records"] == []
+    design.engineering.materials.ball_id.value = steel
+    with pytest.raises(RoBASInputError, match="C45-OVAKO has no sourced configuration for rec 8.1"):
+        build(source_files, design=design, profile=profile)
 
 
 def test_builder_maps_original_fields_and_never_mutates_reference(source_files, tmp_path):

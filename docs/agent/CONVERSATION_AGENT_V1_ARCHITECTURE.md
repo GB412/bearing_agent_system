@@ -1,3 +1,5 @@
+> Current MVP decisions: [Master Plan section 22](../00_MASTER_PLAN.md#22-mvp-multi-agent-workflow-2026-12-07-current-decisions). Historical single-agent scope below is superseded for PR-15 to PR-18.
+
 # Conversation Agent V1：受约束 ReAct 架构与工具合同
 
 > 版本：v1.4（2026-11-25，PR #7 用户层字段收敛）；状态：**现有三工具实现与后续五工具规划，字段以 DesignBrief/v2 为准**。

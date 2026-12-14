@@ -1,3 +1,16 @@
+## 多 Agent MVP（2026-12-07）
+
+已接通 Conversation → Supervisor（LLM + LangGraph）→ Design → Optimization →
+Validation（证据 + LLM）→ Supervisor。唯一集成分支为 `feature/mvp-multi-agent-workflow`。
+入口仍为 `python -m bearing_agent_system.chat_cli`，实际计算需要显式启动、完整受信需求、
+搜索配置及本机授权 RoBAS 资源。普通聊天不会求解。
+
+安装：`python -m pip install -e ".[dev]"`。
+使用方法、示例对话、真实 API/EXE 验收及工程限制见 [MVP 使用与验收](docs/MVP_ACCEPTANCE.md)。
+历史单 Agent 范围由 [总控第22节](docs/00_MASTER_PLAN.md#22-mvp-multi-agent-workflow-2026-12-07-current-decisions) 更新。
+
+---
+
 # Bearing Agent System
 
 面向滚动轴承工程设计的需求引导系统。当前已经实现规划文档、RoBAS 工程输入审计，以及**深沟球轴承（DGB）的结构化 DesignBrief 状态底座**；PR-01 和 PR-02 已先后合并到 main；PR-03 正在独立分支实现工程知识查询。

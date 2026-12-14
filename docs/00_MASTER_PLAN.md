@@ -1,12 +1,15 @@
 # 多 Agent 轴承设计系统总控规划
 
-- 文档版本：v0.7（PR-03 工程知识查询和检索可信性整改；PR-00 工程冻结仍 BLOCKED）
-- 更新日期：2026-11-25
+- 文档版本：v0.8（DGB 需求对话与计算/优化模块已有实现，进入 MVP 多 Agent 集成规划）
+- 更新日期：2026-12-07
 - 当前开发仓库：GB412/bearing_agent_system
-- 当前阶段：PR-01（#3）、PR-02（#4）已合并；PR-03（#6）为 Draft；PR #7 基于 PR-03 收敛 DesignBrief/v2（移除保持架类型/游隙/配合）
-- 状态：43 记录/324 字段历史审计已记录、PR-00 工程冻结 BLOCKED；单 Agent 已运行，三个工具中的知识查询仍为 Draft；PR-04/05 尚未实现
+- 当前集成基线：`codex/dgb-direct-search`，HEAD `ad6629e1127beeda0e913463b4d7246ec1b7ba6f`
+- 当前阶段：需求对话 Agent 已实现；DGB 几何预筛、RoBAS DATA/求解、直接搜索已有独立实现；多 Agent 总控工作流尚未实现
+- 状态：本文件第 22 节为当前 MVP 集成方案；此前各节保留历史决策和模块事实，若与第 22 节的当前集成范围冲突，以第 22 节为准
 
 > **执行口径更新（PR #7）**：DesignBrief/v2 直接删除保持架类型、游隙和配合的用户字段，保留材料、润滑、保持架材料、硬约束、优化目标与五优化槽。旧版本的用户层游隙/配合条目属于历史规划，RoBAS 43/324 审计中关于固定计算参数的记录仍有效；不进行旧会话迁移。详见 [v2 字段合同](agent/DGB_DESIGN_BRIEF_V2_FIELD_CONTRACT.md)。
+>
+> **2026-12-07 集成口径**：本项目不再从零开发对话、几何、求解和搜索模块。当前目标是复用 `codex/dgb-direct-search` 上的现有实现，增加一个小型 LangGraph 总控流程。旧章节中“当前只开发需求分析”“优化模块独立、不加入 Agent”等表述是当时阶段范围，现已由第 22 节更新。
 
 ## 1. 项目定位
 
@@ -343,3 +346,62 @@ OPT-02 当前采用目录球径与条件网格，窄节圆区间按源精度补�
 在 OPT-02 的完整网格上增加真实离散搜索入口，按组覆盖、局部反馈、全局补点和邻点复核生成至多九个推荐方案。运行方式及工程边界见项目说明书“草案驱动的真实计算与候选推荐”。
 
 本轮更新推荐准入为可行单步邻点中的至少 80% 有真实达标证据，复核与搜索交替进行；全通过方案单独标记。进度及验证见项目说明书和变更记录。
+
+
+## 22. MVP multi-agent workflow (2026-12-07, current decisions)
+
+This section supersedes historical single-agent restrictions. The ONLY integration branch is
+`feature/mvp-multi-agent-workflow`. Each code PR starts from its latest commit and targets it.
+Never merge to main or codex/dgb-direct-search. Preserve existing branches and uncommitted work.
+Do not merge architecture Draft #14 into the old computation branch.
+
+### Roles and workflow
+
+Exactly five agents: Conversation (existing LLM tool loop and 14 mandatory fields),
+Supervisor (LLM decisions + LangGraph), Design (deterministic prescreen),
+Optimization (existing Direct Search/RoBAS), Validation (deterministic evidence + LLM analysis).
+Supervisor has its own prompt and finite structured actions; normal transitions are deterministic.
+Use its LLM for explicit launch intent, exceptions and engineering decisions, not every node.
+Conversation emits request_design_run only for an explicit current-user computation request;
+it cannot confirm missing fields or launch RoBAS. Missing requirements return to conversation.
+Design generates the full pool once; optimize accepts it through an optional argument and keeps
+legacy calls/CLI compatible. Empty/truncated spaces and exceptions stop; never expand ranges.
+Validation consumes summaries/history references without recomputing candidates or constraints.
+It reports feasible counts/ratio, limiting constraints, improvement, exceptions, final evidence and
+unverified items. It cannot change parameters, limits or algorithms.
+
+User -> Conversation -> Supervisor -> Design -> Optimization -> Validation -> Supervisor -> user.
+Ordinary discussion never starts computation. At least one final validation follows optimization,
+including budget exhaustion. A generic summary interface permits later stage validation without
+binding to Direct Search rounds. No automatic redesign, recovery loops or parameter changes.
+State contains session, stage, Brief/pool references, run directory, summary, feedback and decision.
+Full histories remain in existing local files/SQLite. No registry, queues, buses, agent base classes,
+new history databases or independent memories.
+
+### Computation limits
+
+Reuse limits_for: power/contact-stress ceilings and minimum-power preference. Temperature ceilings
+remain UNKNOWN_PRESCRIBED, not verified thermal constraints. Reject unsupported goals/constraints.
+Parsed/usable/two_pass and 80% grid-neighbor evidence do not prove convergence, manufacturing or
+engineering approval. Disclose UNKNOWN convergence, UNVERIFIED availability/manufacturing and
+engineering_approved=false. Do not invent engineering thresholds, resources or confirmed values.
+
+### Separate PR gates
+
+- PR-15: documentation corrections, explicit run tool, Supervisor LLM, minimal graph/admission.
+- PR-16: independent Design entry, persisted pool handoff, optional optimize pool input.
+- PR-17: Optimization and Validation entries, summary evidence and LLM engineering report.
+- PR-18: chat CLI complete chain, presentation, normal/error E2E, real API and Windows EXE checks.
+
+Run baseline before each step; run related/full offline tests, Ruff and self review before committing.
+Under the current user authorization, accept and integrate each PR only into the integration branch
+before starting the next. Record real API and EXE evidence separately. Never store keys in files,
+logs, Git or PRs. Do not claim unexecuted checks passed.
+
+### 22.5 实现与实际验收
+
+PR-15/16/17分别实现调度准入、候选池交接、优化与LLM校核；PR-18接通原聊天入口和报告。
+每步独立自审后仅合并至集成分支。详细代码所有权和验收见[MVP使用与验收](MVP_ACCEPTANCE.md)。
+Windows真实三轮DeepSeek+RoBAS验证：配置空间3个候选全部实算，返回2项，首选23.23W、779.9MPa。
+收敛UNKNOWN、温度未验证、工程未批准。离线425项（提供原模板）及真实API5项通过。
+未建设通用多Agent平台、独立长期记忆或重新实现数值算法。

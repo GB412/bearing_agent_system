@@ -50,6 +50,34 @@ class ConversationStore:
         finally:
             conn.close()
 
+    def record_workflow_blockers(self, session_id, turn_id, paths):
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT trace_json FROM conversation_turns WHERE session_id=? AND turn_id=?",
+                (session_id, turn_id),
+            ).fetchone()
+            trace = json.loads(row["trace_json"])
+            trace.append({"name": "workflow_blockers", "paths": paths})
+            conn.execute("UPDATE conversation_turns SET trace_json=? WHERE session_id=? AND turn_id=?",
+                         (json.dumps(trace), session_id, turn_id))
+
+    def record_workflow_result(self, session_id, turn_id, answer, result_path):
+        """Attach the final workflow answer to the existing turn, not a new history DB."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT trace_json FROM conversation_turns WHERE session_id=? AND turn_id=?",
+                (session_id, turn_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Unknown conversation turn")
+            trace = json.loads(row["trace_json"])
+            trace.append({"name": "workflow_result", "ok": True, "result_path": result_path})
+            conn.execute(
+                "UPDATE conversation_turns SET assistant_message=?, trace_json=? "
+                "WHERE session_id=? AND turn_id=?",
+                (answer, json.dumps(trace, ensure_ascii=False), session_id, turn_id),
+            )
+
     def get_turn(self, session_id: str, turn_id: str) -> TurnRecord | None:
         with self._connect() as conn:
             row = conn.execute(

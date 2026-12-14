@@ -1,0 +1,1933 @@
+{
+  "live1": {
+    "diagnoses": {
+      "duplicates-diagnosis": {
+        "task_signature": "9681f39190c1cf8f21d5cbad2bf333c5c267e0d0e71b9ee288a43ed7e1572a26",
+        "route_id": "m50",
+        "route_configuration": {
+          "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+          "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "SEARCH",
+            "observation": "stage-3 共 24 个提案全部被拒绝，拒绝原因均为 DUPLICATE；该阶段 evaluations=0、solver_launches=0、cache_hits=0，stop_reason=PROPOSAL_LIMIT。",
+            "hypothesis": "在 search_space_verified=true 且 omega_hard 中多数几何量被 USER_FIXED 锁死、仅 D_mm 有离散值 [107.29,110.0] 的情况下，可枚举的合法几何点极少，搜索很快耗尽去重后的新提案。",
+            "uncertainty": "无法区分是合法域本身很小，还是提案生成器反复采样同一批点；有限次拒绝不能证明合法域为空。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "SEARCH",
+            "observation": "累计 3 个阶段 proposals=27、evaluations=2、solver_launches=3、cache_hits=1；stage-3 的 pareto 中 FULLY_VERIFIED_FEASIBLE 与 CONDITIONALLY_FEASIBLE 均为空。",
+            "hypothesis": "已评价的 2 个点未产生完全验证可行解，可能因约束未满足或验证不完整，而非物理不可行。",
+            "uncertainty": "缺少各评价点的具体指标读数，无法判断是违反约束还是验证缺失。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "约束 installation-od（outside_diameter_mm<=110.0）与 bearing-thermal-limit（steady_bearing_temperature_c<=100.0）的 verifiable_by_robas 均为 false；model-stress-screen（peak_contact_stress_mpa<=3000.0）为 true。",
+            "hypothesis": "外径与热限值无法由当前求解器证据验证，因此不能据此宣称满足或违反。",
+            "uncertainty": "未提供任何实测外径或稳态轴承温度读数。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "两个工况温度均为 PRESCRIBED_SOLID（nominal 80 degC、part-load 75 degC），且限制说明指出规定固体温度与局部油膜温度不验证整轴承热平衡。",
+            "hypothesis": "热限值约束缺少可验证的稳态温度证据，不能以规定温度替代。",
+            "uncertainty": "稳态轴承温度未知。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "free_clearance_um 在 omega_hard 与 omega_init 中均锁定为 [0.0,0.0]，clearance_study_bounds_um 为 [0.0,5.0]；限制说明指出带符号工作游隙不同于自由输入游隙与沟道几何游隙。",
+            "hypothesis": "零自由游隙不等于零或负工作游隙，也不证明卡死。",
+            "uncertainty": "未提供工作游隙或沟道几何游隙读数。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "提供 stage-3 之前 2 个已评价点的具体指标读数（peak_contact_stress_mpa、outside_diameter_mm、steady_bearing_temperature_c 及工作游隙），以区分约束违反与验证缺失。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在保持任务、工况与路线配置不变的前提下，检查提案生成器是否在 D_mm 离散值 [107.29,110.0] 上重复采样；确认去重逻辑是否覆盖已评价点。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "不对 bearing-thermal-limit 与 installation-od 作满足性结论，直至获得可验证读数。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "exit408-diagnosis": {
+        "task_signature": "9eb044e31f927ca53e958bdddfadd35adfde416e3354d436aa1b5d07b74d0fc6",
+        "route_id": "m50",
+        "route_configuration": {
+          "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+          "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "CALCULATION",
+            "observation": "stage-1 中 1 次评估被标记为 CALCULATION_INVALID，solver_launches=2 而 evaluations=1，两个 case（nominal、part-load）均以 PROCESS_NONZERO_EXIT、process_exit_code=408 结束，output_validity=UNVERIFIED、convergence_status=UNKNOWN。",
+            "hypothesis": "求解器进程非零退出（408）导致输出不可用，评估被判为无效；两次启动可能对应两个工况或一次重试。",
+            "uncertainty": "无法区分 408 是超时、资源限制还是求解器内部错误；也无法确认两次启动是否针对同一工况。",
+            "evidence_ids": [
+              "stage-1",
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "VIOLATION",
+            "observation": "case-2 与 case-3 的 qualification 均为 CALCULATION_INVALID，case.state=INVALID，但 installation-od 检查为 PASS（observed=110.0 ≤ 110.0）。",
+            "hypothesis": "几何约束本身满足，无效状态来自计算执行失败而非几何越界。",
+            "uncertainty": "无效执行不能证明该几何物理不可行，也不能证明应力或热约束被违反。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "model-stress-screen（≤3000 MPa）与 bearing-thermal-limit（≤100 degC）在两个 case 中均为 UNVERIFIED，observed=null。",
+            "hypothesis": "由于求解器未产出有效指标，这两项约束缺少证据。",
+            "uncertainty": "不能据此判定满足或违反；prescribed solid temperature 也不能替代整机热平衡验证。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "两个 case 的 envelope_volume_mm3 均为 203349.0092815601 mm³（D=110.0、d=50.0、B=26.97），且为同一 candidate_id。",
+            "hypothesis": "体积仅由几何派生，与工况无关；当前候选位于 D 上界 110.0。",
+            "uncertainty": "由于计算无效，无法比较运行功耗或接触性能；体积最小化目标尚未在可行解上评估。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "SEARCH",
+            "observation": "stage-1 仅 1 次提案、1 次评估，evaluated_sources 全为 INITIAL，improved=false，stop_reason=EVALUATION_LIMIT，search_space_verified=true。",
+            "hypothesis": "搜索在初始点即因评估上限停止，未探索 D=107.29 的离散备选。",
+            "uncertainty": "有限拒绝/无效不证明合法域为空；D=107.29 分支尚未被评估。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "获取 run-750b515fdf0747008ef81bbab6229d34 与 run-b945604f21d34a148cd9abed0262b2fe 的求解器日志/标准错误，确认 exit code 408 的触发原因（超时、资源或输入错误）。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在修复执行问题后，对同一几何重新评估以取得有效应力与温度指标；当前不得据此判定可行性。",
+            "evidence_ids": [
+              "stage-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONSIDER_ALTERNATIVE",
+            "direction": "在获得有效评估后，对比 D=107.29 与 D=110.0 两个离散候选的 envelope_volume 与应力筛选结果，注意 D 变化会联动 fi/fo 与 Dpw 的固定关系需核对。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "geometry-diagnosis": {
+        "task_signature": "66e8174d2779b44a9ee89de3221c34acac803ae240144a961fcb03c15d64e90d",
+        "route_id": "m50",
+        "route_configuration": {
+          "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+          "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "SEARCH",
+            "observation": "stage-1 仅产生 1 个提案、1 次评估，stop_reason 为 EVALUATION_LIMIT；search_space_verified 为 true，但 rejected 为空，未出现有限拒绝记录。",
+            "hypothesis": "搜索在评估预算耗尽时停止，而非因合法域为空；当前证据不足以判断搜索覆盖是否充分。",
+            "uncertainty": "无法区分是预算限制还是提案生成策略导致候选稀少。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一候选在 nominal 与 part-load 两工况下：包络体积均为 182587.18 mm³；功率损失 nominal 241.6 W、part-load 180.2 W；峰值接触应力 nominal 2270 MPa、part-load 2232 MPa；峰值局部油膜温度 nominal 86.25 °C、part-load 79.75 °C。",
+            "hypothesis": "载荷与转速下降与功率损失、应力、油膜温度同向下降，属共变输入；但未做受控单因素对比，不能推断因果。",
+            "uncertainty": "载荷、转速、温度三者同时变化，无法分离各自贡献。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "VIOLATION",
+            "observation": "两工况 printed working_clearance_m 均为负值（nominal -4.828e-05 m，part-load -4.845e-05 m），而输入 free_clearance_um 固定为 0。",
+            "hypothesis": "负工作游隙可能来自规定固体温度与配合下的热/配合效应；但负游隙本身不证明卡死，且与自由游隙、沟道几何游隙是不同量。",
+            "uncertainty": "服务游隙未验证，负游隙的工程后果未确认。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "bearing-thermal-limit 约束在两工况均为 UNVERIFIED，steady_bearing_temperature_c 为 NOT_SOLVED；peak_local_film_temperature_c 为局部油膜结果（86.25/79.75 °C），不能替代稳态轴承温度。",
+            "hypothesis": "规定固体温度是边界条件，整机热平衡未求解。",
+            "uncertainty": "稳态轴承温度是否满足 ≤100 °C 阈值未知。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "min_outer_contact_edge_depth_m 与 min_outer_contact_edge_chord_m 为负值（nominal -0.001266 m / -0.0091 m），而 inner 对应量为正值；其符号与允许肩部裕度的关系未验证。",
+            "hypothesis": "可能表示外圈接触边缘越界或打印量纲/符号约定问题；不能据此判定几何失效。",
+            "uncertainty": "打印深度/弦长的定义与允许裕度未确认。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "convergence_status 为 UNKNOWN，output_validity 为 VALID_CORE；qualification 为 CONDITIONALLY_FEASIBLE，engineering_feasibility 为 UNVERIFIED。",
+            "hypothesis": "数值输出有效但收敛性未确认，条件可行不等于工程批准。",
+            "uncertainty": "无法确认结果是否收敛或可复现。",
+            "evidence_ids": [
+              "case-2",
+              "case-3",
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一候选的疲劳寿命随模型不同差异显著：nominal 下 Original LP basic 754.3 h、Current LP basic 858.2 h、GZ basic 640.1 h、IH basic 173600 h；part-load 下对应为 969.4/1105/861.7/254100 h。",
+            "hypothesis": "不同内置疲劳模型给出量级差异，模型选择对结论影响大；未验证材料与工况适用性。",
+            "uncertainty": "哪个模型适用未确认，不能据此做工程寿命判定。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "churning_loss_fraction 打印为 0.0，但 limitation 指出零值不构成独立验证；滚动接触油模型为 MIL-L-7808，而路线润滑剂为 VG32。",
+            "hypothesis": "搅油模式可能未启用或未计入，油模型与路线润滑剂可能不一致。",
+            "uncertainty": "搅油损失是否真实为零、油模型是否匹配 VG32 未确认。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "确认 stage-1 的 EVALUATION_LIMIT 是评估预算上限还是提案生成受限；若为预算，需授权提高评估预算后再继续搜索，任务、工况与路线配置保持不变。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": "需要用户授权提高评估预算"
+          },
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在 search_space_verified 为 true 的前提下，围绕已评估候选的 Dw_mm、Z、Dpw_mm、fi、fo 做受控单因素邻域提案，比较包络体积与最坏工况功率损失，避免同时改动多个几何量。",
+            "evidence_ids": [
+              "stage-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "请求确认 min_outer_contact_edge_depth_m / min_outer_contact_edge_chord_m 的符号约定与允许肩部裕度，以判断负值是越界还是量纲/定义问题。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "请求提供稳态轴承温度求解或热平衡证据，以验证 bearing-thermal-limit；在此之前不得用局部油膜温度替代稳态温度。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "确认滚动接触油模型 MIL-L-7808 与路线润滑剂 VG32 的对应关系，以及搅油模式是否启用，以解释 churning_loss_fraction 为 0。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "负工作游隙本身不证明卡死，且 convergence_status 为 UNKNOWN；在获得收敛与服务游隙证据前不对该候选做工程可行性结论。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "life-diagnosis": {
+        "task_signature": "7bf1617a1e474d69b5c203d8f94e6a153b522d4daf169f37e2ac37343827ad1c",
+        "route_id": "m50",
+        "route_configuration": {
+          "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+          "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "VIOLATION",
+            "observation": "nominal 工况 research-life 约束 FAIL：life_current_lp_basic_h=889.9 h，低于阈值 10000 h（case-2）。",
+            "hypothesis": "在声明的 Current LP basic 疲劳模型下，该几何/工况组合的模型寿命远低于要求；可能由高接触应力（峰值 2291 MPa 内圈）与负工作间隙共同驱动。",
+            "uncertainty": "仅为模型输出，未验证收敛与物理标定；不能据此推断实际失效或因果机制。",
+            "evidence_ids": [
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一候选在 nominal 下不同寿命模型差异显著：Original LP basic 818.2 h、Current LP basic 889.9 h、GZ basic 564.8 h、IH basic 104800 h；修正寿命 Tallian/STLE 亦分散（如 Current LP 1859/2656 h）。",
+            "hypothesis": "寿命结论对所选疲劳模型高度敏感，Current LP basic 是当前约束判定所用模型。",
+            "uncertainty": "各模型适用性与材料/工况适用性未验证，不能视为同一物理量的等价估计。",
+            "evidence_ids": [
+              "case-2"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "part-load 工况在 nominal 失败后被短路，state=SKIPPED，research-life 为 UNVERIFIED，无任何指标（case-3）。",
+            "hypothesis": "约束判定仅覆盖 nominal，未覆盖全部声明工况。",
+            "uncertainty": "part-load 是否满足或违反寿命要求未知；短路不证明其可行或不可行。",
+            "evidence_ids": [
+              "case-3"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "working_clearance_m=-5.258e-05 m（负值），而输入 free_clearance_um=0；steady_bearing_temperature_c 为 NOT_SOLVED，peak_local_film_temperature_c=82.55 °C 为局部油膜结果。",
+            "hypothesis": "负工作间隙来自规定固体温度与配合的模型计算，与自由间隙输入不同。",
+            "uncertainty": "负工作间隙本身不证明卡死；未求解整机热平衡，不能以油膜温度替代稳态温度。",
+            "evidence_ids": [
+              "case-2"
+            ]
+          },
+          {
+            "kind": "SEARCH",
+            "observation": "stage-1 仅 1 次求解、1 次评估、0 缓存命中，stop_reason=EVALUATION_LIMIT，search_space_verified=true；D_mm 离散值含 107.29 与 110.0，但仅评估了 110.0。",
+            "hypothesis": "搜索在评估上限处停止，未探索 D_mm=107.29 候选。",
+            "uncertainty": "有限拒绝/停止不证明合法域为空；107.29 候选的寿命表现未知。",
+            "evidence_ids": [
+              "stage-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "nominal 下 power_loss_w=55.43 W，其中 inner-1 接触损失 26.01 W、outer-1 为 2.258 W；churning_loss_fraction=0.0。",
+            "hypothesis": "局部接触损失集中在内圈接触。",
+            "uncertainty": "仅为局部打印值，不构成完整功率分解；零搅油分数不证明实际无搅油。",
+            "evidence_ids": [
+              "case-2"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在 search_space_verified=true 的域内评估 D_mm=107.29 的离散候选，比较 life_current_lp_basic_h 与 envelope_volume_mm3，检验外径减小是否改变寿命约束判定。",
+            "evidence_ids": [
+              "stage-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "请求授权补算 part-load 工况（当前被短路），以确认 research-life 在 ALL_CASES 下是否满足；不得以 nominal 结果外推。",
+            "evidence_ids": [
+              "case-3"
+            ],
+            "authorization": "需要用户授权扩展工况评估"
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "确认 research-life 约束应采用的疲劳模型（Current LP basic 或其他），因不同模型寿命相差数量级；不得替换已声明模型。",
+            "evidence_ids": [
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "负工作间隙与局部油膜温度不构成卡死或热平衡结论；如需热状态需单独求解稳态温度，当前不据此改动。",
+            "evidence_ids": [
+              "case-2"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "normal-scope-diagnosis": {
+        "task_signature": "ba6e1ce37332e65e6a6d03afaece84ccdcda3859dce4ce0798130cd068bd2c76",
+        "route_id": "candidate-steel-vg32",
+        "route_configuration": {
+          "ball_material_id": "material:100Cr6-IBC",
+          "outer_ring_material_id": "material:100Cr6-IBC",
+          "inner_ring_material_id": "material:100Cr6-IBC",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "VIOLATION",
+            "observation": "两个工况的打印工作游隙均为负值：speed_low 为 -4.858e-05 m，speed_high 为 -4.893e-05 m，而输入自由游隙为 2.288 um。",
+            "hypothesis": "在规定的 70 °C 固体温度和给定配合下，热/配合效应使工作游隙变为负值；这属于模型研究输出，不等同于实际卡死。",
+            "uncertainty": "工作游隙依赖规定的固体温度与配合，服务游隙未验证；负游隙本身不证明卡死。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一几何下，功耗从 speed_low 的 256.1 W 升至 speed_high 的 435.2 W；内圈接触损失从 64.46 W 升至 90.56 W，外圈接触损失从 7.816 W 升至 20.07 W。",
+            "hypothesis": "转速升高使滑移速度与自旋相关损失增加，接触损失随之上升。",
+            "uncertainty": "未做完整功率分解；搅油分数打印为 0，不能据此排除服务搅油。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一几何下，life_current_lp_basic_h 从 speed_low 的 118.5 h 降至 speed_high 的 60.08 h；峰值局部油膜温度从 81.75 °C 升至 93.95 °C。",
+            "hypothesis": "较高转速下接触损失与滑移增加，可能通过疲劳模型降低基本寿命并抬高局部油膜温度。",
+            "uncertainty": "寿命为内置疲劳模型输出，材料与工况适用性未验证；局部油膜温度不等于整体稳态温度。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "steady_bearing_temperature_c 在两个工况均为 NOT_SOLVED；user-3-upper（≤95 °C）标记为 UNVERIFIED。",
+            "hypothesis": "规定的 70 °C 固体温度只是边界条件，未求解整机热平衡。",
+            "uncertainty": "不能用局部油膜温度替代稳态轴承温度；95 °C 约束是否满足未知。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "speed_low 的 min_outer_contact_edge_chord_m 为 -0.001471 m，speed_high 为 -0.001489 m；同时 min_outer_contact_edge_depth_m 约为 0.00218 m。",
+            "hypothesis": "打印的弦/深度符号与允许肩部裕度的关系未定义，可能只是输出约定而非几何违约。",
+            "uncertainty": "该诊断量的符号含义与允许裕度未验证，不能据此判定安装违约。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "SEARCH",
+            "observation": "两个工况 qualification 为 CONDITIONALLY_FEASIBLE，geometry_error 为 null，D=93.06 mm 在软上限 108 mm 与绝对上限 112 mm 之内，B=27.99 mm 在 20–30 mm 内，d=50 mm 固定。",
+            "hypothesis": "声明的几何安装界限未被违反；条件可行状态可能来自未验证的工程项而非几何越界。",
+            "uncertainty": "search_space_verified 未声明为 true，不能诊断搜索盒；有限拒绝不证明合法域为空。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "补充或确认整机热平衡求解结果，以验证 steady_bearing_temperature_c ≤ 95 °C；在此之前不要把局部油膜温度当作稳态温度。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在保持任务、工况与路线配置不变的前提下，比较同套圈的 Si3N4 球候选与当前 100Cr6 球候选在相同两工况下的 power_loss_w、life_current_lp_basic_h 与局部油膜温度，以检验材料路线差异。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在允许的 VG32/VG46 路线内比较润滑剂选择对功耗与寿命的影响；注意滚动接触油模型固定为 MIL-L-7808，目录粘度只影响已启用的保持架界面。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "澄清 min_outer_contact_edge_chord_m 负值的定义与允许肩部裕度，以判断该诊断量是否构成几何违约。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "负工作游隙与打印零搅油分数不作为卡死或零搅油的证明；在缺少服务游隙与热平衡证据前不据此修改几何。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "power-clearance-diagnosis": {
+        "task_signature": "ba6e1ce37332e65e6a6d03afaece84ccdcda3859dce4ce0798130cd068bd2c76",
+        "route_id": "candidate-steel-vg32",
+        "route_configuration": {
+          "ball_material_id": "material:100Cr6-IBC",
+          "outer_ring_material_id": "material:100Cr6-IBC",
+          "inner_ring_material_id": "material:100Cr6-IBC",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一几何（D=93.06mm, B=27.99mm, Dw=12.803mm, Z=11, Dpw=66.57mm）在speed_low与speed_high两工况下，功耗分别为256.1W与435.2W，寿命（life_current_lp_basic_h）分别为118.5h与60.08h；高速工况功耗更高、寿命更低。",
+            "hypothesis": "转速升高使滚动接触滑移速度与自旋比增大（inner-1滑移速度0.4939→0.9908 m/s，自旋比0.02027→0.02132），接触损失增加（inner-1接触损失64.46→90.56W），从而功耗上升、疲劳寿命下降。",
+            "uncertainty": "仅为两工况对比，未做受控单因素扫描；不能据此建立物理因果，收敛状态为UNKNOWN。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "初始自由游隙由2.2878μm提高到4.5μm后，speed_low功耗由256.1W降至220.0W、寿命由118.5h升至134.1h；speed_high功耗由435.2W降至373.1W、寿命由60.08h升至68.09h。工作游隙由-4.858e-05m变为-4.637e-05m（低速）、由-4.893e-05m变为-4.672e-05m（高速）。",
+            "hypothesis": "增大初始游隙使工作游隙向正方向移动，可能改变载荷分布与接触滑移，从而降低接触损失。",
+            "uncertainty": "工作游隙仍为负值；负工作游隙本身不证明卡死。该响应为局部单点对照，未验证单调性或最优区间。",
+            "evidence_ids": [
+              "case-1",
+              "case-2",
+              "probe-1"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "两工况工作游隙均为负（约-48.6μm与-48.9μm），而初始自由游隙仅2.29μm；probe-1将初始游隙增至4.5μm后工作游隙仅变化约2.2μm。",
+            "hypothesis": "工作游隙主要由热与配合引起的量级主导，初始游隙的局部贡献较小。",
+            "uncertainty": "工作游隙依赖规定的固体温度与配合，服务游隙未验证；不能推断实际装配状态。",
+            "evidence_ids": [
+              "case-1",
+              "case-2",
+              "probe-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "steady_bearing_temperature_c在两工况及probe-1中均为NOT_SOLVED；峰值局部膜温为81.75°C（低速）、93.95°C（高速），probe-1为80.65°C与92.25°C。",
+            "hypothesis": "局部膜温接近95°C限值，但整体稳态温度未求解，无法判定是否满足user-3-upper。",
+            "uncertainty": "规定固体温度70°C是边界条件，不能替代稳态温度；局部膜温不能当作整体温度。",
+            "evidence_ids": [
+              "case-1",
+              "case-2",
+              "probe-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "user-3-upper（稳态轴承温度≤95°C）在两工况均标记为UNVERIFIED，observed为null。",
+            "hypothesis": "该约束超出已验证的RoBAS证据范围。",
+            "uncertainty": "需独立热平衡计算或测量才能验证。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "滚动接触油模型打印为MIL-L-7808（line 162），而路线润滑剂为VG32；churning_loss_fraction打印为0.0。",
+            "hypothesis": "目录润滑剂可能只影响启用的保持架界面，滚动接触油模型固定，故功耗分解不完整。",
+            "uncertainty": "零搅油分数不独立证明实际无搅油；不能据此做完整功耗分解。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "SEARCH",
+            "observation": "当前路线candidate-steel-vg32在两工况均PASS研究约束（寿命≥5h、功耗≤5000W），qualification为CONDITIONALLY_FEASIBLE，engineering_feasibility为UNVERIFIED。",
+            "hypothesis": "研究层面可行，但工程可行性未验证。",
+            "uncertainty": "未比较氮化硅球或VG46路线；不能推断全局最优。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在保持任务、工况与路线配置不变的前提下，对当前几何以初始自由游隙为单因素做更细的局部扫描（如3.0、3.5、4.0、4.5μm），确认功耗与寿命响应是否单调及是否存在平台，并记录工作游隙变化。",
+            "evidence_ids": [
+              "case-1",
+              "case-2",
+              "probe-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "user-3-upper（稳态温度≤95°C）当前UNVERIFIED；需补充整体热平衡求解或实测稳态温度，不能用70°C规定固体温度或局部膜温替代。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONSIDER_ALTERNATIVE",
+            "direction": "按用户要求比较同套圈的氮化硅球路线与VG46润滑剂，在相同两工况下对比power_loss_w与life_current_lp_basic_h，识别共变输入。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "负工作游隙不单独作为卡死判据；在无进一步证据前不对其做工程否决。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 1,
+        "solver_launches": 2,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "stress-diagnosis": {
+        "task_signature": "d2af86dccaf2ed327c45a1e9c8d3869050283814cba8f9efe2b92200929afc7c",
+        "route_id": "candidate-a",
+        "route_configuration": {
+          "ball_material_id": "material:100Cr6-IBC",
+          "outer_ring_material_id": "material:100Cr6-IBC",
+          "inner_ring_material_id": "material:100Cr6-IBC",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG46",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "VIOLATION",
+            "observation": "case-1 在额定工况下峰值接触应力为 2216 MPa（内圈，滚动体1），超过用户上限 200 MPa；外圈峰值为 1717 MPa，同样超限。",
+            "hypothesis": "在 d=50/D=110 的固定包络内，Dw=18.344 mm、Z=11 的几何使内圈接触应力成为控制位置；内圈曲率与载荷分配可能放大应力。",
+            "uncertainty": "该值为 RoBAS 8.11 准静态模型输出，收敛状态 UNKNOWN，未做物理标定；不能据此推断实际失效或工程批准。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一 case-1 中内圈峰值应力 2216 MPa 高于外圈 1717 MPa，内圈膜厚 0.0608 µm 低于外圈 0.076 µm，内圈膜比 0.6082 低于外圈 0.7597。",
+            "hypothesis": "内圈接触的膜厚更薄、膜比更低，可能与更高应力共变；但这是同一算例内的相关，不构成因果。",
+            "uncertainty": "无法区分是几何曲率、载荷分配还是油膜模型导致；需受控对比才能分离。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "工作游隙为 -4.424e-05 m（约 -44.24 µm），而输入自由游隙为 2.288 µm；两者符号与量级差异显著。",
+            "hypothesis": "负工作游隙可能来自配合过盈（内圈 +50 µm、外圈 +10 µm）与规定固体温度 60 ℃ 的热效应叠加。",
+            "uncertainty": "负工作游隙本身不证明卡死；工作游隙依赖规定温度与配合，服役游隙未验证。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "稳态轴承温度为 NOT_SOLVED，峰值局部油膜温度为 INCOMPLETE_COVERAGE（null）；60 ℃ 为规定固体边界而非求解结果。",
+            "hypothesis": "热平衡未求解，接触应力与膜厚结果对温度边界敏感。",
+            "uncertainty": "不能把规定固体温度当作稳态温度，也不能用未验证温度替代膜温。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "qualification 为 INFEASIBLE，但 engineering_feasibility 为 UNVERIFIED，convergence_status 为 UNKNOWN。",
+            "hypothesis": "INFEASIBLE 仅反映研究性约束检查失败，不代表物理不可行。",
+            "uncertainty": "执行有效但收敛未知，不能推断实际不可行或已收敛。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "疲劳寿命表：Current LP basic 4410 h、tallian 9154 h、stle 1534 h；Original LP basic 5088 h、tallian 53700 h、stle 4556 h；GZ basic 5402 h；IH basic 1131000 h。",
+            "hypothesis": "不同疲劳模型给出差异极大的寿命，说明模型选择对结论影响大。",
+            "uncertainty": "内置疲劳模型适用性未验证，不能据此做工程寿命批准。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在 B∈[27,40] mm、Dw、Z、Dpw、fi、fo 与自由游隙∈[0,5] µm 内继续搜索，目标降低内圈峰值接触应力至 ≤200 MPa；优先增大球径/球数或调整节圆以降低单接触载荷。",
+            "evidence_ids": [
+              "case-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "确认收敛状态与网格/迭代设置，并核实 60 ℃ 规定固体温度是否可作为研究边界；同时确认配合过盈（内圈 +50 µm、外圈 +10 µm）是否为有意设定。",
+            "evidence_ids": [
+              "case-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONSIDER_ALTERNATIVE",
+            "direction": "在保持 d=50/D=110 与工况不变前提下，评估改变球材料或润滑剂路线对膜厚与应力的影响；需注意滚动接触油模型固定为 MIL-L-7808。",
+            "evidence_ids": [
+              "case-1"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      }
+    },
+    "responses": [
+      {
+        "response": "{\"findings\":[{\"kind\":\"VIOLATION\",\"observation\":\"case-1 在额定工况下峰值接触应力为 2216 MPa（内圈，滚动体1），超过用户上限 200 MPa；外圈峰值为 1717 MPa，同样超限。\",\"hypothesis\":\"在 d=50/D=110 的固定包络内，Dw=18.344 mm、Z=11 的几何使内圈接触应力成为控制位置；内圈曲率与载荷分配可能放大应力。\",\"uncertainty\":\"该值为 RoBAS 8.11 准静态模型输出，收敛状态 UNKNOWN，未做物理标定；不能据此推断实际失效或工程批准。\",\"evidence_ids\":[\"case-1\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"同一 case-1 中内圈峰值应力 2216 MPa 高于外圈 1717 MPa，内圈膜厚 0.0608 µm 低于外圈 0.076 µm，内圈膜比 0.6082 低于外圈 0.7597。\",\"hypothesis\":\"内圈接触的膜厚更薄、膜比更低，可能与更高应力共变；但这是同一算例内的相关，不构成因果。\",\"uncertainty\":\"无法区分是几何曲率、载荷分配还是油膜模型导致；需受控对比才能分离。\",\"evidence_ids\":[\"case-1\"]},{\"kind\":\"CALCULATION\",\"observation\":\"工作游隙为 -4.424e-05 m（约 -44.24 µm），而输入自由游隙为 2.288 µm；两者符号与量级差异显著。\",\"hypothesis\":\"负工作游隙可能来自配合过盈（内圈 +50 µm、外圈 +10 µm）与规定固体温度 60 ℃ 的热效应叠加。\",\"uncertainty\":\"负工作游隙本身不证明卡死；工作游隙依赖规定温度与配合，服役游隙未验证。\",\"evidence_ids\":[\"case-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"稳态轴承温度为 NOT_SOLVED，峰值局部油膜温度为 INCOMPLETE_COVERAGE（null）；60 ℃ 为规定固体边界而非求解结果。\",\"hypothesis\":\"热平衡未求解，接触应力与膜厚结果对温度边界敏感。\",\"uncertainty\":\"不能把规定固体温度当作稳态温度，也不能用未验证温度替代膜温。\",\"evidence_ids\":[\"case-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"qualification 为 INFEASIBLE，但 engineering_feasibility 为 UNVERIFIED，convergence_status 为 UNKNOWN。\",\"hypothesis\":\"INFEASIBLE 仅反映研究性约束检查失败，不代表物理不可行。\",\"uncertainty\":\"执行有效但收敛未知，不能推断实际不可行或已收敛。\",\"evidence_ids\":[\"case-1\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"疲劳寿命表：Current LP basic 4410 h、tallian 9154 h、stle 1534 h；Original LP basic 5088 h、tallian 53700 h、stle 4556 h；GZ basic 5402 h；IH basic 1131000 h。\",\"hypothesis\":\"不同疲劳模型给出差异极大的寿命，说明模型选择对结论影响大。\",\"uncertainty\":\"内置疲劳模型适用性未验证，不能据此做工程寿命批准。\",\"evidence_ids\":[\"case-1\"]}],\"suggestions\":[{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在 B∈[27,40] mm、Dw、Z、Dpw、fi、fo 与自由游隙∈[0,5] µm 内继续搜索，目标降低内圈峰值接触应力至 ≤200 MPa；优先增大球径/球数或调整节圆以降低单接触载荷。\",\"evidence_ids\":[\"case-1\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"确认收敛状态与网格/迭代设置，并核实 60 ℃ 规定固体温度是否可作为研究边界；同时确认配合过盈（内圈 +50 µm、外圈 +10 µm）是否为有意设定。\",\"evidence_ids\":[\"case-1\"],\"authorization\":null},{\"intent\":\"CONSIDER_ALTERNATIVE\",\"direction\":\"在保持 d=50/D=110 与工况不变前提下，评估改变球材料或润滑剂路线对膜厚与应力的影响；需注意滚动接触油模型固定为 MIL-L-7808。\",\"evidence_ids\":[\"case-1\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 9015,
+          "output_tokens": 978,
+          "total_tokens": 9993,
+          "input_token_details": {
+            "cache_read": 0
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 4.207591999991564
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"VIOLATION\",\"observation\":\"nominal 工况 research-life 约束 FAIL：life_current_lp_basic_h=889.9 h，低于阈值 10000 h（case-2）。\",\"hypothesis\":\"在声明的 Current LP basic 疲劳模型下，该几何/工况组合的模型寿命远低于要求；可能由高接触应力（峰值 2291 MPa 内圈）与负工作间隙共同驱动。\",\"uncertainty\":\"仅为模型输出，未验证收敛与物理标定；不能据此推断实际失效或因果机制。\",\"evidence_ids\":[\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"同一候选在 nominal 下不同寿命模型差异显著：Original LP basic 818.2 h、Current LP basic 889.9 h、GZ basic 564.8 h、IH basic 104800 h；修正寿命 Tallian/STLE 亦分散（如 Current LP 1859/2656 h）。\",\"hypothesis\":\"寿命结论对所选疲劳模型高度敏感，Current LP basic 是当前约束判定所用模型。\",\"uncertainty\":\"各模型适用性与材料/工况适用性未验证，不能视为同一物理量的等价估计。\",\"evidence_ids\":[\"case-2\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"part-load 工况在 nominal 失败后被短路，state=SKIPPED，research-life 为 UNVERIFIED，无任何指标（case-3）。\",\"hypothesis\":\"约束判定仅覆盖 nominal，未覆盖全部声明工况。\",\"uncertainty\":\"part-load 是否满足或违反寿命要求未知；短路不证明其可行或不可行。\",\"evidence_ids\":[\"case-3\"]},{\"kind\":\"CALCULATION\",\"observation\":\"working_clearance_m=-5.258e-05 m（负值），而输入 free_clearance_um=0；steady_bearing_temperature_c 为 NOT_SOLVED，peak_local_film_temperature_c=82.55 °C 为局部油膜结果。\",\"hypothesis\":\"负工作间隙来自规定固体温度与配合的模型计算，与自由间隙输入不同。\",\"uncertainty\":\"负工作间隙本身不证明卡死；未求解整机热平衡，不能以油膜温度替代稳态温度。\",\"evidence_ids\":[\"case-2\"]},{\"kind\":\"SEARCH\",\"observation\":\"stage-1 仅 1 次求解、1 次评估、0 缓存命中，stop_reason=EVALUATION_LIMIT，search_space_verified=true；D_mm 离散值含 107.29 与 110.0，但仅评估了 110.0。\",\"hypothesis\":\"搜索在评估上限处停止，未探索 D_mm=107.29 候选。\",\"uncertainty\":\"有限拒绝/停止不证明合法域为空；107.29 候选的寿命表现未知。\",\"evidence_ids\":[\"stage-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"nominal 下 power_loss_w=55.43 W，其中 inner-1 接触损失 26.01 W、outer-1 为 2.258 W；churning_loss_fraction=0.0。\",\"hypothesis\":\"局部接触损失集中在内圈接触。\",\"uncertainty\":\"仅为局部打印值，不构成完整功率分解；零搅油分数不证明实际无搅油。\",\"evidence_ids\":[\"case-2\"]}],\"suggestions\":[{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在 search_space_verified=true 的域内评估 D_mm=107.29 的离散候选，比较 life_current_lp_basic_h 与 envelope_volume_mm3，检验外径减小是否改变寿命约束判定。\",\"evidence_ids\":[\"stage-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"请求授权补算 part-load 工况（当前被短路），以确认 research-life 在 ALL_CASES 下是否满足；不得以 nominal 结果外推。\",\"evidence_ids\":[\"case-3\"],\"authorization\":\"需要用户授权扩展工况评估\"},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"确认 research-life 约束应采用的疲劳模型（Current LP basic 或其他），因不同模型寿命相差数量级；不得替换已声明模型。\",\"evidence_ids\":[\"case-2\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"负工作间隙与局部油膜温度不构成卡死或热平衡结论；如需热状态需单独求解稳态温度，当前不据此改动。\",\"evidence_ids\":[\"case-2\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 8906,
+          "output_tokens": 995,
+          "total_tokens": 9901,
+          "input_token_details": {
+            "cache_read": 384
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 4.215236099989852
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"PERFORMANCE\",\"observation\":\"同一几何（D=93.06mm, B=27.99mm, Dw=12.803mm, Z=11, free_clearance=2.2878μm）在speed_low与speed_high两工况下：功耗256.1W→435.2W，Current LP基本寿命118.5h→60.08h，峰值局部油膜温度81.75°C→93.95°C，内圈接触损失64.46W→90.56W，外圈接触损失7.816W→20.07W。\",\"hypothesis\":\"转速翻倍使滚动/滑动速度与离心力（18.47N→73.88N）上升，接触损失与局部膜温随之升高，疲劳寿命下降；这是同几何跨工况的受控对比，非因果证明。\",\"uncertainty\":\"收敛状态UNKNOWN；接触损失仅为局部打印值，不能构成完整功耗分解；膜温为局部结果，非整体稳态温度。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"VIOLATION\",\"observation\":\"两工况打印的工作游隙均为负值：speed_low为-4.858e-05 m，speed_high为-4.893e-05 m，而输入自由游隙为2.2878μm。\",\"hypothesis\":\"在规定的70°C固体温度与给定配合下，热/配合效应使工作游隙转为负值；负工作游隙本身不证明卡死，需结合接触载荷与膜厚判断。\",\"uncertainty\":\"工作游隙依赖规定的固体温度与配合，服务游隙未验证；负游隙与卡死之间无已验证的因果链。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"steady_bearing_temperature_c在两工况均为NOT_SOLVED（null），user-3-upper（≤95°C）状态为UNVERIFIED；峰值局部油膜温度93.95°C（speed_high）接近但不等同于整体稳态温度。\",\"hypothesis\":\"规定的70°C固体温度只是边界条件，整体热平衡未求解，因此无法判定95°C限值是否满足。\",\"uncertainty\":\"局部膜温与整体稳态温度是不同量；不得用膜温替代未验证的稳态温度。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"CALCULATION\",\"observation\":\"滚动接触油模型打印为MIL-L-7808（line 162），而路线润滑剂为VG32；churning_loss_fraction打印为0.0。\",\"hypothesis\":\"滚动接触油模型可能与目录润滑剂不一致，且零搅油分数可能仅表示该模式未启用，而非真实零搅油。\",\"uncertainty\":\"无法从现有证据判断油模型选择是否影响功耗数值；零搅油分数不构成独立验证。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"SEARCH\",\"observation\":\"当前候选为CONDITIONALLY_FEASIBLE，engineering_feasibility为UNVERIFIED，convergence_status为UNKNOWN；两工况均PASS研究约束（寿命≥5h、功耗≤5000W）。\",\"hypothesis\":\"研究约束在已评估点上均满足，但工程可行性与收敛未确认，不能推断已收敛或已获工程批准。\",\"uncertainty\":\"有限评估不证明搜索域为空或不可行；未评估点仍可能存在。\",\"evidence_ids\":[\"case-1\",\"case-2\"]}],\"suggestions\":[{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"按焦点要求，对当前同一几何仅将初始自由游隙设为4.5μm作对照点（其余几何、工况、路线不变），观察工作游隙、功耗、Current LP寿命与局部膜温的响应；该对照用于诊断工作游隙对初始游隙的局部敏感性，不用于推断因果或工程批准。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"整体稳态温度≤95°C为UNVERIFIED工程要求，需单独的热平衡求解或实测；在获得该证据前不得以局部膜温替代。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"核实滚动接触油模型（打印MIL-L-7808）与路线润滑剂VG32的一致性，以及churning_loss_fraction=0.0是否表示搅油模式未启用；这影响功耗分解的可解释性。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null}],\"probes\":[{\"baseline_id\":\"case-1\",\"changes\":{\"free_clearance_um\":4.5},\"purpose\":\"对当前同一几何仅改初始自由游隙为4.5μm，比较speed_low与speed_high的工作游隙、power_loss_w、life_current_lp_basic_h与峰值局部膜温，诊断工作游隙对初始游隙的局部响应。\",\"full_evidence\":false}]}",
+        "usage": {
+          "input_tokens": 15809,
+          "output_tokens": 1105,
+          "total_tokens": 16914,
+          "input_token_details": {
+            "cache_read": 384
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 4.5668095999863
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"PERFORMANCE\",\"observation\":\"同一几何（D=93.06mm, B=27.99mm, Dw=12.803mm, Z=11, Dpw=66.57mm）在speed_low与speed_high两工况下，功耗分别为256.1W与435.2W，寿命（life_current_lp_basic_h）分别为118.5h与60.08h；高速工况功耗更高、寿命更低。\",\"hypothesis\":\"转速升高使滚动接触滑移速度与自旋比增大（inner-1滑移速度0.4939→0.9908 m/s，自旋比0.02027→0.02132），接触损失增加（inner-1接触损失64.46→90.56W），从而功耗上升、疲劳寿命下降。\",\"uncertainty\":\"仅为两工况对比，未做受控单因素扫描；不能据此建立物理因果，收敛状态为UNKNOWN。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"初始自由游隙由2.2878μm提高到4.5μm后，speed_low功耗由256.1W降至220.0W、寿命由118.5h升至134.1h；speed_high功耗由435.2W降至373.1W、寿命由60.08h升至68.09h。工作游隙由-4.858e-05m变为-4.637e-05m（低速）、由-4.893e-05m变为-4.672e-05m（高速）。\",\"hypothesis\":\"增大初始游隙使工作游隙向正方向移动，可能改变载荷分布与接触滑移，从而降低接触损失。\",\"uncertainty\":\"工作游隙仍为负值；负工作游隙本身不证明卡死。该响应为局部单点对照，未验证单调性或最优区间。\",\"evidence_ids\":[\"case-1\",\"case-2\",\"probe-1\"]},{\"kind\":\"CALCULATION\",\"observation\":\"两工况工作游隙均为负（约-48.6μm与-48.9μm），而初始自由游隙仅2.29μm；probe-1将初始游隙增至4.5μm后工作游隙仅变化约2.2μm。\",\"hypothesis\":\"工作游隙主要由热与配合引起的量级主导，初始游隙的局部贡献较小。\",\"uncertainty\":\"工作游隙依赖规定的固体温度与配合，服务游隙未验证；不能推断实际装配状态。\",\"evidence_ids\":[\"case-1\",\"case-2\",\"probe-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"steady_bearing_temperature_c在两工况及probe-1中均为NOT_SOLVED；峰值局部膜温为81.75°C（低速）、93.95°C（高速），probe-1为80.65°C与92.25°C。\",\"hypothesis\":\"局部膜温接近95°C限值，但整体稳态温度未求解，无法判定是否满足user-3-upper。\",\"uncertainty\":\"规定固体温度70°C是边界条件，不能替代稳态温度；局部膜温不能当作整体温度。\",\"evidence_ids\":[\"case-1\",\"case-2\",\"probe-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"user-3-upper（稳态轴承温度≤95°C）在两工况均标记为UNVERIFIED，observed为null。\",\"hypothesis\":\"该约束超出已验证的RoBAS证据范围。\",\"uncertainty\":\"需独立热平衡计算或测量才能验证。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"CALCULATION\",\"observation\":\"滚动接触油模型打印为MIL-L-7808（line 162），而路线润滑剂为VG32；churning_loss_fraction打印为0.0。\",\"hypothesis\":\"目录润滑剂可能只影响启用的保持架界面，滚动接触油模型固定，故功耗分解不完整。\",\"uncertainty\":\"零搅油分数不独立证明实际无搅油；不能据此做完整功耗分解。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"SEARCH\",\"observation\":\"当前路线candidate-steel-vg32在两工况均PASS研究约束（寿命≥5h、功耗≤5000W），qualification为CONDITIONALLY_FEASIBLE，engineering_feasibility为UNVERIFIED。\",\"hypothesis\":\"研究层面可行，但工程可行性未验证。\",\"uncertainty\":\"未比较氮化硅球或VG46路线；不能推断全局最优。\",\"evidence_ids\":[\"case-1\",\"case-2\"]}],\"suggestions\":[{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线配置不变的前提下，对当前几何以初始自由游隙为单因素做更细的局部扫描（如3.0、3.5、4.0、4.5μm），确认功耗与寿命响应是否单调及是否存在平台，并记录工作游隙变化。\",\"evidence_ids\":[\"case-1\",\"case-2\",\"probe-1\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"user-3-upper（稳态温度≤95°C）当前UNVERIFIED；需补充整体热平衡求解或实测稳态温度，不能用70°C规定固体温度或局部膜温替代。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"CONSIDER_ALTERNATIVE\",\"direction\":\"按用户要求比较同套圈的氮化硅球路线与VG46润滑剂，在相同两工况下对比power_loss_w与life_current_lp_basic_h，识别共变输入。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"负工作游隙不单独作为卡死判据；在无进一步证据前不对其做工程否决。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 24854,
+          "output_tokens": 1311,
+          "total_tokens": 26165,
+          "input_token_details": {
+            "cache_read": 15488
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 5.159048400004394
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"CALCULATION\",\"observation\":\"stage-1 中 1 次评估被标记为 CALCULATION_INVALID，solver_launches=2 而 evaluations=1，两个 case（nominal、part-load）均以 PROCESS_NONZERO_EXIT、process_exit_code=408 结束，output_validity=UNVERIFIED、convergence_status=UNKNOWN。\",\"hypothesis\":\"求解器进程非零退出（408）导致输出不可用，评估被判为无效；两次启动可能对应两个工况或一次重试。\",\"uncertainty\":\"无法区分 408 是超时、资源限制还是求解器内部错误；也无法确认两次启动是否针对同一工况。\",\"evidence_ids\":[\"stage-1\",\"case-2\",\"case-3\"]},{\"kind\":\"VIOLATION\",\"observation\":\"case-2 与 case-3 的 qualification 均为 CALCULATION_INVALID，case.state=INVALID，但 installation-od 检查为 PASS（observed=110.0 ≤ 110.0）。\",\"hypothesis\":\"几何约束本身满足，无效状态来自计算执行失败而非几何越界。\",\"uncertainty\":\"无效执行不能证明该几何物理不可行，也不能证明应力或热约束被违反。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"model-stress-screen（≤3000 MPa）与 bearing-thermal-limit（≤100 degC）在两个 case 中均为 UNVERIFIED，observed=null。\",\"hypothesis\":\"由于求解器未产出有效指标，这两项约束缺少证据。\",\"uncertainty\":\"不能据此判定满足或违反；prescribed solid temperature 也不能替代整机热平衡验证。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"两个 case 的 envelope_volume_mm3 均为 203349.0092815601 mm³（D=110.0、d=50.0、B=26.97），且为同一 candidate_id。\",\"hypothesis\":\"体积仅由几何派生，与工况无关；当前候选位于 D 上界 110.0。\",\"uncertainty\":\"由于计算无效，无法比较运行功耗或接触性能；体积最小化目标尚未在可行解上评估。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"SEARCH\",\"observation\":\"stage-1 仅 1 次提案、1 次评估，evaluated_sources 全为 INITIAL，improved=false，stop_reason=EVALUATION_LIMIT，search_space_verified=true。\",\"hypothesis\":\"搜索在初始点即因评估上限停止，未探索 D=107.29 的离散备选。\",\"uncertainty\":\"有限拒绝/无效不证明合法域为空；D=107.29 分支尚未被评估。\",\"evidence_ids\":[\"stage-1\"]}],\"suggestions\":[{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"获取 run-750b515fdf0747008ef81bbab6229d34 与 run-b945604f21d34a148cd9abed0262b2fe 的求解器日志/标准错误，确认 exit code 408 的触发原因（超时、资源或输入错误）。\",\"evidence_ids\":[\"case-2\",\"case-3\"],\"authorization\":null},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在修复执行问题后，对同一几何重新评估以取得有效应力与温度指标；当前不得据此判定可行性。\",\"evidence_ids\":[\"stage-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"CONSIDER_ALTERNATIVE\",\"direction\":\"在获得有效评估后，对比 D=107.29 与 D=110.0 两个离散候选的 envelope_volume 与应力筛选结果，注意 D 变化会联动 fi/fo 与 Dpw 的固定关系需核对。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 5707,
+          "output_tokens": 867,
+          "total_tokens": 6574,
+          "input_token_details": {
+            "cache_read": 1024
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 3.5082725000102073
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"SEARCH\",\"observation\":\"stage-3 共 24 个提案全部被拒绝，拒绝原因均为 DUPLICATE；该阶段 evaluations=0、solver_launches=0、cache_hits=0，stop_reason=PROPOSAL_LIMIT。\",\"hypothesis\":\"在 search_space_verified=true 且 omega_hard 中多数几何量被 USER_FIXED 锁死、仅 D_mm 有离散值 [107.29,110.0] 的情况下，可枚举的合法几何点极少，搜索很快耗尽去重后的新提案。\",\"uncertainty\":\"无法区分是合法域本身很小，还是提案生成器反复采样同一批点；有限次拒绝不能证明合法域为空。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"SEARCH\",\"observation\":\"累计 3 个阶段 proposals=27、evaluations=2、solver_launches=3、cache_hits=1；stage-3 的 pareto 中 FULLY_VERIFIED_FEASIBLE 与 CONDITIONALLY_FEASIBLE 均为空。\",\"hypothesis\":\"已评价的 2 个点未产生完全验证可行解，可能因约束未满足或验证不完整，而非物理不可行。\",\"uncertainty\":\"缺少各评价点的具体指标读数，无法判断是违反约束还是验证缺失。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"约束 installation-od（outside_diameter_mm<=110.0）与 bearing-thermal-limit（steady_bearing_temperature_c<=100.0）的 verifiable_by_robas 均为 false；model-stress-screen（peak_contact_stress_mpa<=3000.0）为 true。\",\"hypothesis\":\"外径与热限值无法由当前求解器证据验证，因此不能据此宣称满足或违反。\",\"uncertainty\":\"未提供任何实测外径或稳态轴承温度读数。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"两个工况温度均为 PRESCRIBED_SOLID（nominal 80 degC、part-load 75 degC），且限制说明指出规定固体温度与局部油膜温度不验证整轴承热平衡。\",\"hypothesis\":\"热限值约束缺少可验证的稳态温度证据，不能以规定温度替代。\",\"uncertainty\":\"稳态轴承温度未知。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"CALCULATION\",\"observation\":\"free_clearance_um 在 omega_hard 与 omega_init 中均锁定为 [0.0,0.0]，clearance_study_bounds_um 为 [0.0,5.0]；限制说明指出带符号工作游隙不同于自由输入游隙与沟道几何游隙。\",\"hypothesis\":\"零自由游隙不等于零或负工作游隙，也不证明卡死。\",\"uncertainty\":\"未提供工作游隙或沟道几何游隙读数。\",\"evidence_ids\":[\"stage-1\"]}],\"suggestions\":[{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"提供 stage-3 之前 2 个已评价点的具体指标读数（peak_contact_stress_mpa、outside_diameter_mm、steady_bearing_temperature_c 及工作游隙），以区分约束违反与验证缺失。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线配置不变的前提下，检查提案生成器是否在 D_mm 离散值 [107.29,110.0] 上重复采样；确认去重逻辑是否覆盖已评价点。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"不对 bearing-thermal-limit 与 installation-od 作满足性结论，直至获得可验证读数。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 3537,
+          "output_tokens": 863,
+          "total_tokens": 4400,
+          "input_token_details": {
+            "cache_read": 2048
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 3.4703844000177924
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"SEARCH\",\"observation\":\"stage-1 仅产生 1 个提案、1 次评估，stop_reason 为 EVALUATION_LIMIT；search_space_verified 为 true，但 rejected 为空，未出现有限拒绝记录。\",\"hypothesis\":\"搜索在评估预算耗尽时停止，而非因合法域为空；当前证据不足以判断搜索覆盖是否充分。\",\"uncertainty\":\"无法区分是预算限制还是提案生成策略导致候选稀少。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"同一候选在 nominal 与 part-load 两工况下：包络体积均为 182587.18 mm³；功率损失 nominal 241.6 W、part-load 180.2 W；峰值接触应力 nominal 2270 MPa、part-load 2232 MPa；峰值局部油膜温度 nominal 86.25 °C、part-load 79.75 °C。\",\"hypothesis\":\"载荷与转速下降与功率损失、应力、油膜温度同向下降，属共变输入；但未做受控单因素对比，不能推断因果。\",\"uncertainty\":\"载荷、转速、温度三者同时变化，无法分离各自贡献。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"VIOLATION\",\"observation\":\"两工况 printed working_clearance_m 均为负值（nominal -4.828e-05 m，part-load -4.845e-05 m），而输入 free_clearance_um 固定为 0。\",\"hypothesis\":\"负工作游隙可能来自规定固体温度与配合下的热/配合效应；但负游隙本身不证明卡死，且与自由游隙、沟道几何游隙是不同量。\",\"uncertainty\":\"服务游隙未验证，负游隙的工程后果未确认。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"bearing-thermal-limit 约束在两工况均为 UNVERIFIED，steady_bearing_temperature_c 为 NOT_SOLVED；peak_local_film_temperature_c 为局部油膜结果（86.25/79.75 °C），不能替代稳态轴承温度。\",\"hypothesis\":\"规定固体温度是边界条件，整机热平衡未求解。\",\"uncertainty\":\"稳态轴承温度是否满足 ≤100 °C 阈值未知。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"CALCULATION\",\"observation\":\"min_outer_contact_edge_depth_m 与 min_outer_contact_edge_chord_m 为负值（nominal -0.001266 m / -0.0091 m），而 inner 对应量为正值；其符号与允许肩部裕度的关系未验证。\",\"hypothesis\":\"可能表示外圈接触边缘越界或打印量纲/符号约定问题；不能据此判定几何失效。\",\"uncertainty\":\"打印深度/弦长的定义与允许裕度未确认。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"convergence_status 为 UNKNOWN，output_validity 为 VALID_CORE；qualification 为 CONDITIONALLY_FEASIBLE，engineering_feasibility 为 UNVERIFIED。\",\"hypothesis\":\"数值输出有效但收敛性未确认，条件可行不等于工程批准。\",\"uncertainty\":\"无法确认结果是否收敛或可复现。\",\"evidence_ids\":[\"case-2\",\"case-3\",\"stage-1\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"同一候选的疲劳寿命随模型不同差异显著：nominal 下 Original LP basic 754.3 h、Current LP basic 858.2 h、GZ basic 640.1 h、IH basic 173600 h；part-load 下对应为 969.4/1105/861.7/254100 h。\",\"hypothesis\":\"不同内置疲劳模型给出量级差异，模型选择对结论影响大；未验证材料与工况适用性。\",\"uncertainty\":\"哪个模型适用未确认，不能据此做工程寿命判定。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"churning_loss_fraction 打印为 0.0，但 limitation 指出零值不构成独立验证；滚动接触油模型为 MIL-L-7808，而路线润滑剂为 VG32。\",\"hypothesis\":\"搅油模式可能未启用或未计入，油模型与路线润滑剂可能不一致。\",\"uncertainty\":\"搅油损失是否真实为零、油模型是否匹配 VG32 未确认。\",\"evidence_ids\":[\"case-2\",\"case-3\"]}],\"suggestions\":[{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"确认 stage-1 的 EVALUATION_LIMIT 是评估预算上限还是提案生成受限；若为预算，需授权提高评估预算后再继续搜索，任务、工况与路线配置保持不变。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":\"需要用户授权提高评估预算\"},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在 search_space_verified 为 true 的前提下，围绕已评估候选的 Dw_mm、Z、Dpw_mm、fi、fo 做受控单因素邻域提案，比较包络体积与最坏工况功率损失，避免同时改动多个几何量。\",\"evidence_ids\":[\"stage-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"请求确认 min_outer_contact_edge_depth_m / min_outer_contact_edge_chord_m 的符号约定与允许肩部裕度，以判断负值是越界还是量纲/定义问题。\",\"evidence_ids\":[\"case-2\",\"case-3\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"请求提供稳态轴承温度求解或热平衡证据，以验证 bearing-thermal-limit；在此之前不得用局部油膜温度替代稳态温度。\",\"evidence_ids\":[\"case-2\",\"case-3\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"确认滚动接触油模型 MIL-L-7808 与路线润滑剂 VG32 的对应关系，以及搅油模式是否启用，以解释 churning_loss_fraction 为 0。\",\"evidence_ids\":[\"case-2\",\"case-3\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"负工作游隙本身不证明卡死，且 convergence_status 为 UNKNOWN；在获得收敛与服务游隙证据前不对该候选做工程可行性结论。\",\"evidence_ids\":[\"case-2\",\"case-3\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 14129,
+          "output_tokens": 1440,
+          "total_tokens": 15569,
+          "input_token_details": {
+            "cache_read": 384
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 5.6389680999855045
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"VIOLATION\",\"observation\":\"两个工况的打印工作游隙均为负值：speed_low 为 -4.858e-05 m，speed_high 为 -4.893e-05 m，而输入自由游隙为 2.288 um。\",\"hypothesis\":\"在规定的 70 °C 固体温度和给定配合下，热/配合效应使工作游隙变为负值；这属于模型研究输出，不等同于实际卡死。\",\"uncertainty\":\"工作游隙依赖规定的固体温度与配合，服务游隙未验证；负游隙本身不证明卡死。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"同一几何下，功耗从 speed_low 的 256.1 W 升至 speed_high 的 435.2 W；内圈接触损失从 64.46 W 升至 90.56 W，外圈接触损失从 7.816 W 升至 20.07 W。\",\"hypothesis\":\"转速升高使滑移速度与自旋相关损失增加，接触损失随之上升。\",\"uncertainty\":\"未做完整功率分解；搅油分数打印为 0，不能据此排除服务搅油。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"同一几何下，life_current_lp_basic_h 从 speed_low 的 118.5 h 降至 speed_high 的 60.08 h；峰值局部油膜温度从 81.75 °C 升至 93.95 °C。\",\"hypothesis\":\"较高转速下接触损失与滑移增加，可能通过疲劳模型降低基本寿命并抬高局部油膜温度。\",\"uncertainty\":\"寿命为内置疲劳模型输出，材料与工况适用性未验证；局部油膜温度不等于整体稳态温度。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"steady_bearing_temperature_c 在两个工况均为 NOT_SOLVED；user-3-upper（≤95 °C）标记为 UNVERIFIED。\",\"hypothesis\":\"规定的 70 °C 固体温度只是边界条件，未求解整机热平衡。\",\"uncertainty\":\"不能用局部油膜温度替代稳态轴承温度；95 °C 约束是否满足未知。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"CALCULATION\",\"observation\":\"speed_low 的 min_outer_contact_edge_chord_m 为 -0.001471 m，speed_high 为 -0.001489 m；同时 min_outer_contact_edge_depth_m 约为 0.00218 m。\",\"hypothesis\":\"打印的弦/深度符号与允许肩部裕度的关系未定义，可能只是输出约定而非几何违约。\",\"uncertainty\":\"该诊断量的符号含义与允许裕度未验证，不能据此判定安装违约。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"SEARCH\",\"observation\":\"两个工况 qualification 为 CONDITIONALLY_FEASIBLE，geometry_error 为 null，D=93.06 mm 在软上限 108 mm 与绝对上限 112 mm 之内，B=27.99 mm 在 20–30 mm 内，d=50 mm 固定。\",\"hypothesis\":\"声明的几何安装界限未被违反；条件可行状态可能来自未验证的工程项而非几何越界。\",\"uncertainty\":\"search_space_verified 未声明为 true，不能诊断搜索盒；有限拒绝不证明合法域为空。\",\"evidence_ids\":[\"case-1\",\"case-2\"]}],\"suggestions\":[{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"补充或确认整机热平衡求解结果，以验证 steady_bearing_temperature_c ≤ 95 °C；在此之前不要把局部油膜温度当作稳态温度。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线配置不变的前提下，比较同套圈的 Si3N4 球候选与当前 100Cr6 球候选在相同两工况下的 power_loss_w、life_current_lp_basic_h 与局部油膜温度，以检验材料路线差异。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在允许的 VG32/VG46 路线内比较润滑剂选择对功耗与寿命的影响；注意滚动接触油模型固定为 MIL-L-7808，目录粘度只影响已启用的保持架界面。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"澄清 min_outer_contact_edge_chord_m 负值的定义与允许肩部裕度，以判断该诊断量是否构成几何违约。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"负工作游隙与打印零搅油分数不作为卡死或零搅油的证明；在缺少服务游隙与热平衡证据前不据此修改几何。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 15761,
+          "output_tokens": 1150,
+          "total_tokens": 16911,
+          "input_token_details": {
+            "cache_read": 4736
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 4.788273499987554
+      }
+    ]
+  },
+  "live2": {
+    "diagnoses": {
+      "duplicates-diagnosis": {
+        "task_signature": "9681f39190c1cf8f21d5cbad2bf333c5c267e0d0e71b9ee288a43ed7e1572a26",
+        "route_id": "m50",
+        "route_configuration": {
+          "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+          "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [],
+        "suggestions": [],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": "ValueError: Diagnosis cites unavailable evidence",
+        "analysis_warnings": [],
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "exit408-diagnosis": {
+        "task_signature": "9eb044e31f927ca53e958bdddfadd35adfde416e3354d436aa1b5d07b74d0fc6",
+        "route_id": "m50",
+        "route_configuration": {
+          "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+          "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "CALCULATION",
+            "observation": "stage-1 中两次求解器启动均以 PROCESS_NONZERO_EXIT 结束（进程退出码 408），唯一一次评估被标记为 CALCULATION_INVALID，输出有效性和收敛状态均为 UNVERIFIED。",
+            "hypothesis": "求解器进程异常退出（例如超时或外部中断）导致没有产生可用的接触/热学指标，而非几何或物理不可行。",
+            "uncertainty": "退出码 408 的具体成因（超时、资源限制或输入解析失败）未在证据中说明；无法区分是执行环境问题还是模型输入问题。",
+            "evidence_ids": [
+              "stage-1",
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "case-2 与 case-3 的几何指标有效：外径 110.0 mm、包络体积 203349.0093 mm³，installation-od 检查为 PASS（110.0 ≤ 110.0）。",
+            "hypothesis": "该候选几何满足安装外径约束，包络体积可作为后续比较的基线。",
+            "uncertainty": "体积为环形包络（含环内空隙），不代表材料用量或实际紧凑度；且仅有一个候选，无法做跨候选比较。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "model-stress-screen（≤3000 MPa）与 bearing-thermal-limit（≤100 °C）在 nominal 与 part-load 两个工况下均为 UNVERIFIED，observed 为 null。",
+            "hypothesis": "由于求解器非零退出，未生成峰值接触应力与稳态轴承温度读数，因此约束无法判定。",
+            "uncertainty": "缺少读数不等于违反阈值；不能据此推断应力或温度超限，也不能推断满足。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          },
+          {
+            "kind": "SEARCH",
+            "observation": "stage-1 仅提出 1 个候选、评估 1 次，stage Pareto 与 global Pareto 的 FULLY_VERIFIED_FEASIBLE 与 CONDITIONALLY_FEASIBLE 均为空，stop_reason 为 EVALUATION_LIMIT，improved 为 false。",
+            "hypothesis": "评估预算在首个候选即被耗尽，搜索未展开；空 Pareto 源于无有效评估而非合法域为空。",
+            "uncertainty": "search_space_verified 为 true，但有限次拒绝/失败不能证明合法域为空；D_mm 的离散值 107.29 尚未被评估。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "case-2 与 case-3 共享同一 candidate_id 与 evaluation_id，但 input_sha256 不同（a873… 与 e35a…），分别对应 nominal 与 part-load 工况。",
+            "hypothesis": "同一几何在两个工况下分别启动求解，两次均失败；哈希差异来自工况输入不同。",
+            "uncertainty": "无法确认两次失败是否同源（同一模型缺陷）还是各自独立的环境问题。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "获取两次 run 目录中的求解器日志/标准错误，确认退出码 408 是超时、资源限制还是输入解析失败，以区分执行环境问题与模型输入问题。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在修复执行问题后，重新评估同一几何（D_mm=110.0）以取得应力与温度读数，并评估尚未尝试的离散值 D_mm=107.29 以形成受控对比。",
+            "evidence_ids": [
+              "stage-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "在获得有效求解输出前，不对 model-stress-screen 与 bearing-thermal-limit 作通过或违反判断；当前无证据支持 VIOLATION。",
+            "evidence_ids": [
+              "case-2",
+              "case-3"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "analysis_warnings": [],
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "geometry-diagnosis": {
+        "task_signature": "66e8174d2779b44a9ee89de3221c34acac803ae240144a961fcb03c15d64e90d",
+        "route_id": "m50",
+        "route_configuration": {
+          "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+          "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "SEARCH",
+            "observation": "stage-1 仅提交 1 个提案，评估 0 次，solver_launches 为 0，该提案被记为 EMPTY_OR_INCOMPATIBLE_PROPOSAL 并拒绝，stage_pareto 与 global_pareto 均为空。",
+            "hypothesis": "提案可能违反了 omega_init 的离散/边界约束（例如 Z 被固定为 64，而 omega_hard 允许 3–64；Dw 仅允许 22.0/22.5；Dpw 与 fi/fo 需与 d、Dw 自洽），导致几何不可构造而被判为空或不兼容。",
+            "uncertainty": "证据未给出被拒提案的具体字段，无法区分是离散值不匹配、几何自洽性失败还是格式问题；有限次拒绝不能证明合法域为空。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "stage-1 的 evaluations 与 solver_launches 均为 0，calculation_issues 为空，因此没有任何应力、功率或温度读数。",
+            "hypothesis": "由于无有效候选，未触发任何求解，故不存在可核对的数值计算。",
+            "uncertainty": "无法判断若提案合法，求解器是否会正常返回；这属于未验证而非已证伪。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "约束 installation-od（outside_diameter_mm <= 110）与 bearing-thermal-limit（steady_bearing_temperature_c <= 100）标注 verifiable_by_robas 为 false；model-stress-screen（peak_contact_stress_mpa <= 3000）虽可验证但无任何评估数据。",
+            "hypothesis": "这些要求当前无求解证据支撑，不能据此判定满足或违反。",
+            "uncertainty": "prescribed solid 温度不等于整轴承热平衡温度，不能替代 steady_bearing_temperature_c 的验证。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在保持任务、工况与路线配置不变的前提下，重新构造满足 omega_init 的候选：Z 取 64（与 init 一致）、Dw 取离散值 22.0 或 22.5、Dpw 落在 73.5–75.0 且与 d=50、Dw、fi/fo 在 0.52–0.54 内自洽，D 在 107–110、B 在 26.75–27.25，free_clearance_um 固定为 0。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "请提供被拒提案的具体字段与拒绝原因（哪个边界/离散/自洽检查失败），以便定位是格式问题还是几何不可构造。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "对 installation-od 与 bearing-thermal-limit 暂不作满足性结论；待有合法候选与相应求解证据后再评估。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "analysis_warnings": [],
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "life-diagnosis": {
+        "task_signature": "7bf1617a1e474d69b5c203d8f94e6a153b522d4daf169f37e2ac37343827ad1c",
+        "route_id": "m50",
+        "route_configuration": {
+          "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+          "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "VIOLATION",
+            "observation": "nominal 工况 research-life 检查为 FAIL，observed=889.9 h，低于阈值 10000 h（case-2）。",
+            "hypothesis": "在声明的 Current LP basic 疲劳模型下，该候选的模型寿命不足以满足研究寿命要求。",
+            "uncertainty": "仅反映内置疲劳模型输出；材料与工况适用性未验证，且 convergence_status 为 UNKNOWN。",
+            "evidence_ids": [
+              "case-2",
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一候选的寿命读数随模型差异很大：Original LP basic 818.2 h、Current LP basic 889.9 h、Current LP tallian 1859 h、Current LP stle 2656 h、GZ basic 564.8 h、IH basic 104800 h（case-2）。",
+            "hypothesis": "寿命结论对所选疲劳模型高度敏感，Current LP basic 是最不利的已打印读数之一。",
+            "uncertainty": "各模型适用性未验证；不能据此推断物理寿命或收敛。",
+            "evidence_ids": [
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "nominal 下总功率损失 55.43 W，其中 inner-1 接触损失 26.01 W、outer-1 接触损失 2.258 W；峰值接触应力 inner 2291 MPa、outer 1874 MPa；膜厚比 outer 1.9、inner 1.448（case-2）。",
+            "hypothesis": "内圈接触是局部损失与应力的主要来源，可能与高自旋/滑移相关。",
+            "uncertainty": "接触损失仅为局部观测，不能构成完整功率分解；未验证因果。",
+            "evidence_ids": [
+              "case-2"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "working_clearance_m = -5.258e-05 m（负值），而 free_clearance_um 输入为 0；steady_bearing_temperature_c 为 NOT_SOLVED（case-2）。",
+            "hypothesis": "负工作游隙来自规定固体温度与配合的模型计算，而非输入自由游隙。",
+            "uncertainty": "负游隙本身不证明卡死；服务游隙未验证，且与沟道几何游隙不同。",
+            "evidence_ids": [
+              "case-2"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "part-load 工况因 nominal 约束失败被短路，state=SKIPPED，无任何指标（case-3）。",
+            "hypothesis": "寿命要求在 part-load 下未被评估，不能推断其满足或违反。",
+            "uncertainty": "短路不证明 part-load 不可行。",
+            "evidence_ids": [
+              "case-3"
+            ]
+          },
+          {
+            "kind": "SEARCH",
+            "observation": "stage-1 仅 1 次提案、1 次评估、1 次求解器启动，stop_reason=EVALUATION_LIMIT，stage 与 global Pareto 均为空；search_space_verified=true（stage-1）。",
+            "hypothesis": "搜索在评估上限处停止，未探索 D_mm=107.29 等离散候选。",
+            "uncertainty": "有限拒绝不证明合法域为空；未评估候选的可行性未知。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "确认 research-life 应采用哪个已打印疲劳模型（Current LP basic 还是 tallian/stle），并明确 convergence_status=UNKNOWN 的处理方式；当前 FAIL 仅基于 Current LP basic=889.9 h。",
+            "evidence_ids": [
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在保持任务、工况与路线不变的前提下，评估 D_mm=107.29 的离散候选，比较 envelope_volume_mm3 与 life_current_lp_basic_h，检验缩小外径是否改变寿命与体积权衡。",
+            "evidence_ids": [
+              "stage-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "请求授权补算 part-load 工况（当前被短路），以验证 research-life 在 ALL_CASES 下的状态。",
+            "evidence_ids": [
+              "case-3"
+            ],
+            "authorization": "需要用户授权跳过短路以评估 part-load"
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "负工作游隙与零搅油分数不构成违规或卡死证据，暂不据此修改几何或路线。",
+            "evidence_ids": [
+              "case-2"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "analysis_warnings": [],
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "normal-scope-diagnosis": {
+        "task_signature": "ba6e1ce37332e65e6a6d03afaece84ccdcda3859dce4ce0798130cd068bd2c76",
+        "route_id": "candidate-steel-vg32",
+        "route_configuration": {
+          "ball_material_id": "material:100Cr6-IBC",
+          "outer_ring_material_id": "material:100Cr6-IBC",
+          "inner_ring_material_id": "material:100Cr6-IBC",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "PERFORMANCE",
+            "observation": "两个工况的功耗均远低于5000 W上限：speed_low为256.1 W，speed_high为435.2 W；但高速工况功耗约为低速的1.70倍。",
+            "hypothesis": "转速升高使滚动接触滑移速度与接触损失增大（inner-1接触损失由64.46 W升至90.56 W，outer-1由7.816 W升至20.07 W），可能主导功耗增长。",
+            "uncertainty": "未给出完整功耗分解，不能确认各损失项占比；收敛状态为UNKNOWN。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "两工况寿命均满足≥5 h：speed_low的life_current_lp_basic_h为118.5 h，speed_high为60.08 h；高速工况寿命约为低速的0.51倍。",
+            "hypothesis": "转速升高使当量动载荷与接触应力路径变化，可能降低基本额定寿命。",
+            "uncertainty": "仅基于内置疲劳模型，材料与工况适用性未验证；不能推断实际寿命。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "两工况working_clearance_m均为负值（-4.858e-05 m与-4.893e-05 m），但无对应阈值检查，且几何检查未报错。",
+            "hypothesis": "负工作游隙可能来自规定的固体温度与配合，而非几何错误。",
+            "uncertainty": "负游隙本身不证明卡死；服务游隙未验证，与自由游隙及沟道几何游隙不同。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "steady_bearing_temperature_c在两工况均为NOT_SOLVED；peak_local_film_temperature_c分别为81.75 °C与93.95 °C，但这是局部油膜温度，不是整体稳态温度。",
+            "hypothesis": "规定的70 °C固体温度是边界条件，整体热平衡未求解，无法确认≤95 °C要求。",
+            "uncertainty": "局部油膜温度不能替代稳态轴承温度；高速工况局部油膜温度已接近95 °C，但不可据此判定违约。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "churning_loss_fraction在两工况均打印为0.0，而滚动接触油模型打印为MIL-L-7808。",
+            "hypothesis": "搅油模式可能未启用或该分数不独立反映服务搅油。",
+            "uncertainty": "打印零值不证明服务搅油为零；不能据此完成功耗分解。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "SEARCH",
+            "observation": "候选几何D_mm=93.06、B_mm=27.99均在用户软上限108 mm与20–30 mm范围内；d_mm=50固定；Dw、Dpw、fi、fo、Z均在omega_hard范围内，geometry_error为null。",
+            "hypothesis": "该候选满足声明的几何安装界限。",
+            "uncertainty": "仅检查几何界限，不构成工程批准；qualification为CONDITIONALLY_FEASIBLE，engineering_feasibility为UNVERIFIED。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "补充整体稳态热平衡求解或实测稳态轴承温度，以验证≤95 °C要求；当前仅有规定70 °C固体边界与局部油膜温度。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在保持任务、工况与路线配置不变的前提下，比较同套圈下Si3N4球与100Cr6球候选的功耗与寿命，以回应用户的球材料对比要求。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "比较VG46与VG32润滑剂候选在相同几何下的功耗与寿命，注意滚动接触油模型固定，目录粘度仅影响启用的保持架界面。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "当前两工况的寿命与功耗约束均PASS，几何界限无违约；无需针对已声明约束采取修正动作。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "analysis_warnings": [],
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "power-clearance-diagnosis": {
+        "task_signature": "ba6e1ce37332e65e6a6d03afaece84ccdcda3859dce4ce0798130cd068bd2c76",
+        "route_id": "candidate-steel-vg32",
+        "route_configuration": {
+          "ball_material_id": "material:100Cr6-IBC",
+          "outer_ring_material_id": "material:100Cr6-IBC",
+          "inner_ring_material_id": "material:100Cr6-IBC",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一几何（D=93.06 mm, B=27.99 mm, Dw=12.803 mm, Z=11, Dpw=66.57 mm）在 speed_low 与 speed_high 的功耗分别为 256.1 W 与 435.2 W，最坏工况功耗 435.2 W，远低于 5000 W 上限；两工况 life_current_lp_basic_h 分别为 118.5 h 与 60.08 h，最坏工况 60.08 h，高于 5 h 下限。",
+            "hypothesis": "功耗随内圈转速升高而增加，可能与滚动接触滑移速度与自旋相关损失随转速增大有关；寿命随转速升高而下降与疲劳模型中的转速相关载荷循环一致。",
+            "uncertainty": "无法从现有证据区分各损失分量的贡献，也不能推断因果；收敛状态为 UNKNOWN。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "两工况打印的工作游隙均为负值（speed_low -4.858e-05 m，speed_high -4.893e-05 m），而初始自由游隙为 2.2878 μm；同时峰值内圈接触应力 2616 MPa（speed_low）与 2610 MPa（speed_high），峰值局部油膜温度 81.75 °C 与 93.95 °C。",
+            "hypothesis": "负工作游隙可能来自规定的固体温度与配合引起的热/过盈效应，使接触载荷与应力偏高；但负游隙本身不证明卡死。",
+            "uncertainty": "工作游隙依赖规定的固体温度与配合，服务游隙未验证；无法据此判定失效。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "对照点（仅将初始自由游隙由 2.2878 μm 改为 4.5 μm）在 speed_low 的功耗由 256.1 W 降至 220.0 W、life_current_lp_basic_h 由 118.5 h 升至 134.1 h、工作游隙由 -4.858e-05 m 变为 -4.637e-05 m、峰值内圈应力由 2616 MPa 降至 2587 MPa；speed_high 功耗由 435.2 W 降至 373.1 W、寿命由 60.08 h 升至 68.09 h、工作游隙由 -4.893e-05 m 变为 -4.672e-05 m、峰值内圈应力由 2610 MPa 降至 2582 MPa。",
+            "hypothesis": "增大初始自由游隙使工作游隙向正方向移动，可能降低接触载荷与滑移损失，从而降低功耗并提高基本寿命。",
+            "uncertainty": "这是单点对照，不能确定单调性或最优值；工作游隙仍为负，不能推断卡死或工程可行性。",
+            "evidence_ids": [
+              "case-1",
+              "case-2",
+              "probe-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "steady_bearing_temperature_c 在两工况及对照点均为 NOT_SOLVED；规定 70 °C 固体温度是边界条件，峰值局部油膜温度（speed_high 93.95 °C）不是整体稳态温度。",
+            "hypothesis": "整体热平衡未求解，95 °C 稳态温度约束无法用现有证据核验。",
+            "uncertainty": "局部油膜温度与整体稳态温度的关系未建立；不得用油膜温度替代稳态温度。",
+            "evidence_ids": [
+              "case-1",
+              "case-2",
+              "probe-1"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "churning_loss_fraction 打印为 0.0，但该值依赖启用的搅油模式，零值不构成独立验证；接触损失为局部观测（如 speed_low 内圈接触 64.46 W、外圈 7.816 W）。",
+            "hypothesis": "打印的零搅油分数可能反映模型配置而非实际无搅油损失。",
+            "uncertainty": "无法从现有证据完成完整功耗分解。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在保持任务、工况与路线配置不变的前提下，以当前几何为基线，将初始自由游隙作为单因素在 0–5 μm 声明范围内做受控扫描（例如 0、1、2.5、4.5、5 μm），比较两工况的 working_clearance_m、power_loss_w、life_current_lp_basic_h 与峰值接触应力，检验响应是否单调及是否存在更优区间；同时单列整体热平衡求解以核验 95 °C 约束。",
+            "evidence_ids": [
+              "case-1",
+              "case-2",
+              "probe-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "请求提供或启用整体稳态热平衡求解（而非规定固体温度），以核验 steady_bearing_temperature_c ≤ 95 °C；在此之前该约束保持 UNVERIFIED。",
+            "evidence_ids": [
+              "case-1",
+              "case-2"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 1,
+        "solver_launches": 2,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "analysis_warnings": [],
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      },
+      "stress-diagnosis": {
+        "task_signature": "d2af86dccaf2ed327c45a1e9c8d3869050283814cba8f9efe2b92200929afc7c",
+        "route_id": "candidate-a",
+        "route_configuration": {
+          "ball_material_id": "material:100Cr6-IBC",
+          "outer_ring_material_id": "material:100Cr6-IBC",
+          "inner_ring_material_id": "material:100Cr6-IBC",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG46",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "VIOLATION",
+            "observation": "case-1 在额定工况下峰值接触应力为 2216 MPa（内圈，滚动体1），超过用户上限 200 MPa，检查 user-1-upper 状态为 FAIL。",
+            "hypothesis": "内圈接触为控制位置；在给定几何（Dw=18.344 mm、Z=11、Dpw=77.76 mm）与 6000 N 径向载荷下，模型给出的接触应力远高于门槛。",
+            "uncertainty": "该值为 RoBAS 8.11 准静态数值输出，收敛状态 UNKNOWN、物理标定未验证；不能据此推断实际工程失效或因果机制。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "同一候选外圈峰值应力 1717 MPa，低于内圈 2216 MPa；内圈接触损失 0.04457 W 高于外圈 0.01927 W，内圈膜厚 0.0608 μm 低于外圈 0.076 μm。",
+            "hypothesis": "内圈接触载荷与几何曲率组合导致更高应力与更薄油膜，使内圈成为瓶颈。",
+            "uncertainty": "仅为单候选局部接触读数，未做跨候选受控对比，不能确认几何或材料的主因。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          },
+          {
+            "kind": "PERFORMANCE",
+            "observation": "工作游隙为 -4.424e-05 m（负值），而输入自由游隙为 2.288 μm；膜比 LAMDA 内圈 0.6082、外圈 0.7597。",
+            "hypothesis": "在给定配合与 60℃ 固体温度下，热/配合效应使工作游隙转为负值，可能加剧接触应力。",
+            "uncertainty": "负工作游隙本身不证明卡死；工作游隙依赖规定的固体温度与配合，服役游隙未验证。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          },
+          {
+            "kind": "CALCULATION",
+            "observation": "峰值局部油膜温度与稳态轴承温度均为空（INCOMPLETE_COVERAGE / NOT_SOLVED），而固体温度 60℃ 为规定边界。",
+            "hypothesis": "热平衡未求解，局部膜温缺失使热相关结论不可得。",
+            "uncertainty": "不得用规定固体温度替代油膜温度，也不得推断整机热平衡。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "候选资格为 INFEASIBLE、工程可行性 UNVERIFIED，收敛状态 UNKNOWN；疲劳寿命表（如 Current LP basic 4410 h、STLE 1534 h）为内置模型输出。",
+            "hypothesis": "寿命与可行性结论受模型适用性与未验证收敛限制。",
+            "uncertainty": "不能据此推断工程批准、实际收敛或完整功率分解。",
+            "evidence_ids": [
+              "case-1"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在保持 d=50、D=110、B∈[27,40] 与工况不变的前提下，围绕内圈接触应力继续搜索：优先调整 Dw、Z、Dpw 与 fi/fo 组合以降低内圈峰值应力，并记录每次评估的内圈/外圈应力与工作游隙。",
+            "evidence_ids": [
+              "case-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "请求确认收敛状态与固体温度假设（60℃ 为研究假设而非稳态轴承温度），并明确是否需要求解热平衡以获得油膜温度。",
+            "evidence_ids": [
+              "case-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "CONSIDER_ALTERNATIVE",
+            "direction": "评估改变配合（inner_fit_um/outer_fit_um）对工作游隙由负转正的影响，作为降低接触应力的候选路线；需在相同工况下对比同一指标。",
+            "evidence_ids": [
+              "case-1"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "analysis_warnings": [],
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      }
+    },
+    "responses": [
+      {
+        "response": "{\"findings\":[{\"kind\":\"VIOLATION\",\"observation\":\"case-1 在额定工况下峰值接触应力为 2216 MPa（内圈，滚动体1），超过用户上限 200 MPa，检查 user-1-upper 状态为 FAIL。\",\"hypothesis\":\"内圈接触为控制位置；在给定几何（Dw=18.344 mm、Z=11、Dpw=77.76 mm）与 6000 N 径向载荷下，模型给出的接触应力远高于门槛。\",\"uncertainty\":\"该值为 RoBAS 8.11 准静态数值输出，收敛状态 UNKNOWN、物理标定未验证；不能据此推断实际工程失效或因果机制。\",\"evidence_ids\":[\"case-1\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"同一候选外圈峰值应力 1717 MPa，低于内圈 2216 MPa；内圈接触损失 0.04457 W 高于外圈 0.01927 W，内圈膜厚 0.0608 μm 低于外圈 0.076 μm。\",\"hypothesis\":\"内圈接触载荷与几何曲率组合导致更高应力与更薄油膜，使内圈成为瓶颈。\",\"uncertainty\":\"仅为单候选局部接触读数，未做跨候选受控对比，不能确认几何或材料的主因。\",\"evidence_ids\":[\"case-1\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"工作游隙为 -4.424e-05 m（负值），而输入自由游隙为 2.288 μm；膜比 LAMDA 内圈 0.6082、外圈 0.7597。\",\"hypothesis\":\"在给定配合与 60℃ 固体温度下，热/配合效应使工作游隙转为负值，可能加剧接触应力。\",\"uncertainty\":\"负工作游隙本身不证明卡死；工作游隙依赖规定的固体温度与配合，服役游隙未验证。\",\"evidence_ids\":[\"case-1\"]},{\"kind\":\"CALCULATION\",\"observation\":\"峰值局部油膜温度与稳态轴承温度均为空（INCOMPLETE_COVERAGE / NOT_SOLVED），而固体温度 60℃ 为规定边界。\",\"hypothesis\":\"热平衡未求解，局部膜温缺失使热相关结论不可得。\",\"uncertainty\":\"不得用规定固体温度替代油膜温度，也不得推断整机热平衡。\",\"evidence_ids\":[\"case-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"候选资格为 INFEASIBLE、工程可行性 UNVERIFIED，收敛状态 UNKNOWN；疲劳寿命表（如 Current LP basic 4410 h、STLE 1534 h）为内置模型输出。\",\"hypothesis\":\"寿命与可行性结论受模型适用性与未验证收敛限制。\",\"uncertainty\":\"不能据此推断工程批准、实际收敛或完整功率分解。\",\"evidence_ids\":[\"case-1\"]}],\"suggestions\":[{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持 d=50、D=110、B∈[27,40] 与工况不变的前提下，围绕内圈接触应力继续搜索：优先调整 Dw、Z、Dpw 与 fi/fo 组合以降低内圈峰值应力，并记录每次评估的内圈/外圈应力与工作游隙。\",\"evidence_ids\":[\"case-1\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"请求确认收敛状态与固体温度假设（60℃ 为研究假设而非稳态轴承温度），并明确是否需要求解热平衡以获得油膜温度。\",\"evidence_ids\":[\"case-1\"],\"authorization\":null},{\"intent\":\"CONSIDER_ALTERNATIVE\",\"direction\":\"评估改变配合（inner_fit_um/outer_fit_um）对工作游隙由负转正的影响，作为降低接触应力的候选路线；需在相同工况下对比同一指标。\",\"evidence_ids\":[\"case-1\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 9075,
+          "output_tokens": 849,
+          "total_tokens": 9924,
+          "input_token_details": {
+            "cache_read": 0
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 3.9570733000000473
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"VIOLATION\",\"observation\":\"nominal 工况 research-life 检查为 FAIL，observed=889.9 h，低于阈值 10000 h（case-2）。\",\"hypothesis\":\"在声明的 Current LP basic 疲劳模型下，该候选的模型寿命不足以满足研究寿命要求。\",\"uncertainty\":\"仅反映内置疲劳模型输出；材料与工况适用性未验证，且 convergence_status 为 UNKNOWN。\",\"evidence_ids\":[\"case-2\",\"stage-1\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"同一候选的寿命读数随模型差异很大：Original LP basic 818.2 h、Current LP basic 889.9 h、Current LP tallian 1859 h、Current LP stle 2656 h、GZ basic 564.8 h、IH basic 104800 h（case-2）。\",\"hypothesis\":\"寿命结论对所选疲劳模型高度敏感，Current LP basic 是最不利的已打印读数之一。\",\"uncertainty\":\"各模型适用性未验证；不能据此推断物理寿命或收敛。\",\"evidence_ids\":[\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"nominal 下总功率损失 55.43 W，其中 inner-1 接触损失 26.01 W、outer-1 接触损失 2.258 W；峰值接触应力 inner 2291 MPa、outer 1874 MPa；膜厚比 outer 1.9、inner 1.448（case-2）。\",\"hypothesis\":\"内圈接触是局部损失与应力的主要来源，可能与高自旋/滑移相关。\",\"uncertainty\":\"接触损失仅为局部观测，不能构成完整功率分解；未验证因果。\",\"evidence_ids\":[\"case-2\"]},{\"kind\":\"CALCULATION\",\"observation\":\"working_clearance_m = -5.258e-05 m（负值），而 free_clearance_um 输入为 0；steady_bearing_temperature_c 为 NOT_SOLVED（case-2）。\",\"hypothesis\":\"负工作游隙来自规定固体温度与配合的模型计算，而非输入自由游隙。\",\"uncertainty\":\"负游隙本身不证明卡死；服务游隙未验证，且与沟道几何游隙不同。\",\"evidence_ids\":[\"case-2\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"part-load 工况因 nominal 约束失败被短路，state=SKIPPED，无任何指标（case-3）。\",\"hypothesis\":\"寿命要求在 part-load 下未被评估，不能推断其满足或违反。\",\"uncertainty\":\"短路不证明 part-load 不可行。\",\"evidence_ids\":[\"case-3\"]},{\"kind\":\"SEARCH\",\"observation\":\"stage-1 仅 1 次提案、1 次评估、1 次求解器启动，stop_reason=EVALUATION_LIMIT，stage 与 global Pareto 均为空；search_space_verified=true（stage-1）。\",\"hypothesis\":\"搜索在评估上限处停止，未探索 D_mm=107.29 等离散候选。\",\"uncertainty\":\"有限拒绝不证明合法域为空；未评估候选的可行性未知。\",\"evidence_ids\":[\"stage-1\"]}],\"suggestions\":[{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"确认 research-life 应采用哪个已打印疲劳模型（Current LP basic 还是 tallian/stle），并明确 convergence_status=UNKNOWN 的处理方式；当前 FAIL 仅基于 Current LP basic=889.9 h。\",\"evidence_ids\":[\"case-2\"],\"authorization\":null},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线不变的前提下，评估 D_mm=107.29 的离散候选，比较 envelope_volume_mm3 与 life_current_lp_basic_h，检验缩小外径是否改变寿命与体积权衡。\",\"evidence_ids\":[\"stage-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"请求授权补算 part-load 工况（当前被短路），以验证 research-life 在 ALL_CASES 下的状态。\",\"evidence_ids\":[\"case-3\"],\"authorization\":\"需要用户授权跳过短路以评估 part-load\"},{\"intent\":\"NO_ACTION\",\"direction\":\"负工作游隙与零搅油分数不构成违规或卡死证据，暂不据此修改几何或路线。\",\"evidence_ids\":[\"case-2\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 9007,
+          "output_tokens": 958,
+          "total_tokens": 9965,
+          "input_token_details": {
+            "cache_read": 384
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 4.09861980000278
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"PERFORMANCE\",\"observation\":\"同一几何（D=93.06 mm, B=27.99 mm, Dw=12.803 mm, Z=11, free_clearance=2.2878 μm）在 speed_low 与 speed_high 的功耗分别为 256.1 W 与 435.2 W，最差工况功耗 435.2 W，低于 5000 W 上限。\",\"hypothesis\":\"转速从 6000 升至 12000 rpm 使滚动体自旋速度（15030→30060 rpm）、最大滑移速度（内圈 0.4939→0.9908 m/s）与离心力（18.47→73.88 N）近似翻倍，接触损失（内圈 64.46→90.56 W，外圈 7.816→20.07 W）增大，从而抬高总功耗。\",\"uncertainty\":\"总功耗的完整分解未提供，不能把增量全部归因于上述局部接触项；收敛状态为 UNKNOWN。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"两工况工作游隙均为负值（-4.858e-05 m 与 -4.893e-05 m），而输入自由游隙为 +2.2878 μm；最差工况基本额定寿命 life_current_lp_basic_h=60.08 h，仍高于 5 h 下限。\",\"hypothesis\":\"在 70 °C 规定固体温度与给定配合下，热/配合效应使工作游隙由正转负；负游隙可能提高接触载荷与应力（峰值内圈应力约 2610–2616 MPa），从而压低 Current LP 寿命（相对 Original LP 141.8/72.07 h 明显下降）。\",\"uncertainty\":\"负工作游隙本身不证明卡死或失效；工作游隙对初始游隙的敏感度尚未测量，且规定温度并非预测稳态温度。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"speed_high 的峰值局部油膜温度为 93.95 °C，speed_low 为 81.75 °C；两者均低于 95 °C，但 speed_high 已接近该限值。\",\"hypothesis\":\"高转速下更高的滑移与接触损失可能抬升局部油膜温度。\",\"uncertainty\":\"这是局部接触油膜温度，不是整体稳态轴承温度；steady_bearing_temperature_c 为 NOT_SOLVED，不能据此判定满足 95 °C 整体热平衡要求。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"user-3-upper（steady_bearing_temperature_c ≤ 95 °C）在两工况均为 UNVERIFIED，observed 为 null；70 °C 为规定固体边界条件。\",\"hypothesis\":\"整体热平衡未被求解，规定温度只是研究假设。\",\"uncertainty\":\"无法从现有证据判断稳态温度是否满足 95 °C；需独立热平衡计算或实测。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"CALCULATION\",\"observation\":\"滚动接触油模型打印为 MIL-L-7808（line 162），而路线选择为 VG32；churning_loss_fraction 打印为 0.0。\",\"hypothesis\":\"目录润滑剂可能只影响启用的保持架界面，滚动接触油模型固定，因此 VG32/VG46 对比可能不改变滚动接触项。\",\"uncertainty\":\"打印零搅油分数不等于实际服务搅油为零；油模型与所选润滑剂不一致的影响未量化。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"SEARCH\",\"observation\":\"当前仅评估单一候选（candidate-steel-vg32）的两个转速端点，未提供钢球与氮化硅球、VG32 与 VG46 的对照结果。\",\"hypothesis\":\"用户要求比较球材料与润滑油，但现有证据不足以完成该比较。\",\"uncertainty\":\"搜索空间是否已验证未在证据中给出，不能诊断搜索盒；有限评估不证明其他候选不可行。\",\"evidence_ids\":[\"case-1\",\"case-2\"]}],\"suggestions\":[{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线配置不变的前提下，对当前同一几何仅将初始自由游隙设为 4.5 μm 作对照点，比较两工况的工作游隙、峰值接触应力、功耗与 life_current_lp_basic_h，以量化工作游隙对初始游隙的局部响应。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"补充整体稳态热平衡求解或实测，以验证 steady_bearing_temperature_c ≤ 95 °C；在此之前不得用局部油膜温度替代整体稳态温度。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"CONSIDER_ALTERNATIVE\",\"direction\":\"按用户要求补充同套圈下钢球（100Cr6）与氮化硅球（Si3N4）以及 VG32/VG46 的受控对照，比较最差工况功耗与寿命；注意滚动接触油模型固定为 MIL-L-7808 的限制。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null}],\"probes\":[{\"baseline_id\":\"case-1\",\"changes\":{\"free_clearance_um\":4.5},\"purpose\":\"仅改变初始自由游隙至 4.5 μm，比较 speed_low 与 speed_high 的工作游隙、峰值内/外圈接触应力、power_loss_w 与 life_current_lp_basic_h，检验工作游隙对初始游隙的敏感度。\",\"full_evidence\":false}]}",
+        "usage": {
+          "input_tokens": 15879,
+          "output_tokens": 1280,
+          "total_tokens": 17159,
+          "input_token_details": {
+            "cache_read": 384
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 5.259457499982091
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"PERFORMANCE\",\"observation\":\"同一几何（D=93.06 mm, B=27.99 mm, Dw=12.803 mm, Z=11, Dpw=66.57 mm）在 speed_low 与 speed_high 的功耗分别为 256.1 W 与 435.2 W，最坏工况功耗 435.2 W，远低于 5000 W 上限；两工况 life_current_lp_basic_h 分别为 118.5 h 与 60.08 h，最坏工况 60.08 h，高于 5 h 下限。\",\"hypothesis\":\"功耗随内圈转速升高而增加，可能与滚动接触滑移速度与自旋相关损失随转速增大有关；寿命随转速升高而下降与疲劳模型中的转速相关载荷循环一致。\",\"uncertainty\":\"无法从现有证据区分各损失分量的贡献，也不能推断因果；收敛状态为 UNKNOWN。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"两工况打印的工作游隙均为负值（speed_low -4.858e-05 m，speed_high -4.893e-05 m），而初始自由游隙为 2.2878 μm；同时峰值内圈接触应力 2616 MPa（speed_low）与 2610 MPa（speed_high），峰值局部油膜温度 81.75 °C 与 93.95 °C。\",\"hypothesis\":\"负工作游隙可能来自规定的固体温度与配合引起的热/过盈效应，使接触载荷与应力偏高；但负游隙本身不证明卡死。\",\"uncertainty\":\"工作游隙依赖规定的固体温度与配合，服务游隙未验证；无法据此判定失效。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"对照点（仅将初始自由游隙由 2.2878 μm 改为 4.5 μm）在 speed_low 的功耗由 256.1 W 降至 220.0 W、life_current_lp_basic_h 由 118.5 h 升至 134.1 h、工作游隙由 -4.858e-05 m 变为 -4.637e-05 m、峰值内圈应力由 2616 MPa 降至 2587 MPa；speed_high 功耗由 435.2 W 降至 373.1 W、寿命由 60.08 h 升至 68.09 h、工作游隙由 -4.893e-05 m 变为 -4.672e-05 m、峰值内圈应力由 2610 MPa 降至 2582 MPa。\",\"hypothesis\":\"增大初始自由游隙使工作游隙向正方向移动，可能降低接触载荷与滑移损失，从而降低功耗并提高基本寿命。\",\"uncertainty\":\"这是单点对照，不能确定单调性或最优值；工作游隙仍为负，不能推断卡死或工程可行性。\",\"evidence_ids\":[\"case-1\",\"case-2\",\"probe-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"steady_bearing_temperature_c 在两工况及对照点均为 NOT_SOLVED；规定 70 °C 固体温度是边界条件，峰值局部油膜温度（speed_high 93.95 °C）不是整体稳态温度。\",\"hypothesis\":\"整体热平衡未求解，95 °C 稳态温度约束无法用现有证据核验。\",\"uncertainty\":\"局部油膜温度与整体稳态温度的关系未建立；不得用油膜温度替代稳态温度。\",\"evidence_ids\":[\"case-1\",\"case-2\",\"probe-1\"]},{\"kind\":\"CALCULATION\",\"observation\":\"churning_loss_fraction 打印为 0.0，但该值依赖启用的搅油模式，零值不构成独立验证；接触损失为局部观测（如 speed_low 内圈接触 64.46 W、外圈 7.816 W）。\",\"hypothesis\":\"打印的零搅油分数可能反映模型配置而非实际无搅油损失。\",\"uncertainty\":\"无法从现有证据完成完整功耗分解。\",\"evidence_ids\":[\"case-1\",\"case-2\"]}],\"suggestions\":[{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线配置不变的前提下，以当前几何为基线，将初始自由游隙作为单因素在 0–5 μm 声明范围内做受控扫描（例如 0、1、2.5、4.5、5 μm），比较两工况的 working_clearance_m、power_loss_w、life_current_lp_basic_h 与峰值接触应力，检验响应是否单调及是否存在更优区间；同时单列整体热平衡求解以核验 95 °C 约束。\",\"evidence_ids\":[\"case-1\",\"case-2\",\"probe-1\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"请求提供或启用整体稳态热平衡求解（而非规定固体温度），以核验 steady_bearing_temperature_c ≤ 95 °C；在此之前该约束保持 UNVERIFIED。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 24927,
+          "output_tokens": 1137,
+          "total_tokens": 26064,
+          "input_token_details": {
+            "cache_read": 15616
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 4.694920899986755
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"CALCULATION\",\"observation\":\"stage-1 中两次求解器启动均以 PROCESS_NONZERO_EXIT 结束（进程退出码 408），唯一一次评估被标记为 CALCULATION_INVALID，输出有效性和收敛状态均为 UNVERIFIED。\",\"hypothesis\":\"求解器进程异常退出（例如超时或外部中断）导致没有产生可用的接触/热学指标，而非几何或物理不可行。\",\"uncertainty\":\"退出码 408 的具体成因（超时、资源限制或输入解析失败）未在证据中说明；无法区分是执行环境问题还是模型输入问题。\",\"evidence_ids\":[\"stage-1\",\"case-2\",\"case-3\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"case-2 与 case-3 的几何指标有效：外径 110.0 mm、包络体积 203349.0093 mm³，installation-od 检查为 PASS（110.0 ≤ 110.0）。\",\"hypothesis\":\"该候选几何满足安装外径约束，包络体积可作为后续比较的基线。\",\"uncertainty\":\"体积为环形包络（含环内空隙），不代表材料用量或实际紧凑度；且仅有一个候选，无法做跨候选比较。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"model-stress-screen（≤3000 MPa）与 bearing-thermal-limit（≤100 °C）在 nominal 与 part-load 两个工况下均为 UNVERIFIED，observed 为 null。\",\"hypothesis\":\"由于求解器非零退出，未生成峰值接触应力与稳态轴承温度读数，因此约束无法判定。\",\"uncertainty\":\"缺少读数不等于违反阈值；不能据此推断应力或温度超限，也不能推断满足。\",\"evidence_ids\":[\"case-2\",\"case-3\"]},{\"kind\":\"SEARCH\",\"observation\":\"stage-1 仅提出 1 个候选、评估 1 次，stage Pareto 与 global Pareto 的 FULLY_VERIFIED_FEASIBLE 与 CONDITIONALLY_FEASIBLE 均为空，stop_reason 为 EVALUATION_LIMIT，improved 为 false。\",\"hypothesis\":\"评估预算在首个候选即被耗尽，搜索未展开；空 Pareto 源于无有效评估而非合法域为空。\",\"uncertainty\":\"search_space_verified 为 true，但有限次拒绝/失败不能证明合法域为空；D_mm 的离散值 107.29 尚未被评估。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"CALCULATION\",\"observation\":\"case-2 与 case-3 共享同一 candidate_id 与 evaluation_id，但 input_sha256 不同（a873… 与 e35a…），分别对应 nominal 与 part-load 工况。\",\"hypothesis\":\"同一几何在两个工况下分别启动求解，两次均失败；哈希差异来自工况输入不同。\",\"uncertainty\":\"无法确认两次失败是否同源（同一模型缺陷）还是各自独立的环境问题。\",\"evidence_ids\":[\"case-2\",\"case-3\"]}],\"suggestions\":[{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"获取两次 run 目录中的求解器日志/标准错误，确认退出码 408 是超时、资源限制还是输入解析失败，以区分执行环境问题与模型输入问题。\",\"evidence_ids\":[\"case-2\",\"case-3\"],\"authorization\":null},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在修复执行问题后，重新评估同一几何（D_mm=110.0）以取得应力与温度读数，并评估尚未尝试的离散值 D_mm=107.29 以形成受控对比。\",\"evidence_ids\":[\"stage-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"在获得有效求解输出前，不对 model-stress-screen 与 bearing-thermal-limit 作通过或违反判断；当前无证据支持 VIOLATION。\",\"evidence_ids\":[\"case-2\",\"case-3\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 5808,
+          "output_tokens": 887,
+          "total_tokens": 6695,
+          "input_token_details": {
+            "cache_read": 1024
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 3.7153366999991704
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"SEARCH\",\"observation\":\"stage-3 共 24 个提案全部被拒，原因均为 DUPLICATE；该阶段 evaluations=0、solver_launches=0，stop_reason 为 PROPOSAL_LIMIT。\",\"hypothesis\":\"在 d_mm、B_mm、Dw_mm、Z、Dpw_mm、fi、fo、free_clearance_um 均被固定、仅 D_mm 有两个离散值的搜索空间中，可枚举的几何组合极少，重复提案迅速耗尽提案预算。\",\"uncertainty\":\"无法区分是提案生成器未利用已评估几何缓存，还是合法域本身已被穷尽；有限次拒绝不能证明合法域为空。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"SEARCH\",\"observation\":\"累计 3 个阶段共 27 个提案、2 次评价、3 次求解器启动、1 次缓存命中；stage-3 的 stage_pareto 两个类别均为空，而 global_pareto 的 CONDITIONALLY_FEASIBLE 含候选 m50:634f17e6…。\",\"hypothesis\":\"stage Pareto 仅限本批次，全局 Pareto 可包含早期阶段候选，因此本阶段空集与全局存在条件可行候选并不矛盾。\",\"uncertainty\":\"未提供该全局候选的具体指标读数，无法判断其条件可行性的具体来源。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"约束 bearing-thermal-limit（steady_bearing_temperature_c <= 100 degC）标记 verifiable_by_robas=false；工况温度为 PRESCRIBED_SOLID（80 degC 与 75 degC）。\",\"hypothesis\":\"规定固体温度不能替代整体轴承热平衡或稳态轴承温度，该约束在本阶段无求解器证据。\",\"uncertainty\":\"缺少稳态轴承温度读数，不能判定满足或违反；也不得用油膜温度替代。\",\"evidence_ids\":[\"nominal\",\"part-load\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"约束 installation-od（outside_diameter_mm <= 110 mm）标记 verifiable_by_robas=false，而 D_mm 上界与绝对上界均为 110 mm。\",\"hypothesis\":\"几何上 D_mm 上界与阈值一致，但该约束未被 RoBAS 验证，不能据此推断工程批准。\",\"uncertainty\":\"未提供独立几何校验结果，无法确认外径约束的验证状态。\",\"evidence_ids\":[\"nominal\"]},{\"kind\":\"CALCULATION\",\"observation\":\"free_clearance_um 在 omega_hard 与 omega_init 中均固定为 0.0，而 clearance_study_bounds_um 为 0–5 um；任务澄清要求保持初始游隙固定。\",\"hypothesis\":\"零自由游隙下，工作游隙可能因配合与温升变为负值，但负工作游隙本身不证明卡死。\",\"uncertainty\":\"未提供工作游隙或沟道几何游隙读数，无法判断是否存在几何错误或接触损失。\",\"evidence_ids\":[\"nominal\",\"part-load\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"性能目标为最小化 envelope_volume_mm3（nominal 工况），用户偏好紧凑安装与较低模型估计运行功耗；当前无该目标的读数。\",\"hypothesis\":\"在 D_mm 两个离散值之间可能存在体积差异，但缺少评价数据无法比较。\",\"uncertainty\":\"未提供任何候选的体积或功耗数值，无法进行跨候选比较。\",\"evidence_ids\":[\"nominal\"]}],\"suggestions\":[{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"提供 global_pareto 中候选 m50:634f17e6… 的指标读数（含 peak_contact_stress_mpa、envelope_volume_mm3、工作游隙），以说明其 CONDITIONALLY_FEASIBLE 的具体条件。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线配置不变的前提下，检查提案生成器是否对已评估几何去重并复用缓存，避免在仅两个 D_mm 离散值的空间中重复提案。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"请求稳态轴承温度或整体热平衡证据，以判定 bearing-thermal-limit；不得以规定固体温度或油膜温度替代。\",\"evidence_ids\":[\"nominal\",\"part-load\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"当前无显式 FAIL 检查或几何错误证据，不将搜索停止解释为物理不可行。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 3665,
+          "output_tokens": 1032,
+          "total_tokens": 4697,
+          "input_token_details": {
+            "cache_read": 2048
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 4.26463779999176
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"SEARCH\",\"observation\":\"stage-1 仅提交 1 个提案，评估 0 次，solver_launches 为 0，该提案被记为 EMPTY_OR_INCOMPATIBLE_PROPOSAL 并拒绝，stage_pareto 与 global_pareto 均为空。\",\"hypothesis\":\"提案可能违反了 omega_init 的离散/边界约束（例如 Z 被固定为 64，而 omega_hard 允许 3–64；Dw 仅允许 22.0/22.5；Dpw 与 fi/fo 需与 d、Dw 自洽），导致几何不可构造而被判为空或不兼容。\",\"uncertainty\":\"证据未给出被拒提案的具体字段，无法区分是离散值不匹配、几何自洽性失败还是格式问题；有限次拒绝不能证明合法域为空。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"CALCULATION\",\"observation\":\"stage-1 的 evaluations 与 solver_launches 均为 0，calculation_issues 为空，因此没有任何应力、功率或温度读数。\",\"hypothesis\":\"由于无有效候选，未触发任何求解，故不存在可核对的数值计算。\",\"uncertainty\":\"无法判断若提案合法，求解器是否会正常返回；这属于未验证而非已证伪。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"约束 installation-od（outside_diameter_mm <= 110）与 bearing-thermal-limit（steady_bearing_temperature_c <= 100）标注 verifiable_by_robas 为 false；model-stress-screen（peak_contact_stress_mpa <= 3000）虽可验证但无任何评估数据。\",\"hypothesis\":\"这些要求当前无求解证据支撑，不能据此判定满足或违反。\",\"uncertainty\":\"prescribed solid 温度不等于整轴承热平衡温度，不能替代 steady_bearing_temperature_c 的验证。\",\"evidence_ids\":[\"stage-1\"]}],\"suggestions\":[{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线配置不变的前提下，重新构造满足 omega_init 的候选：Z 取 64（与 init 一致）、Dw 取离散值 22.0 或 22.5、Dpw 落在 73.5–75.0 且与 d=50、Dw、fi/fo 在 0.52–0.54 内自洽，D 在 107–110、B 在 26.75–27.25，free_clearance_um 固定为 0。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"请提供被拒提案的具体字段与拒绝原因（哪个边界/离散/自洽检查失败），以便定位是格式问题还是几何不可构造。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"对 installation-od 与 bearing-thermal-limit 暂不作满足性结论；待有合法候选与相应求解证据后再评估。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 3661,
+          "output_tokens": 697,
+          "total_tokens": 4358,
+          "input_token_details": {
+            "cache_read": 512
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 2.9443919000041205
+      },
+      {
+        "response": "{\"findings\":[{\"kind\":\"PERFORMANCE\",\"observation\":\"两个工况的功耗均远低于5000 W上限：speed_low为256.1 W，speed_high为435.2 W；但高速工况功耗约为低速的1.70倍。\",\"hypothesis\":\"转速升高使滚动接触滑移速度与接触损失增大（inner-1接触损失由64.46 W升至90.56 W，outer-1由7.816 W升至20.07 W），可能主导功耗增长。\",\"uncertainty\":\"未给出完整功耗分解，不能确认各损失项占比；收敛状态为UNKNOWN。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"两工况寿命均满足≥5 h：speed_low的life_current_lp_basic_h为118.5 h，speed_high为60.08 h；高速工况寿命约为低速的0.51倍。\",\"hypothesis\":\"转速升高使当量动载荷与接触应力路径变化，可能降低基本额定寿命。\",\"uncertainty\":\"仅基于内置疲劳模型，材料与工况适用性未验证；不能推断实际寿命。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"PERFORMANCE\",\"observation\":\"两工况working_clearance_m均为负值（-4.858e-05 m与-4.893e-05 m），但无对应阈值检查，且几何检查未报错。\",\"hypothesis\":\"负工作游隙可能来自规定的固体温度与配合，而非几何错误。\",\"uncertainty\":\"负游隙本身不证明卡死；服务游隙未验证，与自由游隙及沟道几何游隙不同。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"steady_bearing_temperature_c在两工况均为NOT_SOLVED；peak_local_film_temperature_c分别为81.75 °C与93.95 °C，但这是局部油膜温度，不是整体稳态温度。\",\"hypothesis\":\"规定的70 °C固体温度是边界条件，整体热平衡未求解，无法确认≤95 °C要求。\",\"uncertainty\":\"局部油膜温度不能替代稳态轴承温度；高速工况局部油膜温度已接近95 °C，但不可据此判定违约。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"CALCULATION\",\"observation\":\"churning_loss_fraction在两工况均打印为0.0，而滚动接触油模型打印为MIL-L-7808。\",\"hypothesis\":\"搅油模式可能未启用或该分数不独立反映服务搅油。\",\"uncertainty\":\"打印零值不证明服务搅油为零；不能据此完成功耗分解。\",\"evidence_ids\":[\"case-1\",\"case-2\"]},{\"kind\":\"SEARCH\",\"observation\":\"候选几何D_mm=93.06、B_mm=27.99均在用户软上限108 mm与20–30 mm范围内；d_mm=50固定；Dw、Dpw、fi、fo、Z均在omega_hard范围内，geometry_error为null。\",\"hypothesis\":\"该候选满足声明的几何安装界限。\",\"uncertainty\":\"仅检查几何界限，不构成工程批准；qualification为CONDITIONALLY_FEASIBLE，engineering_feasibility为UNVERIFIED。\",\"evidence_ids\":[\"case-1\",\"case-2\"]}],\"suggestions\":[{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"补充整体稳态热平衡求解或实测稳态轴承温度，以验证≤95 °C要求；当前仅有规定70 °C固体边界与局部油膜温度。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线配置不变的前提下，比较同套圈下Si3N4球与100Cr6球候选的功耗与寿命，以回应用户的球材料对比要求。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"比较VG46与VG32润滑剂候选在相同几何下的功耗与寿命，注意滚动接触油模型固定，目录粘度仅影响启用的保持架界面。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"当前两工况的寿命与功耗约束均PASS，几何界限无违约；无需针对已声明约束采取修正动作。\",\"evidence_ids\":[\"case-1\",\"case-2\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 15831,
+          "output_tokens": 988,
+          "total_tokens": 16819,
+          "input_token_details": {
+            "cache_read": 4736
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 4.241999199992279
+      },
+      {
+        "response": "{\"cases\":[{\"case_id\":\"speed_low\",\"source_case\":\"default\",\"points\":{\"radial_load_n\":4500,\"axial_load_n\":1000,\"inner_speed_rpm\":6000,\"outer_speed_rpm\":0},\"solid_temperature_c\":70,\"rationale\":\"Lower endpoint of the user's 6000–12000 rpm inner-ring range with corrected 4.5 kN radial and 1 kN axial loads; ambient 50 °C and oil inlet 60 °C kept as separate inputs. The 70 °C uniform solid reference is a borrowed research assumption between inlet and the 95 °C limit, not a predicted steady bearing temperature; thermal equilibrium unverified.\"},{\"case_id\":\"speed_high\",\"source_case\":\"default\",\"points\":{\"radial_load_n\":4500,\"axial_load_n\":1000,\"inner_speed_rpm\":12000,\"outer_speed_rpm\":0},\"solid_temperature_c\":70,\"rationale\":\"Upper endpoint of the 6000–12000 rpm range with the same loads; same borrowed 70 °C solid reference for comparability. Thermal equilibrium unknown and must be checked against the 95 °C limit.\"}],\"objectives\":[{\"metric\":\"power_loss_w\",\"direction\":\"MIN\",\"aggregation\":\"WORST_CASE\",\"preference_index\":0,\"reason\":\"User's primary preference is saving power; worst case over both speed endpoints limits loss across the declared range.\"},{\"metric\":\"life_current_lp_basic_h\",\"direction\":\"MAX\",\"aggregation\":\"WORST_CASE\",\"preference_index\":1,\"reason\":\"User asks to balance long life; basic rating life maximized at the worst case across the speed range.\"}],\"preference_treatments\":[],\"envelope_study\":{\"D_mm\":{\"lower\":50.01,\"upper\":108,\"source\":\"User soft upper bound 108 mm with absolute installation limit 112 mm; lower bound only needs to exceed the fixed 50 mm bore. Study window, not a catalog guarantee.\"},\"B_mm\":{\"lower\":20,\"upper\":30,\"source\":\"User bounded width 20–30 mm; must exceed ball diameter plus pocket and cage allowance.\"}},\"life_metric\":\"life_current_lp_basic_h\",\"routes\":[{\"route_id\":\"candidate-steel-vg32\",\"materials\":{\"ball_material_id\":\"material:100Cr6-IBC\",\"inner_ring_material_id\":\"material:100Cr6-IBC\",\"outer_ring_material_id\":\"material:100Cr6-IBC\",\"cage_material_id\":\"material:C45-OVAKO\",\"shaft_material_id\":\"material:C45-OVAKO\",\"housing_material_id\":\"material:C45-OVAKO\"},\"lubricant_id\":\"lubricant:VG32\",\"omega_llm\":{\"Dw_mm\":{\"lower\":12,\"upper\":16},\"Z\":{\"lower\":9,\"upper\":12},\"Dpw_mm\":{\"lower\":66,\"upper\":74},\"fi\":{\"lower\":0.51,\"upper\":0.53},\"fo\":{\"lower\":0.51,\"upper\":0.53},\"free_clearance_um\":{\"lower\":0,\"upper\":5}},\"configuration_basis\":{\"cage_material_id\":{\"reason\":\"Cage material unspecified by user; controlled reference C45 used for screening only.\",\"research_assumption\":\"C45 cage adequate for screening; service suitability unverified.\"},\"shaft_material_id\":{\"reason\":\"Shaft material unspecified; controlled reference C45 used.\",\"research_assumption\":\"Nominal bulk properties only.\"},\"housing_material_id\":{\"reason\":\"Housing material unspecified; controlled reference C45 used.\",\"research_assumption\":\"Nominal bulk properties only.\"},\"inner_fit_um\":{\"reason\":\"Fit not specified by user; controlled reference 50 μm interference retained.\",\"research_assumption\":\"Reference fit, not a validated assembly choice.\"},\"outer_fit_um\":{\"reason\":\"Fit not specified by user; controlled reference 10 μm interference retained.\",\"research_assumption\":\"Reference fit, not a validated assembly choice.\"},\"room_temperature_c\":{\"reason\":\"Room temperature unspecified; controlled reference 25 °C retained.\",\"research_assumption\":\"Reference value only.\"}},\"rationale\":\"All-steel baseline with the lower-viscosity permitted oil (VG32) to screen power loss; geometry hypotheses keep D under the 108 mm soft bound and B within 20–30 mm with cage width allowance. Prior diagnostic showed free clearance 4.5 μm reduced worst-case power loss (373 W vs 435 W) and raised worst-case basic life (68 h vs 60 h); this route's search box is prioritized around that clearance region. Raceway film and fatigue effects of oil choice are not predicted here.\"},{\"route_id\":\"candidate-ceramic-vg32\",\"materials\":{\"ball_material_id\":\"material:Si3N4-JTEKT\",\"inner_ring_material_id\":\"material:100Cr6-IBC\",\"outer_ring_material_id\":\"material:100Cr6-IBC\",\"cage_material_id\":\"material:C45-OVAKO\",\"shaft_material_id\":\"material:C45-OVAKO\",\"housing_material_id\":\"material:C45-OVAKO\"},\"lubricant_id\":\"lubricant:VG32\",\"omega_llm\":{\"Dw_mm\":{\"lower\":12,\"upper\":16},\"Z\":{\"lower\":9,\"upper\":12},\"Dpw_mm\":{\"lower\":66,\"upper\":74},\"fi\":{\"lower\":0.51,\"upper\":0.53},\"fo\":{\"lower\":0.51,\"upper\":0.53},\"free_clearance_um\":{\"lower\":0,\"upper\":5}},\"configuration_basis\":{\"cage_material_id\":{\"reason\":\"Cage material unspecified; controlled reference C45 used for screening only.\",\"research_assumption\":\"C45 cage with ceramic balls unverified for service.\"},\"shaft_material_id\":{\"reason\":\"Shaft material unspecified; controlled reference C45 used.\",\"research_assumption\":\"Nominal bulk properties only.\"},\"housing_material_id\":{\"reason\":\"Housing material unspecified; controlled reference C45 used.\",\"research_assumption\":\"Nominal bulk properties only.\"},\"inner_fit_um\":{\"reason\":\"Fit not specified; controlled reference 50 μm retained.\",\"research_assumption\":\"Reference fit; ceramic/steel hybrid fit effects unverified.\"},\"outer_fit_um\":{\"reason\":\"Fit not specified; controlled reference 10 μm retained.\",\"research_assumption\":\"Reference fit; ceramic/steel hybrid fit effects unverified.\"},\"room_temperature_c\":{\"reason\":\"Room temperature unspecified; controlled reference 25 °C retained.\",\"research_assumption\":\"Reference value only.\"}},\"rationale\":\"User-requested comparison of silicon nitride balls against the same 100Cr6 rings, with VG32 to isolate the ball-material effect at the lower-viscosity oil. Lower ball density and higher modulus are hypotheses for reduced centrifugal load and altered contact stress; not yet evaluated. Same envelope and clearance study window as the steel route.\"},{\"route_id\":\"candidate-steel-vg46\",\"materials\":{\"ball_material_id\":\"material:100Cr6-IBC\",\"inner_ring_material_id\":\"material:100Cr6-IBC\",\"outer_ring_material_id\":\"material:100Cr6-IBC\",\"cage_material_id\":\"material:C45-OVAKO\",\"shaft_material_id\":\"material:C45-OVAKO\",\"housing_material_id\":\"material:C45-OVAKO\"},\"lubricant_id\":\"lubricant:VG46\",\"omega_llm\":{\"Dw_mm\":{\"lower\":12,\"upper\":16},\"Z\":{\"lower\":9,\"upper\":12},\"Dpw_mm\":{\"lower\":66,\"upper\":74},\"fi\":{\"lower\":0.51,\"upper\":0.53},\"fo\":{\"lower\":0.51,\"upper\":0.53},\"free_clearance_um\":{\"lower\":0,\"upper\":5}},\"configuration_basis\":{\"cage_material_id\":{\"reason\":\"Cage material unspecified; controlled reference C45 used for screening only.\",\"research_assumption\":\"C45 cage adequate for screening; service suitability unverified.\"},\"shaft_material_id\":{\"reason\":\"Shaft material unspecified; controlled reference C45 used.\",\"research_assumption\":\"Nominal bulk properties only.\"},\"housing_material_id\":{\"reason\":\"Housing material unspecified; controlled reference C45 used.\",\"research_assumption\":\"Nominal bulk properties only.\"},\"inner_fit_um\":{\"reason\":\"Fit not specified; controlled reference 50 μm retained.\",\"research_assumption\":\"Reference fit, not a validated assembly choice.\"},\"outer_fit_um\":{\"reason\":\"Fit not specified; controlled reference 10 μm retained.\",\"research_assumption\":\"Reference fit, not a validated assembly choice.\"},\"room_temperature_c\":{\"reason\":\"Room temperature unspecified; controlled reference 25 °C retained.\",\"research_assumption\":\"Reference value only.\"}},\"rationale\":\"All-steel route with the higher-viscosity permitted oil (VG46) to test the user's second oil option. Higher viscosity is a hypothesis for thicker cage-contact film but also higher churning loss; the fixed raceway film model is not predicted to improve from oil choice alone. Same envelope and clearance study window.\"},{\"route_id\":\"candidate-ceramic-vg46\",\"materials\":{\"ball_material_id\":\"material:Si3N4-JTEKT\",\"inner_ring_material_id\":\"material:100Cr6-IBC\",\"outer_ring_material_id\":\"material:100Cr6-IBC\",\"cage_material_id\":\"material:C45-OVAKO\",\"shaft_material_id\":\"material:C45-OVAKO\",\"housing_material_id\":\"material:C45-OVAKO\"},\"lubricant_id\":\"lubricant:VG46\",\"omega_llm\":{\"Dw_mm\":{\"lower\":12,\"upper\":16},\"Z\":{\"lower\":9,\"upper\":12},\"Dpw_mm\":{\"lower\":66,\"upper\":74},\"fi\":{\"lower\":0.51,\"upper\":0.53},\"fo\":{\"lower\":0.51,\"upper\":0.53},\"free_clearance_um\":{\"lower\":0,\"upper\":5}},\"configuration_basis\":{\"cage_material_id\":{\"reason\":\"Cage material unspecified; controlled reference C45 used for screening only.\",\"research_assumption\":\"C45 cage with ceramic balls unverified for service.\"},\"shaft_material_id\":{\"reason\":\"Shaft material unspecified; controlled reference C45 used.\",\"research_assumption\":\"Nominal bulk properties only.\"},\"housing_material_id\":{\"reason\":\"Housing material unspecified; controlled reference C45 used.\",\"research_assumption\":\"Nominal bulk properties only.\"},\"inner_fit_um\":{\"reason\":\"Fit not specified; controlled reference 50 μm retained.\",\"research_assumption\":\"Reference fit; ceramic/steel hybrid fit effects unverified.\"},\"outer_fit_um\":{\"reason\":\"Fit not specified; controlled reference 10 μm retained.\",\"research_assumption\":\"Reference fit; ceramic/steel hybrid fit effects unverified.\"},\"room_temperature_c\":{\"reason\":\"Room temperature unspecified; controlled reference 25 °C retained.\",\"research_assumption\":\"Reference value only.\"}},\"rationale\":\"Full 2×2 comparison: silicon nitride balls with 100Cr6 rings and VG46 oil. Tests whether the ball-material and oil-viscosity effects interact in the permitted space; both are hypotheses pending evaluation. Same envelope and clearance study window.\"}]}",
+        "usage": {
+          "input_tokens": 32321,
+          "output_tokens": 2448,
+          "total_tokens": 34769,
+          "input_token_details": {
+            "cache_read": 13312
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 6.848819999984698
+      },
+      {
+        "response": "{\"lead_route_id\":\"candidate-steel-vg32\",\"evidence_ids\":[\"candidate-steel-vg32:65831c5e00127a85072ab67e5a91052f398077747ab5470b682b38e0be09d2c7\"],\"rationale\":\"All four routes are only CONDITIONALLY_FEASIBLE with a single coarse sample each and an unverified requirement (user-3-upper); none is fully verified, so this is a screening recommendation, not certification. Under the same task metrics, the all-steel VG32 route gives the lowest sampled power loss (435.2 W) and the highest sampled basic life (60.08 h), matching the stated preferences for lower power loss and long life. The steel VG46 route is close (442.6 W, 60.08 h) and remains a valid backup; the ceramic routes are markedly worse on both sampled objectives (551.3 W/22.69 h and 571.7 W/22.69 h). Kappa values (VG32 ~1.61/2.28; VG46 ~2.16/3.05) are directory-viscosity diagnostics only and do not establish raceway film thickness or verified oil selection, so they are not used to rank routes. Remaining uncertainties: single coarse sample per route, UNKNOWN convergence, unverified user-3-upper, assumed solid temperatures and reference fits/materials, and no whole-bearing thermal balance; further search should refine geometry/clearance around this route while keeping the other legal routes as backups.\"}",
+        "usage": {
+          "input_tokens": 4971,
+          "output_tokens": 335,
+          "total_tokens": 5306,
+          "input_token_details": {
+            "cache_read": 256
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 2.0097104999877047
+      }
+    ]
+  },
+  "duplicates_recheck": {
+    "diagnoses": {
+      "duplicates-diagnosis": {
+        "task_signature": "9681f39190c1cf8f21d5cbad2bf333c5c267e0d0e71b9ee288a43ed7e1572a26",
+        "route_id": "m50",
+        "route_configuration": {
+          "ball_material_id": "material:M50-VIMVAR-NOMINAL",
+          "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+          "cage_material_id": "material:C45-OVAKO",
+          "shaft_material_id": "material:C45-OVAKO",
+          "housing_material_id": "material:C45-OVAKO",
+          "lubricant_id": "lubricant:VG32",
+          "inner_fit_um": 50.0,
+          "outer_fit_um": 10.0,
+          "room_temperature_c": 25.0
+        },
+        "findings": [
+          {
+            "kind": "SEARCH",
+            "observation": "stage-3 共提出 24 个候选，全部被标记为 DUPLICATE，评估数为 0，solver_launches 为 0；累计 3 个阶段共 27 个提案、2 次评估、4 次求解器启动。停止原因为 PROPOSAL_LIMIT。",
+            "hypothesis": "在 d_mm、B_mm、Dw_mm、Z、Dpw_mm、fi、fo、free_clearance_um 均被 USER_FIXED 锁死、仅 D_mm 有两个离散值且 omega_init 已固定为 110.0 的情况下，可探索的几何组合极少，搜索很快耗尽新候选而反复生成重复项。",
+            "uncertainty": "无法从现有证据区分“合法域确实很小”与“提案生成器重复采样同一区域”；有限次拒绝不能证明合法域为空。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "SEARCH",
+            "observation": "search_space_verified 为 true，stage-3 的 stage_pareto 中 FULLY_VERIFIED_FEASIBLE 与 CONDITIONALLY_FEASIBLE 均为空，但 global_pareto 的 CONDITIONALLY_FEASIBLE 含候选 m50:634f17e6...。",
+            "hypothesis": "stage-3 本批次没有产生可行候选，全局 Pareto 中的条件可行项来自更早阶段；阶段 Pareto 仅对本批次局部有效。",
+            "uncertainty": "证据未给出该全局候选的具体指标读数，无法判断其条件可行性的具体来源。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "约束 installation-od（outside_diameter_mm <= 110.0）的 verifiable_by_robas 为 false；D_mm 上界 110.0 与绝对边界 110.0 一致。",
+            "hypothesis": "外径约束可由几何独立核对，但未被 RoBAS 求解器验证；D_mm 的 USER_BOUNDED 上界与绝对边界重合，几何上不会超过 110 mm。",
+            "uncertainty": "缺少实际 outside_diameter_mm 读数，无法确认是否满足阈值。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "约束 bearing-thermal-limit（steady_bearing_temperature_c <= 100.0）的 verifiable_by_robas 为 false；工况温度为 PRESCRIBED_SOLID（nominal 80 degC、part-load 75 degC）。",
+            "hypothesis": "规定固体温度不等于稳态轴承温度，也非油膜温度，因此该热约束目前无求解器证据支撑。",
+            "uncertainty": "稳态轴承温度是否低于 100 degC 未知，不能以规定温度替代。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          },
+          {
+            "kind": "UNVERIFIED",
+            "observation": "约束 model-stress-screen（peak_contact_stress_mpa <= 3000.0）verifiable_by_robas 为 true，但 stage-3 无评估、无求解器启动，facts 中无任何应力读数。",
+            "hypothesis": "该研究性阈值在本阶段未被实际检验。",
+            "uncertainty": "无读数即无法判断是否违反，不能推断通过或失败。",
+            "evidence_ids": [
+              "stage-1"
+            ]
+          }
+        ],
+        "suggestions": [
+          {
+            "intent": "CONTINUE_SEARCH",
+            "direction": "在保持任务、工况与路线配置不变的前提下，检查提案生成器为何在 stage-3 产生 24 个 DUPLICATE；确认 D_mm 两个离散值（107.29 与 110.0）是否都已被评估，若 107.29 尚未评估则优先补齐该几何。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "REQUEST_INFORMATION",
+            "direction": "请求提供全局条件可行候选 m50:634f17e6... 的实际指标读数（外径、峰值接触应力、温度相关字段），以判断其条件可行性的依据。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          },
+          {
+            "intent": "NO_ACTION",
+            "direction": "对 installation-od 与 bearing-thermal-limit 不做求解器推断；仅在获得独立几何核对或热平衡证据后再评估，当前不改变路线或工况。",
+            "evidence_ids": [
+              "stage-1"
+            ],
+            "authorization": null
+          }
+        ],
+        "probe_evaluations": 0,
+        "solver_launches": 0,
+        "cache_hits": 0,
+        "analysis_error": null,
+        "analysis_warnings": [],
+        "limitations": [
+          "Research observations are limited to the declared cases and models. UNKNOWN convergence remains unknown.",
+          "Prescribed solid temperature and local oil-film temperature do not verify whole-bearing thermal balance.",
+          "Directory lubricant viscosity affects enabled cage interfaces. The rolling-contact oil model is fixed.",
+          "LAMDA is the printed heaviest-loaded ball ratio, not kappa or the minimum over all contacts.",
+          "Signed working clearance is distinct from free input clearance and the groove-geometry clearance.",
+          "Contact loss observations are local. A printed zero churning fraction does not certify zero service churning."
+        ]
+      }
+    },
+    "responses": [
+      {
+        "response": "{\"findings\":[{\"kind\":\"SEARCH\",\"observation\":\"stage-3 共提出 24 个候选，全部被标记为 DUPLICATE，评估数为 0，solver_launches 为 0；累计 3 个阶段共 27 个提案、2 次评估、4 次求解器启动。停止原因为 PROPOSAL_LIMIT。\",\"hypothesis\":\"在 d_mm、B_mm、Dw_mm、Z、Dpw_mm、fi、fo、free_clearance_um 均被 USER_FIXED 锁死、仅 D_mm 有两个离散值且 omega_init 已固定为 110.0 的情况下，可探索的几何组合极少，搜索很快耗尽新候选而反复生成重复项。\",\"uncertainty\":\"无法从现有证据区分“合法域确实很小”与“提案生成器重复采样同一区域”；有限次拒绝不能证明合法域为空。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"SEARCH\",\"observation\":\"search_space_verified 为 true，stage-3 的 stage_pareto 中 FULLY_VERIFIED_FEASIBLE 与 CONDITIONALLY_FEASIBLE 均为空，但 global_pareto 的 CONDITIONALLY_FEASIBLE 含候选 m50:634f17e6...。\",\"hypothesis\":\"stage-3 本批次没有产生可行候选，全局 Pareto 中的条件可行项来自更早阶段；阶段 Pareto 仅对本批次局部有效。\",\"uncertainty\":\"证据未给出该全局候选的具体指标读数，无法判断其条件可行性的具体来源。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"约束 installation-od（outside_diameter_mm <= 110.0）的 verifiable_by_robas 为 false；D_mm 上界 110.0 与绝对边界 110.0 一致。\",\"hypothesis\":\"外径约束可由几何独立核对，但未被 RoBAS 求解器验证；D_mm 的 USER_BOUNDED 上界与绝对边界重合，几何上不会超过 110 mm。\",\"uncertainty\":\"缺少实际 outside_diameter_mm 读数，无法确认是否满足阈值。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"约束 bearing-thermal-limit（steady_bearing_temperature_c <= 100.0）的 verifiable_by_robas 为 false；工况温度为 PRESCRIBED_SOLID（nominal 80 degC、part-load 75 degC）。\",\"hypothesis\":\"规定固体温度不等于稳态轴承温度，也非油膜温度，因此该热约束目前无求解器证据支撑。\",\"uncertainty\":\"稳态轴承温度是否低于 100 degC 未知，不能以规定温度替代。\",\"evidence_ids\":[\"stage-1\"]},{\"kind\":\"UNVERIFIED\",\"observation\":\"约束 model-stress-screen（peak_contact_stress_mpa <= 3000.0）verifiable_by_robas 为 true，但 stage-3 无评估、无求解器启动，facts 中无任何应力读数。\",\"hypothesis\":\"该研究性阈值在本阶段未被实际检验。\",\"uncertainty\":\"无读数即无法判断是否违反，不能推断通过或失败。\",\"evidence_ids\":[\"stage-1\"]}],\"suggestions\":[{\"intent\":\"CONTINUE_SEARCH\",\"direction\":\"在保持任务、工况与路线配置不变的前提下，检查提案生成器为何在 stage-3 产生 24 个 DUPLICATE；确认 D_mm 两个离散值（107.29 与 110.0）是否都已被评估，若 107.29 尚未评估则优先补齐该几何。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null},{\"intent\":\"REQUEST_INFORMATION\",\"direction\":\"请求提供全局条件可行候选 m50:634f17e6... 的实际指标读数（外径、峰值接触应力、温度相关字段），以判断其条件可行性的依据。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null},{\"intent\":\"NO_ACTION\",\"direction\":\"对 installation-od 与 bearing-thermal-limit 不做求解器推断；仅在获得独立几何核对或热平衡证据后再评估，当前不改变路线或工况。\",\"evidence_ids\":[\"stage-1\"],\"authorization\":null}],\"probes\":[]}",
+        "usage": {
+          "input_tokens": 3692,
+          "output_tokens": 948,
+          "total_tokens": 4640,
+          "input_token_details": {
+            "cache_read": 0
+          },
+          "output_token_details": {}
+        },
+        "elapsed_seconds": 3.752306000009412
+      }
+    ]
+  }
+}

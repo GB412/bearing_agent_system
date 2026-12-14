@@ -418,7 +418,8 @@ def test_candidate_metrics_keep_ih_special_local_to_the_printed_component(model_
     assert ih["outer"]["raw"] == "9.999E+99"
     assert ih["bearing"]["value"] == 8.073e24
     assert result["peak_contact_stress_mpa"]["inner"] == 160
-    assert parsed["model_tables"][1]["rows"][-1]["metrics"]["outer"]["value"] == 9.999e99
+    reported = parsed["model_tables"][1]["rows"][-1]["metrics"]["outer"]
+    assert reported["value"] is None and reported["raw"] == "9.999E+99"
 
 
 @pytest.mark.parametrize(("status", "exit_code"), [
@@ -436,6 +437,11 @@ def test_solve_excludes_failed_runs_even_with_parseable_out(model_run, monkeypat
                                     output_dir=model_run)
     assert result["status"] == status and result["process_exit_code"] == exit_code
     assert result["metrics"] is None
+    assert result["convergence_status"] == "UNKNOWN"
+    assert result["engineering_feasibility"] == "UNASSESSED"
+    assert result["output_validity"] == (
+        "MISSING_OR_INVALID" if status == "OUTPUT_ABSENT_OR_INVALID" else "UNVERIFIED"
+    )
     assert not (model_run / "parsed_results.json").exists()
     assert json.loads((model_run / "evaluation.json").read_bytes()) == result
 
@@ -452,3 +458,42 @@ def test_solve_rejects_out_from_wrong_execution(model_run, monkeypatch):
                                     output_dir=model_run)
     assert result["metrics"] is None and result["status"] == "OUTPUT_PARSE_FAILED"
     assert "SHA-256 mismatch" in result["reason"]
+
+
+def test_disk_cache_revalidates_saved_evidence_and_solver_identity(model_run, monkeypatch):
+    from shutil import copyfile
+
+    from bearing_agent_system import robas_solve
+
+    source = _probe(model_run)
+    executable_hash = "a" * 64
+    calls = []
+
+    def execute(resources, folder, family, timeout):
+        calls.append(folder)
+        for output in source["output_files"]:
+            name = output["filename"]
+            copyfile(model_run / name, folder / name)
+        report = {**source, "run_directory": str(folder), "exe": {"sha256": executable_hash}}
+        (folder / "solver_probe_report.json").write_text(json.dumps(report), encoding="utf-8")
+        return report
+
+    monkeypatch.setattr(robas_solve, "check_execution_options", lambda timeout: None)
+    monkeypatch.setattr(robas_solve, "inspect_probe", lambda **kwargs: {
+        "input": source["input"], "exe": {"sha256": executable_hash},
+    })
+    monkeypatch.setattr(robas_solve, "_execute_run", execute)
+    args = dict(resources=model_run, input_path=model_run / "DATA.txt",
+                output_dir=model_run / "requested", cache_dir=model_run / "cache")
+    first = robas_solve.solve_data(**args)
+    hit = robas_solve.solve_data(**args)
+    assert len(calls) == 1 and hit["cache"]["status"] == "HIT"
+    assert hit["run_directory"] == first["run_directory"]
+    assert hit["request_directory"] != hit["run_directory"]
+    with (calls[0] / "OUT.txt").open("ab") as stream:
+        stream.write(b" ")
+    refreshed = robas_solve.solve_data(**args)
+    assert refreshed["cache"]["status"] == "MISS" and len(calls) == 2
+    executable_hash = "b" * 64
+    assert robas_solve.solve_data(**args)["cache"]["status"] == "MISS"
+    assert len(calls) == 3

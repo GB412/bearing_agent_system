@@ -26,6 +26,18 @@ _C0_TABLE = (
     (160, 180, 30, 45),
     (180, 200, 36, 53),
 )
+C0_BORE_LIMITS_MM = (_C0_TABLE[0][0], _C0_TABLE[-1][1])
+CAGE_POCKET_EDGE_ALLOWANCE_MM = 2.5
+
+
+def adjacent_ball_spacing_mm(pitch_mm: float, count: int) -> float:
+    return pitch_mm * math.sin(math.pi / count)
+
+
+def source_precision_ticks(lower: float, upper: float, scale: int) -> tuple[int, int]:
+    """Inclusive integer ticks, comparing in original units at both endpoints."""
+    first, last = math.floor(lower * scale), math.ceil(upper * scale)
+    return first + (first / scale < lower), last - (last / scale > upper)
 
 
 class DGBGeometryError(ValueError):
@@ -113,8 +125,8 @@ def _pocket_and_width(ball: float, width: float) -> tuple[float, float]:
     """StraightPocketCage getters, using source-rounded ball and bearing dimensions."""
     pocket = _dotnet_round(1.004 * ball + 0.12, 1)
     cage_width = width - (0.6 * ball + 0.5)
-    if cage_width - pocket < 2.5:
-        cage_width = pocket + 2.5
+    if cage_width - pocket < CAGE_POCKET_EDGE_ALLOWANCE_MM:
+        cage_width = pocket + CAGE_POCKET_EDGE_ALLOWANCE_MM
     return pocket, _dotnet_round(cage_width, 2)
 
 
@@ -198,7 +210,7 @@ def derive_dgb_geometry(
     ):
         raise DGBGeometryError("GROOVE_SHOULDER_CONFLICT", "Shoulder misses the raceway section")
 
-    spacing = pitch * math.sin(math.pi / z)
+    spacing = adjacent_ball_spacing_mm(pitch, z)
     if spacing <= ball:
         raise DGBGeometryError("BALL_OVERLAP", "Adjacent balls intersect at this pitch and count")
 
