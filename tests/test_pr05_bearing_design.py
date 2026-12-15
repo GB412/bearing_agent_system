@@ -32,7 +32,12 @@ from bearing_agent_system.optimization_engine import (
     propose_dgb_geometry,
 )
 from bearing_agent_system.requirement_agent import RequirementAgent
-from bearing_agent_system.requirement_models import RoutePreference, UserSource
+from bearing_agent_system.requirement_models import (
+    ObjectivePreference,
+    RoutePreference,
+    Statement,
+    UserSource,
+)
 from examples.pr05_design_acceptance import gearbox_brief, loaded_brief
 
 _OILS = {"VG32": {}, "VG46": {}}
@@ -84,6 +89,150 @@ def test_compiler_preserves_permissions_and_checks_every_user_threshold():
         ("user-2-upper", "power_loss_w", 5000, "RESEARCH", True),
         ("user-3-upper", "steady_bearing_temperature_c", 95, "ENGINEERING", False),
     ]
+
+
+def _preference(text):
+    return Statement(text=text, source=UserSource(turn=2, quote=text, message=text))
+
+
+def test_user_goal_binding_enforces_separate_life_floor_power_and_volume(tmp_path, monkeypatch):
+    seed = gearbox_brief()
+    floor = seed.quantitative_requirements[0].model_copy(update={"limit": seed.quantitative_requirements[0].limit.model_copy(
+        update={"lower": 300, "source": UserSource(turn=1, message="基本额定寿命至少300小时", quote="基本额定寿命至少300小时")},
+    )})
+    brief = seed.model_copy(update={"quantitative_requirements": (floor,), "preferences": (
+        _preference("功耗越低越好"), _preference("外体积尽量紧凑"),
+    )})
+    draft = proposal().model_dump(mode="json")
+    draft["life_metric"] = "life_gz_basic_h"
+    draft["objectives"][1].update(metric="envelope_volume_mm3", direction="MIN", reason="Optimize the requested envelope")
+    valid = compile_task(brief, DesignProposal.model_validate(draft), _OILS)
+    req = valid.performance_requirements
+    assert [(x.metric, x.direction) for x in req.objectives] == [("power_loss_w", "MIN"), ("envelope_volume_mm3", "MIN")]
+    assert [(x.metric, x.operator, x.threshold) for x in req.constraints] == [("life_gz_basic_h", ">=", 300)]
+    broken = json.loads(json.dumps(draft))
+    broken["objectives"][1].update(metric="life_h", direction="MAX")
+    with pytest.raises(DesignInputError, match="conflicts with user preference"):
+        compile_task(brief, DesignProposal.model_validate(broken), _OILS)
+    model = SimpleNamespace(bind=lambda **kwargs: SimpleNamespace(
+        invoke=lambda messages: SimpleNamespace(content=json.dumps(broken)),
+    ))
+    monkeypatch.setattr("bearing_agent_system.bearing_design_agent._catalog_rows", lambda *_: _OILS)
+    monkeypatch.setattr(BearingDesignAgent, "_screen", lambda *a, **kw: pytest.fail("Invalid objectives reached the physical screen"))
+    settings = PhysicalRunSettings(tmp_path, tmp_path / "ref", tmp_path / "runs")
+    result = BearingDesignAgent(model).design(brief, settings=settings, stage_control=_CONTROL)
+    assert result.blockers and not result.screens and "conflicts with user preference" in result.blockers[0]
+    broken["objectives"] = draft["objectives"][:1]
+    broken["preference_treatments"] = [{"preference_index": 1, "kind": "QUALITATIVE", "reason": "ignore volume"}]
+    with pytest.raises(DesignInputError, match="requires the objective envelope_volume_mm3 MIN"):
+        compile_task(brief, DesignProposal.model_validate(broken), _OILS)
+
+
+def test_explicit_maximum_and_negated_goal_keep_their_actual_intent():
+    seed = gearbox_brief()
+    declaration = _preference("寿命越长越好")
+    structured = ObjectivePreference(**declaration.model_dump(), objective={"metric": "life_h", "direction": "MAX"})
+    brief = seed.model_copy(update={"preferences": (_preference("功耗越低越好"), structured)})
+    draft = proposal()
+    assert compile_task(brief, draft, _OILS).performance_requirements.objectives[1].direction == "MAX"
+    negated = brief.model_copy(update={"preferences": (brief.preferences[0], _preference("不追求包络体积最小"))})
+    raw = draft.model_dump()
+    raw["objectives"][1].update(metric="envelope_volume_mm3", direction="MIN")
+    with pytest.raises(DesignInputError, match="conflicts with user preference"):
+        compile_task(negated, DesignProposal.model_validate(raw), _OILS)
+    raw["objectives"] = raw["objectives"][:1]
+    raw["preference_treatments"] = [{"preference_index": 1, "kind": "QUALITATIVE", "reason": "The user rules out volume ranking"}]
+    assert len(compile_task(negated, DesignProposal.model_validate(raw), _OILS).performance_requirements.objectives) == 1
+
+
+def test_semantic_requirement_handoff_keeps_fixed_values_and_separate_life_threshold():
+    message = ("两个套圈都采用M50钢，滚动体用氮化硅陶瓷，采用油润滑方式，"
+               "油牌号你决定，内圈过盈0.02毫米。寿命至少500小时。希望轴承更加节能。")
+    edits = [
+        {"field": field, "authority": "USER_FIXED", "text": text, "quote": quote}
+        for field, text, quote in (
+            ("inner_ring_material", "material:M50-VIMVAR-NOMINAL", "两个套圈都采用M50钢"),
+            ("outer_ring_material", "M50", "两个套圈都采用M50钢"),
+            ("ball_material", "material:Si3N4-JTEKT", "滚动体用氮化硅陶瓷"),
+            ("lubrication_mode", "oil", "采用油润滑方式"),
+            ("inner_fit", "20 μm", "内圈过盈0.02毫米"),
+        )
+    ]
+    edits.extend([
+        {"field": "lubricant", "authority": "AGENT_DECIDED", "quote": "油牌号你决定"},
+        {"field": "life_h", "authority": "USER_BOUNDED", "lower": 500, "unit": "h", "quote": "寿命至少500小时"},
+        {"field": "preference", "text": "减少运行能耗", "quote": "希望轴承更加节能",
+         "objective": {"metric": "power_loss_w", "direction": "MIN"}},
+    ])
+    model = SimpleNamespace(bind=lambda **kw: SimpleNamespace(invoke=lambda messages: SimpleNamespace(
+        content=json.dumps({"edits": edits}), usage_metadata={},
+    )))
+    agent = RequirementAgent(model)
+    agent.brief = gearbox_brief().model_copy(update={
+        "preferences": (), "quantitative_requirements": (), "design_choices": {},
+    })
+    turn = agent.respond(message)
+    assert turn.ready_for_design and not turn.rejected
+    raw = proposal().model_dump()
+    raw["objectives"] = raw["objectives"][:1]
+    raw["fit_inputs"] = [{"field": "inner_fit_um", "quote": "0.02毫米", "value": 20, "reason": "mm to μm"}]
+    raw["routes"][0]["materials"] = {
+        "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL", "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
+        "ball_material_id": "material:Si3N4-JTEKT",
+    }
+    draft = DesignProposal.model_validate(raw)
+    task = compile_task(turn.brief, draft, _OILS)
+    cfg = route_config(task, draft.routes[0], _OILS)
+    assert cfg.inner_fit_um == 20 and cfg.lubricant_id == "lubricant:VG32"
+    assert cfg.inner_ring_material_id == cfg.outer_ring_material_id == "material:M50-VIMVAR-NOMINAL"
+    assert cfg.ball_material_id == "material:Si3N4-JTEKT"
+    assert task.route_choices["lubricant_id"].authority == "AGENT_DECIDED"
+    assert all(task.route_choices[field].authority == "USER_FIXED"
+               for field in (*raw["routes"][0]["materials"], "inner_fit_um"))
+    goals, constraints = task.performance_requirements.objectives, task.performance_requirements.constraints
+    assert [(goal.metric, goal.direction) for goal in goals] == [("power_loss_w", "MIN")]
+    assert [(c.metric, c.operator, c.threshold) for c in constraints] == [("life_current_lp_basic_h", ">=", 500)]
+    raw["fit_inputs"][0]["value"] = -20
+    with pytest.raises(DesignInputError, match="value or unit conflicts"):
+        compile_task(turn.brief, DesignProposal.model_validate(raw), _OILS)
+    raw["fit_inputs"][0].update(quote="20 μm", value=20)
+    with pytest.raises(DesignInputError, match="Cannot compile user fit"):
+        compile_task(turn.brief, DesignProposal.model_validate(raw), _OILS)
+    raw["fit_inputs"][0]["quote"] = "0.02毫米"
+    raw["objectives"][0]["direction"] = "MAX"
+    with pytest.raises(DesignInputError, match="conflicts with user preference"):
+        compile_task(turn.brief, DesignProposal.model_validate(raw), _OILS)
+
+
+def test_lubrication_compiler_accepts_saved_oil_spelling_and_preserves_unsupported_mode():
+    seed = gearbox_brief()
+    for mode in ("油润滑方式", "oil lubrication", "oil", "脂润滑方式"):
+        entry = RoutePreference(authority="USER_FIXED", selection=mode, source=UserSource(turn=2, message=mode))
+        brief = seed.model_copy(update={"design_choices": seed.design_choices | {"lubrication_mode": entry}})
+        if mode == "脂润滑方式":
+            with pytest.raises(DesignInputError, match="supports oil lubrication only.*脂润滑方式"):
+                compile_task(brief, proposal(), _OILS)
+            assert brief.design_choices["lubrication_mode"] == entry
+        else:
+            compile_task(brief, proposal(), _OILS)
+
+
+def test_semantically_equivalent_objectives_keep_both_sources_in_one_term():
+    seed = gearbox_brief()
+    phrases = ["希望它更节能", "把运行时耗散的能量降下来"]
+    preferences = tuple(ObjectivePreference(**_preference(phrase).model_dump(), objective={
+        "metric": "power_loss_w", "direction": "MIN",
+    }) for phrase in phrases)
+    raw = proposal().model_dump()
+    raw["objectives"] = [raw["objectives"][0], raw["objectives"][0] | {"preference_index": 1}]
+    brief = seed.model_copy(update={"preferences": preferences})
+    objectives = compile_task(brief, DesignProposal.model_validate(raw), _OILS).performance_requirements.objectives
+    assert len(objectives) == 1 and all(phrase in objectives[0].preference_source for phrase in phrases)
+    raw["objectives"] = raw["objectives"][:1]
+    assert len(compile_task(brief, DesignProposal.model_validate(raw), _OILS).performance_requirements.objectives) == 1
+    raw["objectives"][0].update(aggregation="TARGET_CASE", case_id="speed-12000")
+    with pytest.raises(DesignInputError, match="Uncovered user optimization preferences"):
+        compile_task(brief, DesignProposal.model_validate(raw), _OILS)
 
 
 def test_alias_proxy_never_unlocks_the_user_material():
@@ -287,8 +436,7 @@ def test_fit_requires_traceable_fixed_number_and_nondefault_basis():
                            source=UserSource(turn=2, message="内圈配合量 +20 μm"))
     brief = loaded_brief().model_copy(update={"design_choices": {"inner_fit": fact}})
     draft = proposal(loaded=True)
-    with pytest.raises(DesignInputError, match="Cannot compile user fit"):
-        compile_task(brief, draft, _OILS)
+    assert compile_task(brief, draft, _OILS).route_choices["inner_fit_um"].allowed_values == (20,)
     raw = draft.model_dump(mode="json")
     raw["fit_inputs"] = [{"field": "inner_fit_um", "quote": "+20 μm", "value": 20, "reason": "Fixed signed fit"}]
     task = compile_task(brief, DesignProposal.model_validate(raw), _OILS)
@@ -297,6 +445,17 @@ def test_fit_requires_traceable_fixed_number_and_nondefault_basis():
     changed = draft.routes[0].model_copy(update={"room_temperature_c": 28})
     with pytest.raises(DesignInputError, match="configuration basis"):
         route_config(task, changed, _OILS)
+
+
+def test_short_fit_confirmation_compiles_with_its_question_as_evidence():
+    quote = "可以。"
+    question = "建议内圈过盈0.02毫米，接受吗？"
+    fact = RoutePreference(authority="USER_FIXED", selection="20 μm",
+                           source=UserSource(turn=2, message=quote, quote=quote, context_quote=question))
+    brief = loaded_brief().model_copy(update={"design_choices": {"inner_fit": fact}})
+    task = compile_task(brief, proposal(loaded=True), _OILS)
+    assert task.route_choices["inner_fit_um"].allowed_values == (20,)
+    assert question in task.route_choices["inner_fit_um"].source
 
 
 def test_saved_g02_configuration_basis_response_compiles():

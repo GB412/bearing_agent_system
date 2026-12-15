@@ -67,7 +67,7 @@
     <header class="panel-head"><h2>运行设置</h2><button type="button" data-close="settings-dialog" aria-label="关闭">关闭</button></header>
     <form id="settings-form" class="dialog-body settings-form">
       <label>随机种子<input name="seed" type="number" step="1" required></label>
-      <label>每路线粗筛样本<input name="samples_per_route" type="number" min="1" step="1" required></label>
+      <label>每路线粗筛样本<input name="samples_per_route" type="number" min="1" max="200" step="1" required></label>
       <label>单阶段提议上限<input name="stage_proposals" type="number" min="1" step="1" required></label>
       <label>单阶段评价上限<input name="stage_evaluations" type="number" min="1" step="1" required></label>
       <label>诊断附加试算上限<input name="max_probes" type="number" min="0" max="2" step="1" required></label>

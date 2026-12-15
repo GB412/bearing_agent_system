@@ -34,6 +34,7 @@ from .engineering_evaluation import (
     PhysicalRunSettings,
     StageEvaluationSummary,
     evaluate_samples,
+    pareto_representatives,
     summarize_stage,
     task_signature,
     verify_candidate_evidence,
@@ -43,10 +44,11 @@ from .optimization_engine import OptimizationStage, propose_dgb_geometry
 from .requirement_models import RequirementBrief
 from .robas_dgb_input import _catalog_rows
 
-PROMPT_VERSION = "bearing-design-v5"
+PROMPT_VERSION = "bearing-design-v6"
 _LIMITATIONS = (
     "Prescribed solid temperatures are input assumptions. Whole-bearing steady thermal balance is unverified.",
     "Directory lubricant viscosity supplies enabled cage interfaces. The reference raceway model remains fixed.",
+    "Oil lubrication support does not verify the specified bath, jet or other oil delivery method.",
     "Catalog bulk properties, numerical research checks and coarse samples do not establish service suitability.",
     "A sparse or unsuccessful coarse batch does not establish route infeasibility.",
 )
@@ -73,7 +75,11 @@ prescribed a solid reference it controls. Without temperature evidence, declare 
 reference and its limitations. Do not infer steady bearing temperature.
 Cover every user preference by its zero-based preference_index. Every objective must cite a valid integer
 preference_index. Use supported objectives in the direction requested by the user; omit objectives with
-no user preference basis. A cited objective covers the preference, so only add preference_treatments for
+no user preference basis. An explicit objective in the brief must match in metric and direction. Do not
+use a threshold as evidence for optimizing that metric. Honor a single declared goal even if other
+preferences serve as route guidance. One compiled objective covers repeated expressions of the same intent.
+Map explicit compactness to annular envelope
+volume where envelope dimensions can vary. A cited objective covers the preference, so only add preference_treatments for
 other dispositions, such as
 {"preference_index":1,"kind":"QUALITATIVE","reason":"specific influence on route choice"}.
 Use UNQUANTIFIABLE with a reason if no measurable counterpart exists, or CONSTRAINT with reason and
@@ -89,10 +95,9 @@ combinations based on this application, not stock routes. Propose 1–4 routes w
 Follow engineering_context, including the effective free_clearance_um interval. DATA support and a study
 window have different meanings. For non-reference unpinned fits, room temperature or support materials,
 include a configuration_basis dictionary keyed by the changed RouteConfig fields with a reason and
-research assumption. If user quotes contain a requirement on fits or assembly temperature, declare
-fit_inputs with field, original quote, reason, and value in μm or °C only for an explicit fixed numerical
-requirement. Leave value null when ambiguous or when conversion cannot be supported. Never infer a
-diametral value from a tolerance class. Explicit fit choices in the brief must be addressed individually.
+research assumption. The program compiles explicit numerical fit and assembly temperature choices from
+the structured brief and their evidence. Use those fixed configuration values without restating fit_inputs.
+Never infer a diametral value from a tolerance class. An ambiguous or unsupported user fit remains unresolved.
 Envelope_study supplies finite research bounds only where delegated or missing an endpoint,
 e.g. {"D_mm":{"lower":80,"upper":100,"source":"specific layout basis and study limitation"}}.
 omega_llm only recommends dimensions and internal Dw_mm, Z, Dpw_mm, fi, fo, free_clearance_um.
@@ -170,11 +175,13 @@ def _summary(screen: RouteScreen) -> dict:
     return {
         "route": screen.problem.route.model_dump(mode="json"),
         "omega_llm": {field: value.model_dump() for field, value in screen.problem.omega_llm.items()},
-        "geometry": {"sample_count": len(screen.samples.candidates), "rejected": screen.samples.rejected,
+        "geometry": {"sample_count": len(screen.samples.candidates), "proposals": screen.samples.proposals,
+                     "rejected": screen.samples.rejected,
                      "used": screen.samples.space_used, "notes": screen.samples.notes},
         "kappa": screen.kappa, "solver_launches": stage.solver_launches, "cache_hits": stage.cache_hits,
         "qualifications": stage.qualifications, "failed_checks": stage.failed_checks,
         "calculation_issues": stage.calculation_issues, "pareto": stage.pareto,
+        "pareto_representatives": pareto_representatives(stage.candidates, stage.pareto),
         "candidates": [{"id": item.candidate_id, "qualification": item.qualification,
                         "objectives": {obj.objective.metric: obj.value for obj in item.objectives},
                         "unverified": [key for key, state in item.check_states.items() if state == "UNVERIFIED"],

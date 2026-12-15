@@ -15,6 +15,8 @@ const knownMetrics = {
   peak_contact_stress_mpa: ["峰值接触应力", "MPa", 1], working_clearance_m: ["工作游隙", "μm", 1e6],
   peak_local_film_temperature_c: ["局部最高油膜温度", "°C", 1],
   steady_bearing_temperature_c: ["整体稳态温度", "°C", 1],
+  inner_groove_wall_mm: ["内圈沟底壁厚", "mm", 1], outer_groove_wall_mm: ["外圈沟底壁厚", "mm", 1],
+  inner_groove_wall_ratio: ["内圈壁厚/H", "%", 100], outer_groove_wall_ratio: ["外圈壁厚/H", "%", 100],
 };
 const actions = {
   BUILD_OR_REVISE_ROUTE: "构建或修订路线", RUN_OR_CONTINUE_SEARCH: "续跑当前问题", DIAGNOSE: "发起诊断",
@@ -183,9 +185,11 @@ function renderConversation(state) {
     history ? "可在时间线查看已保存的需求提取和澄清事件。" : "填写用途、安装尺寸、转速、载荷和主要优化偏好。") ]));
   if (atBottom) area.scrollTop = area.scrollHeight;
   const pending = state.report?.pending;
+  const blockers = array(state.report?.requirement_blockers);
   const clarification = $("#clarification");
-  clarification.hidden = history || !pending;
-  clarification.replaceChildren(element("strong", "等待用户答复"), element("p", pending));
+  clarification.hidden = history || (!pending && !blockers.length);
+  clarification.replaceChildren(element("strong", pending ? "等待用户答复" : "需求尚未就绪"), element("p", pending));
+  for (const reason of blockers) if (reason !== pending) clarification.append(element("p", reason));
   const question = state.report?.pending_question;
   if (pending && question?.permission_range) clarification.append(facts([
     ["授权字段", question.target?.field], ["可申请的边界", `${num(question.permission_range.lower)} – ${num(question.permission_range.upper)} ${question.unit || ""}`],
@@ -201,7 +205,8 @@ function timelineCard(e, report) {
   const route = e.route ? ` · ${e.route}` : "";
   switch (e.event) {
     case "requirement_started": return ["用户 → 需求 Agent", "处理本轮输入", "正在提取需求或核验授权。"];
-    case "requirement": return ["需求 Agent → 工作流", "需求处理完成", e.changed?.length ?
+    case "requirement": return ["需求 Agent → 工作流", "需求处理完成", array(e.blockers).length ?
+      e.blockers.join("。") : e.changed?.length ?
       `已提交 ${e.changed.join("、")}。${e.ready ? "可进入方案设计。" : "仍需补充或澄清。"}` :
       (e.ready ? "需求未改变，当前可交接。" : "需求未就绪。")];
     case "design_started": return ["工作流 → 方案设计 Agent", "构建或修订路线", "生成工程问题并执行小规模几何与物理粗筛。"];
@@ -216,7 +221,7 @@ function timelineCard(e, report) {
     case "decision": return ["总控 Agent · 模型决策", actions[e.action] || e.action, e.reason || "", "decision"];
     case "search_started": return ["工作流 → 优化引擎", `数值搜索${route}`, "运行当前问题的一个有界阶段。"];
     case "search_completed": return ["优化引擎 → 工作流", `搜索完成${route}`,
-      `${e.stage_id || "搜索阶段"} · ${countLine(e)}。${e.improved === true ? "前沿发生改善。" :
+      `${e.stage_id || "搜索阶段"} · ${countLine(e)}。${e.improved === true ? "新增非支配目标向量。" :
         e.improved === false ? "本阶段没有更新前沿。" : ""}${Object.keys(object(e.calculation_issues)).length ? "存在计算异常，可展开核对。" : ""}`];
     case "diagnosis_started": return ["工作流 → 诊断 Agent", `分析工程证据${route}`, "检查当前问题的物理或搜索瓶颈。"];
     case "diagnosis_completed": return ["诊断 Agent → 总控 Agent", `诊断回执${route}`,
@@ -236,15 +241,64 @@ function timelineCard(e, report) {
   }
 }
 
+function timelineEntries(events) {
+  const entries = [];
+  const complete = (start, end) => start?.event === "search_started" && end?.event === "search_completed" &&
+    start.route === end.route && Boolean(end.problem_ref) && (!start.problem_ref || start.problem_ref === end.problem_ref);
+  for (let i = 0; i < events.length;) {
+    const start = events[i];
+    const first = events[i + 1];
+    if (!complete(start, first)) { entries.push({event: start, index: i++}); continue; }
+    const index = i;
+    const stages = [first];
+    i += 2;
+    while (i < events.length) {
+      const decisionIndex = events[i]?.event === "supervisor_started" ? i + 1 : i;
+      const decision = events[decisionIndex];
+      const before = events[decisionIndex + 1];
+      const after = events[decisionIndex + 2];
+      if (decision?.event !== "decision" || decision.action !== "RUN_OR_CONTINUE_SEARCH" ||
+          !complete(before, after) || after.route !== first.route || after.problem_ref !== first.problem_ref) break;
+      stages.push(after);
+      i = decisionIndex + 3;
+    }
+    entries.push({event: stages.at(-1), index, stages, raw: events.slice(index, i)});
+  }
+  return entries;
+}
+
+function searchSummary(stages) {
+  const first = stages[0];
+  const last = stages.at(-1);
+  const totals = {};
+  for (const key of ["proposals", "evaluations", "solver_launches", "cache_hits"]) {
+    if (stages.every((stage) => Number.isFinite(stage[key]))) totals[key] = stages.reduce((sum, stage) => sum + stage[key], 0);
+  }
+  const messages = [countLine(totals), `${stages.filter((stage) => stage.improved).length} 个阶段新增非支配向量`];
+  if (stages.some((stage) => stage.first_fully_verified)) messages.push("首次获得模型内达标候选");
+  const group = last.objective_progress?.FULLY_VERIFIED_FEASIBLE ? "FULLY_VERIFIED_FEASIBLE" : "CONDITIONALLY_FEASIBLE";
+  const beginning = array(first.objective_progress?.[group]);
+  for (const [index, goal] of array(last.objective_progress?.[group]).entries()) {
+    const previous = beginning[index]?.previous;
+    const unit = metricInfo(goal.metric)[1];
+    if (Number.isFinite(previous) && Number.isFinite(goal.current)) {
+      messages.push(`${metricInfo(goal.metric)[0]} ${metricText(goal.metric, previous, unit)} → ${metricText(goal.metric, goal.current, unit)}`);
+    } else if (Number.isFinite(goal.current)) messages.push(`${metricInfo(goal.metric)[0]}最优 ${metricText(goal.metric, goal.current, unit)}`);
+  }
+  if (stages.some((stage) => Object.keys(object(stage.calculation_issues)).length)) messages.push("有求解异常，见阶段记录");
+  return ["优化引擎 → 工作流", `${first.route} · 搜索 ${stages.length} 阶段`, messages.join(" · ")];
+}
+
 function renderTimeline(state) {
   const area = $("#timeline");
   const atBottom = area.scrollHeight - area.clientHeight - area.scrollTop < 45;
   const open = new Set([...area.querySelectorAll("details[open]")].map((detail) => detail.dataset.key));
   const items = [];
   const report = state.report || {};
-  array(state.events).forEach((event, index) => {
+  const events = array(state.events);
+  timelineEntries(events).forEach(({event, index, stages, raw}) => {
     if (!event || typeof event !== "object") return;
-    const view = timelineCard(event, report);
+    const view = stages ? searchSummary(stages) : timelineCard(event, report);
     if (!view) return;
     const [actor, title, text, flavor = ""] = view;
     const item = element("article", null, `timeline-item ${flavor}`);
@@ -253,14 +307,14 @@ function renderTimeline(state) {
     const when = Number.isFinite(event.at) ? new Date(event.at * 1000).toLocaleTimeString("zh-CN", {hour12: false}) : "";
     head.append(element("span", actor, "actor"), element("small", [Number.isFinite(event.iteration) ?
       `外层 ${event.iteration}` : "", when].filter(Boolean).join(" · ")));
-    const key = String(event.seq ?? index);
-    const detail = dataDisclosure("查看结构化记录", event, key);
+    const key = String(raw?.[0]?.seq ?? event.seq ?? index);
+    const detail = dataDisclosure(stages ? "展开阶段与原始决策" : "查看结构化记录", raw || event, key);
     detail.open = open.has(key);
     card.append(head, element("h3", title), element("p", text), detail);
     item.append(card);
     items.push(item);
   });
-  $("#event-count").textContent = items.length ? `${items.length} 条事件` : "";
+  $("#event-count").textContent = items.length ? `${items.length} 张卡片 · ${events.length} 条原始事件` : "";
   area.replaceChildren(...(items.length ? items : [panelEmpty("还没有协同事件", "提交需求后，这里将显示实际调用和执行结果。")]));
   if (atBottom) area.scrollTop = area.scrollHeight;
 }
@@ -280,9 +334,11 @@ function renderRoutes(container, report) {
     card.append(head, facts([["内圈 / 外圈", `${rawName(cfg.inner_ring_material_id)} / ${rawName(cfg.outer_ring_material_id)}`],
       ["滚动体 / 油品", `${rawName(cfg.ball_material_id)} / ${rawName(cfg.lubricant_id)}`],
       ["内圈 / 外圈配合", `${num(cfg.inner_fit_um)} / ${num(cfg.outer_fit_um)} μm`],
-      ["累计评价 / 粗筛", `${num(route.evaluated, 0)} / ${num(route.screening?.evaluations, 0)}`],
+      ["粗筛 / 深入搜索", `${num(route.coarse_evaluations ?? route.screening?.evaluations, 0)} / ${num(route.search_evaluations ?? route.stage?.cumulative?.evaluations, 0)}`],
+      ["实际评价 / 有效证据", `${num(route.evaluated, 0)} / ${num(route.valid_evaluations, 0)}`],
+      ["模型内达标 / 条件可行", `${num(route.qualifications?.FULLY_VERIFIED_FEASIBLE ?? (route.qualifications ? 0 : null), 0)} / ${num(route.qualifications?.CONDITIONALLY_FEASIBLE ?? (route.qualifications ? 0 : null), 0)}`],
       ["模型内前沿 / 条件前沿", `${num(route.pareto?.FULLY_VERIFIED_FEASIBLE?.count, 0)} / ${num(route.pareto?.CONDITIONALLY_FEASIBLE?.count, 0)}`]]));
-    const observations = array(route.representatives).slice(0, 3).flatMap((row) => array(row.objectives))
+    const observations = array(route.representatives).flatMap((row) => array(row.objectives))
       .filter((item) => Number.isFinite(item.value));
     const grouped = new Map();
     for (const item of observations) {
@@ -299,6 +355,7 @@ function renderRoutes(container, report) {
     }
     const stage = route.stage;
     if (stage) card.append(element("p", `最近阶段 ${stage.stage_id} · ${countLine(stage)} · ${statuses[stage.stop_reason] || stage.stop_reason || ""}`));
+    if (route.low_extreme_gain === true) card.append(element("p", "近三阶段极值改善低于 1%，仍可能增加有价值的折中方案。", "muted"));
     const data = {configuration: cfg, reason: route.route_basis, selection: active ? report.route_recommendation : undefined,
       screening: route.screening, stage, failure_examples: route.failure_examples,
       omega_init: route.omega_init, omega_hard: route.omega_hard};
@@ -442,8 +499,8 @@ function renderPareto(container, report) {
   for (const row of rows) for (const [key, item] of candidateMap(row)) metrics.set(key, item.unit);
   if (!complete && history) container.append(element("p", "此历史文件没有全量候选记录。图中仅显示文件里已有目标值的方案。", "warning"));
   if (metrics.size < 2) {
-    container.append(panelEmpty("暂无双目标散点", "需要候选在两个目标上均有有效数值。可在最终成果中查看已保存的方案。"));
-    for (const row of rows.slice(0, 12)) container.append(candidateButton(row, report));
+    if (!metrics.size) container.append(panelEmpty("暂无有效的目标值", "可在最终成果查看未达标或计算异常的记录。"));
+    else singleObjectiveTable(container, rows, report, [...metrics.keys()][0], fronts);
     return;
   }
   const keys = [...metrics.keys()];
@@ -494,6 +551,33 @@ function renderPareto(container, report) {
   else container.append(element("p", "点击散点查看几何、工况、约束和求解证据。", "muted"));
 }
 
+function singleObjectiveTable(container, rows, report, metric, fronts) {
+  const term = array((report.tasks?.[report.active_route] || Object.values(object(report.tasks))[0])?.performance_requirements?.objectives)
+    .find((item) => item.metric === metric);
+  for (const state of ["FULLY_VERIFIED_FEASIBLE", "CONDITIONALLY_FEASIBLE"]) {
+    const measured = rows.filter((row) => row.qualification === state && candidateMap(row).has(metric));
+    if (!measured.length) continue;
+    const direction = term?.direction || candidateMap(measured[0]).get(metric).objective.direction;
+    const sign = direction === "MAX" ? -1 : 1;
+    const ranked = measured.map((row) => [row, candidateMap(row).get(metric)]);
+    if (direction) ranked.sort(([a, x], [b, y]) => sign * (x.value - y.value) || a.candidate_id.localeCompare(b.candidate_id));
+    container.append(element("h3", `${evaluationGroups[state]} · ${measured.length} 个有效候选`));
+    const render = (entries) => table(["方案", `${metricInfo(metric)[0]} · ${direction === "MAX" ? "最大化" : direction === "MIN" ? "最小化" : "方向未记录"}`, "前沿"],
+      entries.map(([row, item]) => [candidateButton(row, report), metricText(metric, item.value, item.unit),
+        fronts.has(row.candidate_id) ? "前沿" : "备选"]));
+    container.append(render(ranked.slice(0, 8)));
+    if (ranked.length > 8) {
+      const detail = element("details");
+      detail.append(element("summary", `查看其余 ${ranked.length - 8} 个候选`), render(ranked.slice(8)));
+      container.append(detail);
+    }
+  }
+  if (!rows.some((row) => ["FULLY_VERIFIED_FEASIBLE", "CONDITIONALLY_FEASIBLE"].includes(row.qualification)
+      && candidateMap(row).has(metric))) {
+    container.append(panelEmpty("没有可排序的达标或条件可行候选", "可在最终成果查阅真实约束差距。"));
+  }
+}
+
 function renderFinal(container, report) {
   const solutions = array(report.solutions);
   const failed = array(report.representative_violations);
@@ -509,7 +593,7 @@ function renderFinal(container, report) {
   const caseTemps = array(task?.operating_cases).filter((item) => item.temperature_kind === "PRESCRIBED_SOLID");
   if (caseTemps.length) notice.append(element("p", `给定固体参考温度 ${caseTemps.map((item) =>
     `${item.case_id} ${num(item.temperature_c)} °C`).join(" / ")}。`));
-  notice.append(element("p", "整体稳态热平衡未求解。模型内通过不代表工程认证。"));
+  notice.append(element("p", "整体稳态热平衡未求解。正沟底壁厚仅核对几何，结构强度、实际装配和服役性能仍需验证。"));
   const evidence = Array.isArray(report.candidate_points) ? report.candidate_points : [...solutions, ...failed, ...invalid];
   const convergence = [...new Set(evidence.flatMap((row) => array(row.cases).map((current) => current.convergence_status)).filter(Boolean))];
   notice.append(element("p", `求解收敛 · ${convergence.length ? convergence.map((value) => statuses[value] || value).join(" / ") : "未记录"}`));
@@ -519,13 +603,29 @@ function renderFinal(container, report) {
   if (report.terminal) {
     const finish = element("section", null, "detail-card");
     finish.append(element("h3", statuses[report.terminal] || report.terminal));
-    if (report.finish_reason) finish.append(element("p", "总控决策理由", "muted"), element("p", report.finish_reason));
+    if (report.finish_reason) finish.append(dataDisclosure("查看总控决策理由", report.finish_reason));
     for (const item of array(report.latest_clarification?.blockers)) finish.append(element("p", item, "verify"));
     container.append(finish);
   }
   if (solutions.length) {
+    for (const [group, terms] of Object.entries(object(report.objective_extrema))) {
+      if (!array(terms).length) continue;
+      const card = element("section", null, "detail-card");
+      card.append(element("h3", `${evaluationGroups[group]} · 实际目标极值`), facts(terms.map((goal) => [
+        `${metricInfo(goal.metric)[0]} · ${goal.direction === "MAX" ? "最大化" : "最小化"}`,
+        metricText(goal.metric, goal.value, goal.unit),
+      ])));
+      container.append(card);
+    }
     container.append(element("h3", `Pareto 方案 · ${solutions.length}`));
     const cols = [...new Set(solutions.flatMap((row) => [...candidateMap(row).keys()]))];
+    if (cols.length === 1) {
+      const points = Array.isArray(report.candidate_points) ? report.candidate_points : solutions;
+      const ids = new Set(Object.values(object(report.pareto)).flatMap(array));
+      const ranking = element("section");
+      singleObjectiveTable(ranking, points, report, cols[0], ids);
+      container.append(ranking);
+    } else {
     container.append(table(["方案 / 明细", "尺寸 mm", ...cols.map((name) => metricInfo(name)[0]), "模型资格"], solutions.map((row) => {
       const objectives = candidateMap(row);
       const c = row.candidate;
@@ -533,6 +633,7 @@ function renderFinal(container, report) {
         ...cols.map((name) => metricText(name, objectives.get(name)?.value, objectives.get(name)?.unit)),
         evaluationGroups[row.qualification] || row.qualification];
     })));
+    }
     container.append(element("p", "点选方案查看各工况的约束门槛、计算值和实际判定。", "muted"));
   } else if (report.terminal) {
     container.append(panelEmpty("未交付满足资格的方案", "有限搜索的结果见下方约束违约与计算异常。"));

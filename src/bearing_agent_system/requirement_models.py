@@ -36,6 +36,19 @@ class Statement(TaskModel):
     source: UserSource
 
 
+class ObjectiveIntent(TaskModel):
+    """A recognized user optimization preference, before model or case aggregation selection."""
+
+    metric: Literal["power_loss_w", "envelope_volume_mm3", "bore_diameter_mm", "outside_diameter_mm",
+                    "width_mm", "life_h", "peak_contact_stress_mpa", "peak_local_film_temperature_c",
+                    "working_clearance_m"]
+    direction: Literal["MIN", "MAX"]
+
+
+class ObjectivePreference(Statement):
+    objective: ObjectiveIntent
+
+
 class Quantity(TaskModel):
     value: Number | None = None
     lower: Number | None = None
@@ -98,7 +111,7 @@ class RequirementBrief(TaskModel):
     design_values: dict[InternalField, NumericFact] = Field(default_factory=dict)
     design_choices: dict[ChoiceField, RoutePreference] = Field(default_factory=dict)
     quantitative_requirements: tuple[QuantitativeRequirement, ...] = ()
-    preferences: tuple[Statement, ...] = ()
+    preferences: tuple[ObjectivePreference | Statement, ...] = ()
 
     def pending_design_bounds(self) -> tuple[Dimension, ...]:
         """Envelope dimensions explicitly left for Design Agent to bound."""
@@ -126,7 +139,7 @@ class ProposedEdit(Quantity):
     quote: Text
     context_quote: Text | None = None
     implicit_zero: bool = False
-    operation: Literal["set", "replace", "remove"] = "set"
+    operation: Literal["set", "replace", "remove", "exclude"] = "set"
     case: Text | None = None
     scope: Literal["active", "absolute"] = "active"
     authority: Authority | None = None
@@ -135,6 +148,7 @@ class ProposedEdit(Quantity):
     text: Text | None = None
     target: Text | None = None
     options: tuple[Text, ...] = ()
+    objective: ObjectiveIntent | None = None
 
 
 class Clarification(TaskModel):

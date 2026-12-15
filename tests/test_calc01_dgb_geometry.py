@@ -12,6 +12,7 @@ from bearing_agent_system.dgb_geometry import (
     _inner_diameter_pocket_bridge_mm,
     derive_dgb_geometry,
 )
+from bearing_agent_system.physical_metrics import geometry_metrics
 
 DIMS = {"d_mm": 50, "D_mm": 110, "B_mm": 27}
 CANDIDATE = {"Dw_mm": 15.0, "Z": 11, "Dpw_mm": 80.0, "fi": 0.52, "fo": 0.54}
@@ -22,6 +23,19 @@ def derive(dimensions=None, candidate=None):
         DIMS if dimensions is None else dimensions,
         CANDIDATE if candidate is None else candidate,
     )
+
+
+def test_source_rounded_zero_groove_wall_is_rejected_without_a_research_ratio_gate():
+    dimensions = {"d_mm": 48, "D_mm": 70.01, "B_mm": 20}
+    candidate = {"Dw_mm": 10, "Z": 8, "Dpw_mm": 60, "fi": .52, "fo": .5002}
+    with pytest.raises(DGBGeometryError, match="Source-rounded") as rejected:
+        derive(dimensions, candidate)
+    assert rejected.value.code == "NONPOSITIVE_GROOVE_WALL"
+    geo = derive(dimensions | {"D_mm": 70.02}, candidate)
+    metrics = geometry_metrics(geo)
+    assert metrics["inner_groove_wall_mm"].value == pytest.approx(1)
+    assert metrics["outer_groove_wall_mm"].value == pytest.approx(.005)
+    assert metrics["outer_groove_wall_ratio"].value == pytest.approx(.005 / 11.01)
 
 
 def test_reference_data_geometry_and_cage_match_csharp_source_trace():
