@@ -46,3 +46,9 @@ git diff --check
 $oilCatalog = 'D:/RotorStudio/ui_rotorstudio-9857bcc7afce658be15dfd2b559a55cb12b55bbd/NetLib/RoBAS_Resources/Resource/lubricantDB.csv'
 .\.venv\Scripts\python.exe -m examples.semantic_handoff_acceptance --oil-catalog $oilCatalog --out 'D:/RotorStudio/bearing_mvp_acceptance/semantic_handoff_manual'
 ```
+
+## 本机复测补记
+
+用户工作台任务 `mas-61778deb64d9` 记录了 `oil / USER_FIXED`，但其工况没有所要求的 70 °C。时间线只有委托字段 `reference_temperature` 的拒绝回执，未记录定量参考温度写入，原来的拒绝路径没有阻塞就绪。当时尚未执行优化或物理求解。
+
+固定参考温度误送到委托字段时，仅在可核实的明确套圈或固体参考温度原话下转换到 `requested_reference_temperature_c`，再走已有数值与单位校验。错误换算会阻塞。环境温度和咨询不触发这条转换。对应的真实复测保存为 `D:/RotorStudio/bearing_mvp_acceptance/semantic_handoff_temperature_fix_20261215/motor-oil.json`。需求写入及工况编译已核实为 `70 °C / USER_FIXED / PRESCRIBED_SOLID`。该次设计方案另外因重复功耗偏好未正确绑定而被目标校验拒绝，未启动求解。

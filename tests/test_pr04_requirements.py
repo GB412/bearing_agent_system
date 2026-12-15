@@ -180,6 +180,42 @@ def test_wrong_first_fit_conversion_rejects_and_blocks_handoff():
     assert not turn.brief.design_choices
 
 
+@pytest.mark.parametrize("representation", [{"text": "70℃"}, {"value": "70℃"}, {"value": 70, "unit": "degC"}])
+def test_fixed_solid_reference_survives_use_of_reference_delegation_field(representation):
+    quote = "本次计算采用70℃的给定套圈参考温度"
+    edit = {"field": "reference_temperature", "authority": "USER_FIXED", "quote": quote} | representation
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + quote)
+    assert turn.ready_for_design and not turn.rejected
+    assert "reference_temperature" not in turn.brief.design_choices
+    fact = turn.brief.operating["default"].facts["requested_reference_temperature_c"]
+    assert (fact.value, fact.unit, fact.authority, fact.source.quote) == (70, "degC", "USER_FIXED", quote)
+
+
+def test_wrong_first_fixed_reference_value_blocks_design():
+    quote = "这次计算的固体参考温度用70℃"
+    edit = {"field": "reference_temperature", "authority": "USER_FIXED", "quote": quote, "text": "80℃"}
+    agent = RequirementAgent(_Model(_turn(*_EDITED, edit), _turn(_num("requested_reference_temperature_c", 70, "℃"))))
+    rejected = agent.respond(_MESSAGE + quote)
+    assert not rejected.ready_for_design and "给定套圈参考温度" in rejected.blockers[0]
+    assert rejected.rejected[0].field == "requested_reference_temperature_c"
+    assert agent.respond(quote).ready_for_design
+
+
+def test_ambient_temperature_never_falls_back_to_fixed_reference():
+    edit = {"field": "reference_temperature", "authority": "USER_FIXED", "quote": "环境45℃", "text": "45℃"}
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE)
+    facts = turn.brief.operating["default"].facts
+    assert turn.rejected[0].field == "reference_temperature"
+    assert "requested_reference_temperature_c" not in facts and facts["ambient_temperature_c"].value == 45
+
+
+def test_reference_temperature_question_is_not_a_fixed_condition():
+    quote = "套圈参考温度70℃"
+    edit = {"field": "reference_temperature", "authority": "USER_FIXED", "quote": quote, "text": "70℃"}
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + f"{quote}怎么样？")
+    assert "requested_reference_temperature_c" not in turn.brief.operating["default"].facts
+
+
 def test_unrelated_real_quote_cannot_authorize_release_of_material_lock():
     quote = "内圈固定M50"
     agent = RequirementAgent(_Model(_turn(*_EDITED, {

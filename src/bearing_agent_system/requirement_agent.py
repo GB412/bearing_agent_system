@@ -41,8 +41,9 @@ _FIT_CHOICES = ("inner_fit", "outer_fit", "assembly_temperature")
 _METRICS = get_args(RequirementMetric)
 _SPEEDS = ("inner_speed_rpm", "outer_speed_rpm")
 _LOADS = ("radial_load_n", "axial_load_n")
+_FIXED_REFERENCE = "requested_reference_temperature_c"
 _THERMAL = ("ambient_temperature_c", "oil_inlet_temperature_c",
-            "bearing_temperature_c", "requested_reference_temperature_c")
+            "bearing_temperature_c", _FIXED_REFERENCE)
 _METRIC_UNITS = dict(zip(_METRICS, ("h", "W", "MPa", "degC", "mm", "mm", "N"), strict=True))
 _KEY_FIELDS = (*_DIMS, *_OPERATING, *_METRICS, *_CHOICES, *_INTERNAL, "application", "preference")
 _ALIASES = {
@@ -69,6 +70,7 @@ _LABELS = {
     "inner_ring_material": "内圈材料", "outer_ring_material": "外圈材料", "ball_material": "滚动体材料",
     "lubrication_mode": "润滑方式", "lubricant": "润滑油牌号", "cage_material": "保持架材料",
     "inner_fit": "内圈配合", "outer_fit": "外圈配合", "assembly_temperature": "装配基准温度",
+    _FIXED_REFERENCE: "给定套圈参考温度", "reference_temperature": "参考温度的设计委托",
 }
 PROMPT_VERSION = "requirement-v15"
 _SYSTEM = """你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
@@ -132,8 +134,9 @@ authorization="explicit"。
 当用户明确表达载荷或转速为零但没有直接报数值，必须加 implicit_zero=true 和 value=0。
 有一个待确认命题时，问单一是非题，例如「车间确认外圈是固定的吗？」。简答「对」要引用此前的明确
 命题。如果两个相反选项都可能而无法确定「对」指哪个，针对该项追问。
-环境、进油、轴承工作、用户指定的固体参考条件和位置未明的温度要分开。授权后续构造参考温度
-使用 reference_temperature 的 AGENT_DECIDED。环境与油温不可转成固体温度。
+环境、进油、轴承工作、用户指定的固体参考条件和位置未明的温度要分开。用户直接给定固体或套圈参考温度时，
+只写 requested_reference_temperature_c 和数值单位。reference_temperature 仅用于 AGENT_DECIDED 委托，不能同时写。
+环境与油温不可转成固体温度。
 用户明确给出轴/内圈配合、座/外圈配合或装配基准温度时，分别用 inner_fit、outer_fit、
 assembly_temperature 保存为 text。可用等效标准单位；原话引用必须包含原数值及单位。保留规范代号、正负号和条件。
 同一句列出多个独立优化偏好时，分别写 preference 提议，保留原有顺序与取舍。用户在明确备选范围内
@@ -201,6 +204,28 @@ def fit_measurement(field: str, text: str) -> float | None:
     return number * factors[unit] if unit in factors and math.isfinite(number) else None
 
 
+def _reference_readings(quote: str) -> list[tuple[float, str]]:
+    if not any(term in quote.casefold() for term in ("套圈参考温度", "固体参考温度", "solid reference temperature")):
+        return []
+    return [(number, unit) for number, unit in _numbers(quote) if unit in (*UNIT_FACTORS["degC"], "K")]
+
+
+def _fixed_reference_edit(proposal: dict, readings: list[tuple[float, str]]) -> dict:
+    # Accept the misplaced fixed reference through the usual numeric validation path.
+    if len(readings) != 1:
+        raise ValueError("请单独给出本工况的套圈参考温度和单位")
+    value = proposal.get("value")
+    unit = proposal.get("unit")
+    if value is None or isinstance(value, str):
+        text = value if isinstance(value, str) else proposal.get("text")
+        supplied = _numbers(text) if isinstance(text, str) else readings
+        if len(supplied) != 1:
+            raise ValueError("需要一个明确的套圈参考温度数值")
+        value, supplied_unit = supplied[0]
+        unit = supplied_unit or unit
+    return proposal | {"value": value, "unit": unit or readings[0][1]}
+
+
 def _choice_value(field: str, value: str, quote: str) -> str | None:
     if field in _FIT_CHOICES:
         normalized = fit_measurement(field, value)
@@ -235,6 +260,8 @@ def _grounded_new_lock(proposal: dict, quote: str) -> bool:
     if proposal.get("authority") not in (Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.USER_SOFT_BOUND):
         return False
     field = proposal.get("field")
+    if field == _FIXED_REFERENCE and _reference_readings(quote):
+        return True
     if field not in _CHOICES:
         supplied = [proposal.get(key) for key in ("value", "lower", "upper")]
         return any(number in supplied for number, _ in _numbers(quote))
@@ -452,6 +479,8 @@ def _apply(brief: RequirementBrief, edit: ProposedEdit, source: UserSource,
             raise ValueError("原话包含排除要求，需要确认可接受的备选范围")
         value = None
         if not removing:
+            if name == "reference_temperature" and edit.authority != Authority.AGENT_DECIDED:
+                raise ValueError("参考温度委托字段只接受明确委托，给定温度需作为定量工况保存")
             selection = _choice_value(name, edit.text, edit.quote) if edit.text else None
             options = tuple(_choice_value(name, item, edit.quote) for item in edit.options)
             if edit.authority == Authority.USER_FIXED and selection and not options:
@@ -676,10 +705,21 @@ class RequirementAgent:
 
         for proposed in draft.edits:
             name = proposed.get("field")
+            quote = proposed.get("quote")
+            fixed_reference = (_reference_readings(quote) if name == "reference_temperature"
+                               and proposed.get("authority") == Authority.USER_FIXED
+                               and proposed.get("operation") != "remove"
+                               and isinstance(quote, str) and quote.strip() and quote in message
+                               and _choice_conflict(message, quote) is None else [])
+            if fixed_reference:
+                name = _FIXED_REFERENCE
+                proposed = proposed | {"field": name}
             if (name in ("application", "case_note", "preference", *_CHOICES)
                     and isinstance(proposed.get("value"), str) and "text" not in proposed):
                 proposed = proposed | {"text": proposed["value"], "value": None}
             try:
+                if fixed_reference:
+                    proposed = _fixed_reference_edit(proposed, fixed_reference)
                 edit = ProposedEdit.model_validate(proposed)
                 if edit.quote not in message:
                     raise ValueError("引用必须来自本轮用户原话")
