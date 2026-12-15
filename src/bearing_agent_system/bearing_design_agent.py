@@ -75,7 +75,9 @@ reference and its limitations. Do not infer steady bearing temperature.
 Cover every user preference by its zero-based preference_index. Every objective must cite a valid integer
 preference_index. Use supported objectives in the direction requested by the user; omit objectives with
 no user preference basis. An explicit objective in the brief must match in metric and direction. Do not
-use a threshold as evidence for optimizing that metric. Map explicit compactness to annular envelope
+use a threshold as evidence for optimizing that metric. Honor a single declared goal even if other
+preferences serve as route guidance. Equivalent expressions of the same intent do not add a goal.
+Map explicit compactness to annular envelope
 volume where envelope dimensions can vary. A cited objective covers the preference, so only add preference_treatments for
 other dispositions, such as
 {"preference_index":1,"kind":"QUALITATIVE","reason":"specific influence on route choice"}.
@@ -93,7 +95,8 @@ Follow engineering_context, including the effective free_clearance_um interval. 
 window have different meanings. For non-reference unpinned fits, room temperature or support materials,
 include a configuration_basis dictionary keyed by the changed RouteConfig fields with a reason and
 research assumption. If user quotes contain a requirement on fits or assembly temperature, declare
-fit_inputs with field, original quote, reason, and value in μm or °C only for an explicit fixed numerical
+fit_inputs with field, original quote from that field's source (not its normalized selection), reason, and
+value in μm or °C only for an explicit fixed numerical
 requirement. Leave value null when ambiguous or when conversion cannot be supported. Never infer a
 diametral value from a tolerance class. Explicit fit choices in the brief must be addressed individually.
 Envelope_study supplies finite research bounds only where delegated or missing an endpoint,

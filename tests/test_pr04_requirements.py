@@ -64,7 +64,7 @@ def test_grounded_first_material_lock_blocks_until_corrected_or_withdrawn(withdr
     if withdraw:
         last.update(clarification_withdrawn=True, resolution_quote=correction)
     agent = RequirementAgent(_Model(
-        _turn(*_EDITED, *choices("M50-VIMVAR-NOMINAL", "USER_FIXED", quote)),
+        _turn(*_EDITED, *choices("M50-VIMVAR-NOMINAL", "USER_BOUNDED", quote)),
         _turn(*choices(None, "AGENT_DECIDED", "其他材料你来定")), last,
     ))
     rejected = agent.respond(_MESSAGE + quote)
@@ -87,6 +87,107 @@ def test_first_turn_invented_material_edit_does_not_create_a_lock():
     turn = agent.respond(_MESSAGE)
     assert turn.ready_for_design and not turn.brief.design_choices
     assert {edit.field for edit in turn.rejected} == {"inner_ring_material", "outer_ring_material"}
+
+
+@pytest.mark.parametrize(("field", "quote", "raw", "standard", "expected"), [
+    ("lubrication_mode", "采用油润滑方式", "油润滑方式", "oil", "oil"),
+    ("lubrication_mode", "使用oil lubrication", "oil lubrication", "oil", "oil"),
+    ("inner_ring_material", "两个套圈都采用M50钢", "M50钢", "material:M50-VIMVAR-NOMINAL", "M50钢"),
+    ("outer_ring_material", "两个套圈都采用M50钢", "M50", "M50-VIMVAR-NOMINAL", "M50钢"),
+    ("ball_material", "滚动体采用氮化硅陶瓷", "氮化硅陶瓷", "material:Si3N4-JTEKT", "氮化硅陶瓷"),
+    ("ball_material", "滚动体采用氮化硅陶瓷", "氮化硅陶瓷", "陶瓷", "氮化硅陶瓷"),
+    ("inner_ring_material", "套圈用高温轴承钢", "高温轴承钢", "轴承钢", "高温轴承钢"),
+    ("lubricant", "油牌号为ISO VG 32", "ISO VG 32", "lubricant:VG32", "VG32"),
+    ("lubricant", "用SAE10W-30", "SAE10W-30", "lubricant:SAE 10W-30", "SAE 10W-30"),
+    ("inner_fit", "内圈过盈0.02毫米", "0.02毫米", "20 μm", "20 μm"),
+])
+def test_raw_and_standard_choices_share_user_evidence(field, quote, raw, standard, expected):
+    for text in (raw, standard):
+        edit = {"field": field, "text": text, "quote": quote, "authority": "USER_FIXED"}
+        turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + quote)
+        selected = turn.brief.design_choices[field]
+        assert turn.ready_for_design and not turn.rejected
+        assert selected.selection == expected and selected.authority == "USER_FIXED"
+        assert selected.source.quote == quote and selected.source.message == _MESSAGE + quote
+
+
+@pytest.mark.parametrize(("field", "text", "message", "quote", "ready"), [
+    ("lubrication_mode", "oil", "油润滑怎么样？", "油润滑", True),
+    ("lubrication_mode", "oil", "不用油润滑", "油润滑", False),
+    ("ball_material", "material:Si3N4-JTEKT", "不要使用氮化硅陶瓷球", "氮化硅陶瓷球", False),
+    ("inner_ring_material", "M50", "优先考虑M50", "M50", True),
+    ("lubrication_mode", "oil", "润滑油牌号你们选", "润滑油牌号你们选", True),
+])
+def test_real_citation_does_not_make_a_nonbinding_or_negated_choice_authorized(field, text, message, quote, ready):
+    agent = RequirementAgent(_Model(_turn(*_EDITED), _turn({
+        "field": field, "text": text, "quote": quote, "authority": "USER_FIXED",
+    })))
+    assert agent.respond(_MESSAGE).ready_for_design
+    turn = agent.respond(message)
+    assert turn.ready_for_design is ready and not turn.brief.design_choices
+    assert turn.rejected[0].field == field
+
+
+def test_existing_exclusion_clarification_blocks_and_can_be_withdrawn():
+    message = "不要用陶瓷球"
+    withdrawal = "撤回不准用陶瓷的要求，球材交给你们定。"
+    agent = RequirementAgent(_Model(_turn(*_EDITED) | {"clarification": {
+        "question": "现在不能直接表达排除类别。允许哪些滚动体材料？",
+        "targets": [{"field": "ball_material"}], "quote": message,
+    }}, _turn({"field": "ball_material", "authority": "AGENT_DECIDED", "quote": withdrawal}) | {
+        "clarification_withdrawn": True, "resolution_quote": withdrawal,
+    }))
+    assert not agent.respond(_MESSAGE + message).ready_for_design
+    turn = agent.respond(withdrawal)
+    assert turn.ready_for_design and turn.brief.design_choices["ball_material"].authority == "AGENT_DECIDED"
+
+
+def test_sourced_exclusion_with_invalid_authority_still_blocks_handoff():
+    message = "不要使用陶瓷球；润滑方式目前还没定。"
+    draft = {"field": "ball_material", "operation": "set", "text": "不使用陶瓷球",
+             "authority": "USER_EXCLUDED", "quote": "不要使用陶瓷球"}
+    agent = RequirementAgent(_Model(_turn(*_EDITED, draft)))
+    turn = agent.respond(_MESSAGE + message)
+    assert not turn.ready_for_design and "滚动体材料" in turn.blockers[0]
+    assert not turn.brief.design_choices and turn.rejected[0].field == "ball_material"
+
+
+def test_clear_withdrawal_can_resolve_choice_without_exact_model_flag():
+    exclusion = "不要使用陶瓷球"
+    vague = "还是等等，球材由你们定吗？"
+    confirmed = "撤回刚才不许用陶瓷球的要求，球材由你们定。"
+
+    def resolution(quote):
+        return _turn({"field": "ball_material", "authority": "AGENT_DECIDED", "quote": "球材由你们定"}) | {
+            "clarification_resolved": True, "resolution_quote": quote,
+        }
+
+    agent = RequirementAgent(_Model(_turn(*_EDITED, {
+        "field": "ball_material", "authority": "USER_EXCLUDED", "text": "陶瓷球", "quote": exclusion,
+    }), resolution(vague), resolution(confirmed)))
+    assert not agent.respond(_MESSAGE + exclusion).ready_for_design
+    assert not agent.respond(vague).ready_for_design
+    turn = agent.respond(confirmed)
+    assert turn.ready_for_design and turn.brief.design_choices["ball_material"].authority == "AGENT_DECIDED"
+
+
+def test_wrong_first_fit_conversion_rejects_and_blocks_handoff():
+    quote = "内圈过盈0.02毫米"
+    turn = RequirementAgent(_Model(_turn(*_EDITED, {
+        "field": "inner_fit", "authority": "USER_FIXED", "text": "200 μm", "quote": quote,
+    }))).respond(_MESSAGE + quote)
+    assert not turn.ready_for_design and "内圈配合" in turn.blockers[0]
+    assert not turn.brief.design_choices
+
+
+def test_unrelated_real_quote_cannot_authorize_release_of_material_lock():
+    quote = "内圈固定M50"
+    agent = RequirementAgent(_Model(_turn(*_EDITED, {
+        "field": "inner_ring_material", "authority": "USER_FIXED", "text": "M50", "quote": quote,
+    }), _turn({"field": "inner_ring_material", "operation": "remove", "authorization": "explicit"})))
+    assert agent.respond(_MESSAGE + quote).ready_for_design
+    turn = agent.respond("齿轮箱继续按现有需求设计。")
+    assert turn.rejected and turn.brief.design_choices["inner_ring_material"].selection == "M50"
 
 
 @pytest.mark.parametrize("mode", ["collaborative", "autonomous"])

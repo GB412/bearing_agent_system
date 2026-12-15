@@ -31,11 +31,13 @@ from .requirement_models import (
     TurnDraft,
     UserSource,
 )
+from .route_choice_values import cited_choice
 
 _DIMS = get_args(Dimension)
 _OPERATING = get_args(OperatingField)
 _INTERNAL = get_args(InternalField)
 _CHOICES = get_args(ChoiceField)
+_FIT_CHOICES = ("inner_fit", "outer_fit", "assembly_temperature")
 _METRICS = get_args(RequirementMetric)
 _SPEEDS = ("inner_speed_rpm", "outer_speed_rpm")
 _LOADS = ("radial_load_n", "axial_load_n")
@@ -65,8 +67,10 @@ _LABELS = {
     "inner_speed_rpm": "轴承内圈转速", "outer_speed_rpm": "外圈转速或是否固定",
     "radial_load_n": "单轴承径向载荷", "axial_load_n": "单轴承轴向载荷",
     "inner_ring_material": "内圈材料", "outer_ring_material": "外圈材料", "ball_material": "滚动体材料",
+    "lubrication_mode": "润滑方式", "lubricant": "润滑油牌号", "cage_material": "保持架材料",
+    "inner_fit": "内圈配合", "outer_fit": "外圈配合", "assembly_temperature": "装配基准温度",
 }
-PROMPT_VERSION = "requirement-v14"
+PROMPT_VERSION = "requirement-v15"
 _SYSTEM = """你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
 JSON 使用 edits 数组、questions 数组（最多两个，按重要性排序）及 reply 字符串。
 对于明确提出优化方向且有对应指标的 preference，在保留用户原话的同时可加
@@ -74,7 +78,12 @@ objective={"metric":"power_loss_w","direction":"MIN"}。仅在用户明确要求
 支持 power_loss_w、envelope_volume_mm3、bore_diameter_mm、outside_diameter_mm、width_mm、life_h、
 peak_contact_stress_mpa、peak_local_film_temperature_c、working_clearance_m。
 门槛、否定偏好、定性偏好不可标为优化目标。不要选寿命模型、权重或工况聚合。
-材料等固定选项的 text 应保留用户表达中的名称或牌号，不要替换为内部目录名称。
+离散选项的 text/options 写工程语义，允许原词或等义标准值（如油润滑写 oil）。材料保留用户指定的
+牌号或类别；不得把类别缩成一种牌号，或把通用牌号写成用户指定供应商。quote 独立保留用户原话。
+区分硬性选项、偏好、咨询、排除和委托。咨询不产生锁定，选型偏好用 preference，明确允许多个选项用
+USER_BOUNDED；排除某选项不等于指定它。若排除条件不能用用户明确给出的可选集合表达，使用
+clarification 标记实际受限字段和待解决条件，保留排除原话。离散选项 authority 只能用 USER_FIXED、
+USER_BOUNDED 或 AGENT_DECIDED；不能用其他枚举表达排除，也不能忽略排除或替用户编造备选。
 对已知字段使用问题对象，例如 {"text":"安装内径是多少毫米？","target":{"field":"d_mm"},"unit":"mm"}。
 工况和绝对边界另在 target 写 case 或 scope；只问外圈是否静止也标 field="outer_speed_rpm", unit="rpm"。
 无明确字段的开放问题仍可用字符串。
@@ -82,7 +91,7 @@ peak_contact_stress_mpa、peak_local_film_temperature_c、working_clearance_m。
 {"edits":[{"field":"d_mm","operation":"set","value":50,"unit":"mm","authority":"USER_FIXED","quote":"内径固定50毫米"},
 {"field":"D_mm","operation":"set","upper":90,"unit":"mm","authority":"USER_BOUNDED","quote":"外径最多90毫米"},
 {"field":"outer_speed_rpm","operation":"set","value":0,"implicit_zero":true,"authority":"USER_FIXED","quote":"外圈固定"},
-{"field":"preference","operation":"set","text":"降低功耗","quote":"想省电"}],"questions":[],"reply":""}。
+{"field":"preference","operation":"set","text":"降低功耗","objective":{"metric":"power_loss_w","direction":"MIN"},"quote":"想省电"}],"questions":[],"reply":""}。
 每条 edit 要有 quote，逐字引用本轮用户表达该事实、变更或授权的最小完整片段，保留否定、假设和限定词。
 若本轮是简答、单位沿用、根据前文绑定工况，或确认曾提过的选项，另加 context_quote，逐字引用
 近期对话中支持对应关系的片段。如短答缺数值或单位，用上一轮相应参数问题中的原话，
@@ -126,12 +135,12 @@ authorization="explicit"。
 环境、进油、轴承工作、用户指定的固体参考条件和位置未明的温度要分开。授权后续构造参考温度
 使用 reference_temperature 的 AGENT_DECIDED。环境与油温不可转成固体温度。
 用户明确给出轴/内圈配合、座/外圈配合或装配基准温度时，分别用 inner_fit、outer_fit、
-assembly_temperature 保存用户原文作为 text。保留规范代号、正负号、范围、阈值和单位，不代为换算。
+assembly_temperature 保存为 text。可用等效标准单位；原话引用必须包含原数值及单位。保留规范代号、正负号和条件。
 同一句列出多个独立优化偏好时，分别写 preference 提议，保留原有顺序与取舍。用户在明确备选范围内
 让设计自行决定，仍按 USER_BOUNDED 保存全部原词 options；只有未限定选项的委托才用 AGENT_DECIDED。
 整组材料的宽泛类别同样按原词保留，让设计阶段处理部件适用性。
 寿命、功耗等明确硬要求写实际指标和比较边界，愿望和取舍作为偏好文本。不生成数学目标和代表工况。
-牌号或材料选项用用户原词，备选写 USER_BOUNDED 和 options。替换或撤回旧偏好用 target 指明现有偏好文本。
+替换或撤回旧偏好用 target 指明现有偏好文本。
 把本轮增量合到旧需求后，只对阻塞交接的未知项提问。问题只写 questions，不能在 reply 另追加追问。
 已具备安装与外部工况、只缺自然语言优化偏好时，直接问用户最看重的改进方向；固体参考温度、材料、油品等
 建模或专业细节交给设计。对几何矛盾只说明冲突，不声称新的边界已经生效。
@@ -182,23 +191,61 @@ def _numbers(quote: str) -> list[tuple[float, str | None]]:
             for match in _NUMBER.finditer(text)]
 
 
+def fit_measurement(field: str, text: str) -> float | None:
+    """Resolve one sourced fit value in µm or assembly reference temperature in °C."""
+    numbers = _numbers(text)
+    if len(numbers) != 1:
+        return None
+    number, unit = numbers[0]
+    factors = UNIT_FACTORS["degC"] if field == "assembly_temperature" else {"um": 1, "mm": 1000}
+    return number * factors[unit] if unit in factors and math.isfinite(number) else None
+
+
+def _choice_value(field: str, value: str, quote: str) -> str | None:
+    if field in _FIT_CHOICES:
+        normalized = fit_measurement(field, value)
+        original = fit_measurement(field, quote)
+        if normalized is not None or original is not None:
+            if normalized is not None and original is not None and math.isclose(normalized, original, abs_tol=1e-9):
+                unit = "°C" if field == "assembly_temperature" else "μm"
+                return f"{original:.15g} {unit}"
+            return None
+    return cited_choice(field, value, quote)
+
+
+def _choice_conflict(message: str, quote: str) -> str | None:
+    """Catch explicit questions and exclusions, even if the proposal crops the qualifier."""
+    offset = message.index(quote)
+    clauses = r"[，,；;。！!？?\n]"
+    after = message[offset + len(quote):]
+    suffix = re.split(clauses, after, maxsplit=1)[0]
+    prefix = re.split(clauses, message[:offset])[-1]
+    clause = (prefix + quote + suffix).strip()
+    if (re.search(r"(?:吗|么|如何|怎么样)[。？?]?$", clause)
+            or (not re.search(clauses, quote.rstrip("?？")) and after[len(suffix):].startswith(("?", "？")))
+            or clause.endswith(("?", "？")) or clause.startswith("优先考虑")):
+        return "nonbinding"
+    if re.search(r"(?:不用|不采用|不使用|不要(?:用|使用)|别用|禁止使用|排除)\s*\S"
+                 r"|\b(?:no|do not use)\s+", clause, re.I):
+        return "exclusion"
+    return None
+
+
 def _grounded_new_lock(proposal: dict, quote: str) -> bool:
     if proposal.get("authority") not in (Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.USER_SOFT_BOUND):
         return False
-    if proposal.get("field") not in _CHOICES:
+    field = proposal.get("field")
+    if field not in _CHOICES:
         supplied = [proposal.get(key) for key in ("value", "lower", "upper")]
         return any(number in supplied for number, _ in _numbers(quote))
+    if field in _FIT_CHOICES and fit_measurement(field, quote) is not None:
+        # The source supplies the engineering value even when a proposed conversion is wrong.
+        return True
     options = proposal.get("options")
     values = options if isinstance(options, (list, tuple)) else (proposal.get("text"),)
     values = values or (proposal.get("text"),)
-    citation = unicodedata.normalize("NFKC", quote).casefold()
-    # A catalog rendering can surround the original grade with qualifiers (e.g. hyphenated IDs).
-    grade = re.compile(r"[a-z0-9]*[a-z][a-z0-9]*", re.ASCII)
-    cited_grades = {token for token in grade.findall(citation) if any(ch.isdigit() for ch in token)}
-    return any(isinstance(value, str) and value.strip() and (
-        (normalized := unicodedata.normalize("NFKC", value).casefold().strip()) in citation
-        or bool(cited_grades.intersection(grade.findall(normalized)))
-    ) for value in values)
+    return any(isinstance(value, str) and _choice_value(field, value, quote) is not None
+               for value in values)
 
 
 def _unit(unit: str | None, expected: str | None) -> str | None:
@@ -397,20 +444,30 @@ def _apply(brief: RequirementBrief, edit: ProposedEdit, source: UserSource,
             brief.design_values, name, number(brief.design_values.get(name)),
         )})
     if name in _CHOICES:
+        old = brief.design_choices.get(name)
+        conflict = _choice_conflict(source.message, edit.quote)
+        if conflict == "nonbinding":
+            raise ValueError("咨询或选型偏好尚未形成锁定要求")
+        if conflict == "exclusion" and not removing:
+            raise ValueError("原话包含排除要求，需要确认可接受的备选范围")
         value = None
         if not removing:
-            named_choice = (edit.quote + " " + (edit.context_quote or "")).casefold()
-            if (edit.authority == Authority.USER_FIXED and edit.text
-                    and edit.text.casefold() in named_choice):
-                value = RoutePreference(authority=edit.authority, selection=edit.text, source=source)
-            elif (edit.authority == Authority.USER_BOUNDED and len(set(edit.options)) > 1
-                  and all(option.casefold() in named_choice for option in edit.options)):
-                value = RoutePreference(authority=edit.authority, options=edit.options, source=source)
+            selection = _choice_value(name, edit.text, edit.quote) if edit.text else None
+            options = tuple(_choice_value(name, item, edit.quote) for item in edit.options)
+            if edit.authority == Authority.USER_FIXED and selection and not options:
+                value = RoutePreference(authority=edit.authority, selection=selection, source=source)
+            elif edit.authority == Authority.USER_BOUNDED and None not in options and len(set(options)) > 1:
+                value = RoutePreference(authority=edit.authority, options=tuple(dict.fromkeys(options)), source=source)
             elif edit.authority == Authority.AGENT_DECIDED and not edit.options and not edit.has_number:
                 value = RoutePreference(authority=edit.authority, source=source)
             else:
-                raise ValueError("请保留用户指定的原始选项或只记录明确委托")
-        value = _replace(brief.design_choices.get(name), value, edit)
+                raise ValueError("选项缺少可核实的用户依据，或权限与选项不一致")
+        if (_relaxes(old, value) and (value is None or value.authority == Authority.AGENT_DECIDED)
+                and question is None
+                and not any(_choice_value(name, choice, edit.quote)
+                            for choice in (old.options or (old.selection,)) if choice)):
+            raise ValueError("请明确要撤回的已锁定选项")
+        value = _replace(old, value, edit)
         return brief.model_copy(update={"design_choices": _entry(brief.design_choices, name, value)})
     if name in _METRICS:
         items = list(brief.quantitative_requirements)
@@ -584,6 +641,12 @@ class RequirementAgent:
         if clarification and clarification.quote not in message:
             clarification = None
         resolution_supported = draft.resolution_quote is not None and draft.resolution_quote in message
+        # A model can label a sourced withdrawal as a generic resolution. Require an explicit
+        # withdrawal in that quote before letting it clear an unapplied choice restriction.
+        choice_withdrawal = resolution_supported and (draft.clarification_withdrawn or (
+            draft.clarification_resolved
+            and bool(re.match(r"(?:我(?:明确)?\s*)?(?:撤回|取消)|(?:withdraw|revoke)\b", draft.resolution_quote, re.I))
+        ))
         requested_resolutions = set(draft.resolve_conflicts) if resolution_supported else set()
         external_soft = external_question is not None and external_question.permission_range is not None
         external_target = external_question.target if external_soft else None
@@ -595,9 +658,17 @@ class RequirementAgent:
             name = proposal.get("field")
             rejected.append(RejectedEdit(field=str(name or "unknown"), reason=str(exc).splitlines()[0]))
             quote = proposal.get("quote")
-            if (name in _KEY_FIELDS and isinstance(quote, str) and quote.strip() and quote in message
-                    and (was_ready or proposal.get("operation") in ("replace", "remove")
-                         or _grounded_new_lock(proposal, quote))):
+            if not (name in _KEY_FIELDS and isinstance(quote, str) and quote.strip() and quote in message):
+                return
+            existing_choice = name in previous.design_choices or bool(
+                self._clarification and any(item.field == name for item in self._clarification.targets)
+            )
+            choice_conflict = _choice_conflict(message, quote) if name in _CHOICES else None
+            if choice_conflict == "nonbinding":
+                return
+            if (choice_conflict == "exclusion" or _grounded_new_lock(proposal, quote) or (was_ready and name not in _CHOICES)
+                    or (proposal.get("operation") in ("replace", "remove") and name not in _CHOICES)
+                    or existing_choice):
                 case = proposal.get("case")
                 target = _ref(name, case if isinstance(case, str) and case.strip() else None,
                               "absolute" if proposal.get("scope") == "absolute" else "active")
@@ -621,7 +692,8 @@ class RequirementAgent:
                 target = _ref(edit.field, edit.case, edit.scope)
                 if (self._clarification and target in self._clarification.targets and edit.field in _CHOICES
                         and (edit.authority == Authority.AGENT_DECIDED or edit.operation == "remove")
-                        and not (draft.clarification_withdrawn and resolution_supported)):
+                        and not (choice_withdrawal and (draft.clarification_withdrawn
+                                                       or edit.quote in draft.resolution_quote))):
                     raise ValueError("请明确撤回本字段尚未生效的用户选择，再委托设计")
                 if withdrawal and external_target and edit.field == external_target.field:
                     raise ValueError("同一软边界不能同时申请修改和撤回")
