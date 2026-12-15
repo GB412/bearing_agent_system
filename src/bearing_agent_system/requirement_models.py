@@ -139,7 +139,7 @@ class ProposedEdit(Quantity):
     quote: Text
     context_quote: Text | None = None
     implicit_zero: bool = False
-    operation: Literal["set", "replace", "remove"] = "set"
+    operation: Literal["set", "replace", "remove", "exclude"] = "set"
     case: Text | None = None
     scope: Literal["active", "absolute"] = "active"
     authority: Authority | None = None

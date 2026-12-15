@@ -36,6 +36,9 @@ from .requirement_models import Dimension, ObjectivePreference, RequirementBrief
 from .robas_dgb_input import _SOURCED_MATERIALS
 from .route_choice_values import (
     MATERIAL_CATEGORIES,
+    MATERIAL_FAMILIES,
+    MATERIAL_PARTS,
+    applicable_materials,
     label_key,
     lubrication_mode,
     material_record,
@@ -44,15 +47,9 @@ from .route_choice_values import (
 
 _OPERATING = {"radial_load_n": "N", "axial_load_n": "N",
               "inner_speed_rpm": "rpm", "outer_speed_rpm": "rpm"}
-_MATERIAL_PARTS = {
-    "ball_material_id": "rec 8.1", "outer_ring_material_id": "rec 8.2.1",
-    "inner_ring_material_id": "rec 8.2.2", "shaft_material_id": "rec 8.3",
-    "housing_material_id": "rec 8.4", "cage_material_id": "rec 8.5",
-}
+_MATERIAL_PARTS = {f"{name}_id": applicability for name, applicability in MATERIAL_PARTS.items()}
 _RACES_AND_BALL = ("ball_material_id", "inner_ring_material_id", "outer_ring_material_id")
 _SUPPORT = ("shaft_material_id", "housing_material_id", "cage_material_id")
-_FAMILIES = {"100Cr6-IBC": "conventional bearing steel", "M50-VIMVAR-NOMINAL": "high-temperature bearing steel",
-             "Si3N4-JTEKT": "ceramic", "C45-OVAKO": "structural steel"}
 _REFERENCE_FIT = {"inner_fit_um": 50.0, "outer_fit_um": 10.0, "room_temperature_c": 25.0}
 _FIT_CHOICES = {"inner_fit_um": "inner_fit", "outer_fit_um": "outer_fit", "room_temperature_c": "assembly_temperature"}
 _ROUTE_BASIS_FIELDS = Literal["inner_fit_um", "outer_fit_um", "room_temperature_c",
@@ -176,7 +173,7 @@ def brief_identity(brief: RequirementBrief) -> str:
 def material_catalog() -> dict:
     return {
         f"material:{name}": {"parts": [field for field, record in _MATERIAL_PARTS.items() if record in entries],
-                             "reference": ref, "scope": scope, "family": _FAMILIES[name],
+                             "reference": ref, "scope": scope, "family": MATERIAL_FAMILIES[name],
                              "nominal_bulk": values.copy()}
         for name, (entries, ref, scope, values) in _SOURCED_MATERIALS.items()
     }
@@ -385,8 +382,8 @@ def _material_options(names: tuple[str, ...], field: str, *, filter_group: bool)
         families = MATERIAL_CATEGORIES.get(label_key(label))
         if families is not None:
             category_used = True
-            subset = sorted(f"material:{name}" for name, family in _FAMILIES.items()
-                            if family in families and _MATERIAL_PARTS[field] in _SOURCED_MATERIALS[name][0])
+            subset = sorted(f"material:{name}" for name in applicable_materials(field.removesuffix("_id"))
+                            if MATERIAL_FAMILIES[name] in families)
             if not subset and not filter_group:
                 raise MaterialNotApplicable(f"Known category {label!r} is not applicable to {field}")
             allowed.update(subset)
@@ -462,15 +459,20 @@ def _fit_choices(brief: RequirementBrief, proposal: DesignProposal):
                 raise DesignInputError(f"Cannot compile asserted user fit for {field}: {parsed.reason}")
             continue
         original = fact.source.quote or fact.source.message
-        if (fact.authority != Authority.USER_FIXED or not fact.selection or parsed is None or parsed.value is None
-                or original not in fact.source.message or parsed.quote not in original):
-            reason = parsed.reason if parsed else "no uniquely sourced, fixed numerical input"
-            raise DesignInputError(f"Cannot compile user fit for {field}: {_origin(fact.source)}; {reason}")
-        value = fit_measurement(key, original)
-        if value is None or not isclose(parsed.value, value, rel_tol=1e-10, abs_tol=1e-9):
-            raise DesignInputError(f"Cannot compile user fit for {field}: value or unit conflicts with the source")
-        choices[field] = RouteChoice(authority=Authority.USER_FIXED, allowed_values=(value,),
-                                     source=f"{_origin(fact.source)}; {parsed.reason}")
+        if (fact.authority != Authority.USER_FIXED or not fact.selection or original not in fact.source.message):
+            raise DesignInputError(f"Cannot compile user fit for {field}: {_origin(fact.source)}")
+        evidence = original if _numbers(original) else fact.source.context_quote or original
+        value = fit_measurement(key, evidence)
+        selection = fit_measurement(key, fact.selection)
+        if value is None or selection is None or not isclose(selection, value, rel_tol=1e-10, abs_tol=1e-9):
+            raise DesignInputError(f"Cannot compile user fit for {field}: expected a fixed value supported by the source")
+        if parsed and (parsed.quote not in evidence or parsed.value is None
+                       or not isclose(parsed.value, value, rel_tol=1e-10, abs_tol=1e-9)):
+            raise DesignInputError(f"Cannot compile user fit for {field}: proposed evidence, value or unit conflicts")
+        source = _origin(fact.source)
+        if evidence != original:
+            source += f"; confirmed proposal: {evidence}"
+        choices[field] = RouteChoice(authority=Authority.USER_FIXED, allowed_values=(value,), source=source)
     return choices
 
 
@@ -518,6 +520,8 @@ _NEGATED_GOAL = re.compile(rf"(?:不追求|不要求|不考虑|无需优化)\s*(
 
 
 def _preference_goal(preference):
+    if isinstance(preference, ObjectivePreference):
+        return (preference.objective.metric, preference.objective.direction), False
     # Older briefs have only original text. Interpret a small set of unambiguous metric/direction forms.
     quote = preference.source.quote or preference.source.message
     if _NEGATED_GOAL.match(quote.strip()) or _NEGATED_GOAL.match(preference.text.strip()):
@@ -533,11 +537,6 @@ def _preference_goal(preference):
             "最大化", "提高", "延长", "越高越好", "越大越好", "越长越好", "最高", "最长",
         } else "MIN"
         literal = (_LEGACY_GOAL_TERMS[prefix_term or suffix_term], direction)
-    if isinstance(preference, ObjectivePreference):
-        typed = (preference.objective.metric, preference.objective.direction)
-        if literal is not None and typed != literal:
-            raise DesignInputError("Structured preference conflicts with the user's objective wording")
-        return typed, False
     return literal, False
 
 
@@ -624,7 +623,12 @@ def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_
                            f"{number:g} {source_unit}; "
                            + ("RoBAS model correspondence only" if measurable else "unverified requirement"),
                 ))
-    covered = {entry.preference_index for entry in proposal.objectives}
+    compiled_intents = {("life_h" if item.metric in LIFE_METRICS else item.metric, item.direction)
+                        for item in objectives.values() if len(cases) == 1 or item.case_aggregation == "WORST_CASE"}
+    compiled = {entry.preference_index for entry in proposal.objectives} | {
+        index for index, (goal, _) in enumerate(goals) if goal in compiled_intents
+    }
+    covered = compiled.copy()
     valid_ids = {constraint.constraint_id for constraint in constraints}
     for treatment in proposal.preference_treatments:
         if treatment.preference_index >= len(brief.preferences):
@@ -634,9 +638,7 @@ def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_
                 raise DesignInputError("Preference treatment must cite compiled constraint IDs")
         elif treatment.constraint_ids:
             raise DesignInputError("Only a constraint treatment may cite constraint IDs")
-        if treatment.kind == "OBJECTIVE" and not any(
-            obj.preference_index == treatment.preference_index for obj in proposal.objectives
-        ):
+        if treatment.kind == "OBJECTIVE" and treatment.preference_index not in compiled:
             raise DesignInputError("Objective treatment must cite a preference with a compiled objective")
         covered.add(treatment.preference_index)
     missing = set(range(len(brief.preferences))) - covered
@@ -644,7 +646,6 @@ def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_
         raise DesignInputError(f"Uncovered user optimization preferences: {sorted(missing)}")
     geometry_variables = {"bore_diameter_mm": ("d_mm",), "outside_diameter_mm": ("D_mm",),
                           "width_mm": ("B_mm",), "envelope_volume_mm3": DIMENSIONS}
-    compiled = {obj.preference_index for obj in proposal.objectives}
     for index, (goal, _) in enumerate(goals):
         if goal is None or index in compiled:
             continue

@@ -228,6 +228,11 @@ def test_semantically_equivalent_objectives_keep_both_sources_in_one_term():
     brief = seed.model_copy(update={"preferences": preferences})
     objectives = compile_task(brief, DesignProposal.model_validate(raw), _OILS).performance_requirements.objectives
     assert len(objectives) == 1 and all(phrase in objectives[0].preference_source for phrase in phrases)
+    raw["objectives"] = raw["objectives"][:1]
+    assert len(compile_task(brief, DesignProposal.model_validate(raw), _OILS).performance_requirements.objectives) == 1
+    raw["objectives"][0].update(aggregation="TARGET_CASE", case_id="speed-12000")
+    with pytest.raises(DesignInputError, match="Uncovered user optimization preferences"):
+        compile_task(brief, DesignProposal.model_validate(raw), _OILS)
 
 
 def test_alias_proxy_never_unlocks_the_user_material():
@@ -431,8 +436,7 @@ def test_fit_requires_traceable_fixed_number_and_nondefault_basis():
                            source=UserSource(turn=2, message="内圈配合量 +20 μm"))
     brief = loaded_brief().model_copy(update={"design_choices": {"inner_fit": fact}})
     draft = proposal(loaded=True)
-    with pytest.raises(DesignInputError, match="Cannot compile user fit"):
-        compile_task(brief, draft, _OILS)
+    assert compile_task(brief, draft, _OILS).route_choices["inner_fit_um"].allowed_values == (20,)
     raw = draft.model_dump(mode="json")
     raw["fit_inputs"] = [{"field": "inner_fit_um", "quote": "+20 μm", "value": 20, "reason": "Fixed signed fit"}]
     task = compile_task(brief, DesignProposal.model_validate(raw), _OILS)
@@ -441,6 +445,17 @@ def test_fit_requires_traceable_fixed_number_and_nondefault_basis():
     changed = draft.routes[0].model_copy(update={"room_temperature_c": 28})
     with pytest.raises(DesignInputError, match="configuration basis"):
         route_config(task, changed, _OILS)
+
+
+def test_short_fit_confirmation_compiles_with_its_question_as_evidence():
+    quote = "可以。"
+    question = "建议内圈过盈0.02毫米，接受吗？"
+    fact = RoutePreference(authority="USER_FIXED", selection="20 μm",
+                           source=UserSource(turn=2, message=quote, quote=quote, context_quote=question))
+    brief = loaded_brief().model_copy(update={"design_choices": {"inner_fit": fact}})
+    task = compile_task(brief, proposal(loaded=True), _OILS)
+    assert task.route_choices["inner_fit_um"].allowed_values == (20,)
+    assert question in task.route_choices["inner_fit_um"].source
 
 
 def test_saved_g02_configuration_basis_response_compiles():

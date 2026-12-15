@@ -44,10 +44,11 @@ from .optimization_engine import OptimizationStage, propose_dgb_geometry
 from .requirement_models import RequirementBrief
 from .robas_dgb_input import _catalog_rows
 
-PROMPT_VERSION = "bearing-design-v5"
+PROMPT_VERSION = "bearing-design-v6"
 _LIMITATIONS = (
     "Prescribed solid temperatures are input assumptions. Whole-bearing steady thermal balance is unverified.",
     "Directory lubricant viscosity supplies enabled cage interfaces. The reference raceway model remains fixed.",
+    "Oil lubrication support does not verify the specified bath, jet or other oil delivery method.",
     "Catalog bulk properties, numerical research checks and coarse samples do not establish service suitability.",
     "A sparse or unsuccessful coarse batch does not establish route infeasibility.",
 )
@@ -76,7 +77,7 @@ Cover every user preference by its zero-based preference_index. Every objective 
 preference_index. Use supported objectives in the direction requested by the user; omit objectives with
 no user preference basis. An explicit objective in the brief must match in metric and direction. Do not
 use a threshold as evidence for optimizing that metric. Honor a single declared goal even if other
-preferences serve as route guidance. Equivalent expressions of the same intent do not add a goal.
+preferences serve as route guidance. One compiled objective covers repeated expressions of the same intent.
 Map explicit compactness to annular envelope
 volume where envelope dimensions can vary. A cited objective covers the preference, so only add preference_treatments for
 other dispositions, such as
@@ -94,11 +95,9 @@ combinations based on this application, not stock routes. Propose 1–4 routes w
 Follow engineering_context, including the effective free_clearance_um interval. DATA support and a study
 window have different meanings. For non-reference unpinned fits, room temperature or support materials,
 include a configuration_basis dictionary keyed by the changed RouteConfig fields with a reason and
-research assumption. If user quotes contain a requirement on fits or assembly temperature, declare
-fit_inputs with field, original quote from that field's source (not its normalized selection), reason, and
-value in μm or °C only for an explicit fixed numerical
-requirement. Leave value null when ambiguous or when conversion cannot be supported. Never infer a
-diametral value from a tolerance class. Explicit fit choices in the brief must be addressed individually.
+research assumption. The program compiles explicit numerical fit and assembly temperature choices from
+the structured brief and their evidence. Use those fixed configuration values without restating fit_inputs.
+Never infer a diametral value from a tolerance class. An ambiguous or unsupported user fit remains unresolved.
 Envelope_study supplies finite research bounds only where delegated or missing an endpoint,
 e.g. {"D_mm":{"lower":80,"upper":100,"source":"specific layout basis and study limitation"}}.
 omega_llm only recommends dimensions and internal Dw_mm, Z, Dpw_mm, fi, fo, free_clearance_um.

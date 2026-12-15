@@ -22,7 +22,14 @@ MATERIAL_CATEGORIES = {
     "高碳铬轴承钢": ("conventional bearing steel",),
     "高温轴承钢": ("high-temperature bearing steel",), "高温钢": ("high-temperature bearing steel",),
 }
-_LUBRICATION = {"oil": ("oil", "oil lubrication", "oil lubricated", "用油润滑", "油润滑方式", "油润滑", "油"),
+MATERIAL_PARTS = {
+    "ball_material": "rec 8.1", "outer_ring_material": "rec 8.2.1", "inner_ring_material": "rec 8.2.2",
+    "shaft_material": "rec 8.3", "housing_material": "rec 8.4", "cage_material": "rec 8.5",
+}
+MATERIAL_FAMILIES = {"100Cr6-IBC": "conventional bearing steel", "M50-VIMVAR-NOMINAL": "high-temperature bearing steel",
+                     "Si3N4-JTEKT": "ceramic", "C45-OVAKO": "structural steel"}
+_LUBRICATION = {"oil": ("oil", "oil lubrication", "oil lubricated", "用油润滑", "油润滑方式", "油润滑", "油",
+                         "油浴润滑", "喷油润滑", "oil bath lubrication", "oil jet lubrication"),
                 "grease": ("grease", "grease lubrication", "脂润滑方式", "脂润滑", "润滑脂", "用脂", "脂")}
 
 
@@ -47,57 +54,19 @@ def material_record(label: str, *, allow_alias: bool) -> tuple[str, str] | None:
     return MATERIAL_ALIASES.get(key) if allow_alias else None
 
 
-def cited_choice(field: str, value: str, quote: str) -> str | None:
-    """Match known catalog spellings without replacing the user's material grade or category."""
-    key, source = label_key(value), label_key(quote)
-    if field == "lubrication_mode":
-        mode = lubrication_mode(value)
-        if mode in _LUBRICATION:
-            forms = tuple(form for form in _LUBRICATION[mode] if len(form) > 1 and form != mode)
-            return mode if source in _LUBRICATION[mode] or any(_label_search(form, source) for form in forms) else None
-    elif field == "lubricant":
-        grade = re.fullmatch(r"(vg|sae|turbine)(\d+(?:w(?:-\d+)?)?)", oil_key(value))
-        if grade:
-            family, number = grade.groups()
-            numeral = r"\s*-\s*".join(number.split("-"))
-            if not re.search(rf"(?<![a-z0-9]){family}\s*{numeral}(?![a-z0-9.]|\s*-\s*\d)", source):
-                return None
-            prefix = {"vg": "VG", "sae": "SAE ", "turbine": "Turbine "}[family]
-            return prefix + number.upper()
-        key = label_key(value).removeprefix("lubricant:").strip()
-    elif field == "materials" or field.endswith("_material"):
-        record = material_record(value, allow_alias=True)
-        if record:
-            name, kind = record
-            forms = [alias for alias, (canonical, relation) in MATERIAL_ALIASES.items()
-                     if canonical == name and (kind != "NOMINAL_PROXY" or relation == kind)]
-            # A proxy name comes from the user's quote, never from a canonicalized proposal.
-            if kind != "NOMINAL_PROXY":
-                forms.append(name.casefold())
-            matches = [item for form in forms if (item := _label_search(form, source))]
-            if matches:
-                matched = r"\s+".join(map(re.escape, max(matches, key=len).split()))
-                original = re.search(matched, unicodedata.normalize("NFKC", quote), re.I)
-                return original.group() if original else max(matches, key=len)
-        family = MATERIAL_CATEGORIES.get(key)
-        if family:
-            # Preserve a more specific description when the category appears inside it, e.g.
-            # 陶瓷 in 氮化硅陶瓷 or 轴承钢 in 高温轴承钢.
-            spans = {form for form in (*MATERIAL_CATEGORIES, *MATERIAL_ALIASES) if _label_search(form, source)}
-            matches = [form for form in spans if MATERIAL_CATEGORIES.get(form) == family]
-            if matches:
-                match = max(matches, key=len)
-                narrower = [form for form in spans if form != match and match in form and source.count(match) == 1]
-                return max(narrower, key=len) if narrower else match
-    if _label_search(key, source):
-        return value.strip()
-    return None
+def material_ids(label: str) -> set[str]:
+    families = MATERIAL_CATEGORIES.get(label_key(label))
+    if families:
+        return {name for name, family in MATERIAL_FAMILIES.items() if family in families}
+    record = material_record(label, allow_alias=True)
+    return {record[0]} if record else set()
 
 
-def _label_search(label: str, source: str) -> str | None:
-    if not label:
-        return None
-    if not label.isascii():
-        return label if label in source else None
-    match = re.search(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])", source)
-    return match.group() if match else None
+def applicable_materials(part: str) -> set[str]:
+    return {name for name, entry in _SOURCED_MATERIALS.items() if MATERIAL_PARTS[part] in entry[0]}
+
+
+def explicit_material_codes(quote: str) -> dict[str, str]:
+    """Recognize catalog codes for contradiction checks, without requiring one in a quote."""
+    codes = re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", unicodedata.normalize("NFKC", quote))
+    return {code: record[0] for code in codes if (record := material_record(code, allow_alias=True))}
