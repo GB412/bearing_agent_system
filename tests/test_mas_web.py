@@ -13,6 +13,7 @@ from test_pr07_mas import case as case
 from bearing_agent_system.mas_cli import add_run_arguments
 from bearing_agent_system.mas_web import MASWebServer, RunOptions, WebTask, _presentation
 from bearing_agent_system.mas_workflow import _case_checks
+from bearing_agent_system.physical_metrics import MetricEvidence
 
 OPTIONS = RunOptions(308, 1, 8, 1, 1, 40)
 
@@ -26,6 +27,24 @@ def test_cli_and_web_share_v3_defaults_and_separate_proposal_budgets():
     assert (coarse.sample_count, coarse.max_proposals, stages.max_evaluations, stages.max_proposals) == (20, 200, 20, 200)
     assert options.max_probes == 1
     assert OPTIONS.controls()[0].max_proposals == 200 and OPTIONS.controls()[1].max_proposals == 8
+
+
+def test_candidate_snapshot_includes_auxiliary_support_metrics(case):
+    make, _, _ = case
+    workflow = make(_Decider({"action": "FINISH"}))
+    workflow.submit(start=True)
+    route = workflow.session.routes["a"]
+    old, = route.evaluations.values()
+    current = old.cases[0]
+    metric = MetricEvidence(value=7.319e6, unit="N/m", status="VALID", use="MODEL_RESEARCH",
+                            source="parsed_results.json:stiffness_sweep[].stiffness_xx",
+                            line=333, aggregation="printed incremental stiffness")
+    with_metric = current.model_copy(update={"metrics": current.metrics | {"axial_stiffness_n_m": metric}})
+    route.evaluations[old.candidate_id] = old.model_copy(update={"cases": (with_metric, *old.cases[1:])})
+    point, = _presentation(workflow)["candidate_points"]
+    shown = point["cases"][0]["metrics"]["axial_stiffness_n_m"]
+    assert shown == {"value": 7.319e6, "unit": "N/m", "status": "VALID", "source": metric.source, "line": 333}
+    assert [item["objective"]["metric"] for item in point["objectives"]] == [obj.objective.metric for obj in old.objectives]
 
 
 @contextmanager

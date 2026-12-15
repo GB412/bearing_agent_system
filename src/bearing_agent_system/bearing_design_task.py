@@ -32,7 +32,15 @@ from .design_task import (
 )
 from .dgb_geometry import C0_BORE_LIMITS_MM, CAGE_POCKET_EDGE_ALLOWANCE_MM
 from .requirement_agent import _numbers, fit_measurement
-from .requirement_models import Dimension, ObjectivePreference, RequirementBrief, UserSource
+from .requirement_models import (
+    Dimension,
+    DisplacementLimit,
+    DisplacementMetric,
+    ObjectivePreference,
+    RequirementBrief,
+    StiffnessMetric,
+    UserSource,
+)
 from .robas_dgb_input import _SOURCED_MATERIALS
 from .route_choice_values import (
     MATERIAL_CATEGORIES,
@@ -58,8 +66,9 @@ REFERENCE_PROFILE = "PR-02 common-geometry Windows RoBAS research profile"
 LIFE_METRICS = tuple(f"life_{model}_{method}_h" for model in ("current_lp", "gz")
                      for method in ("basic", "tallian", "stle"))
 _GEOMETRY_OBJECTIVES = ("bore_diameter_mm", "outside_diameter_mm", "width_mm", "envelope_volume_mm3")
+_SUPPORT_OBJECTIVES = (*get_args(StiffnessMetric), *get_args(DisplacementMetric))
 RESEARCH_OBJECTIVES = ("power_loss_w", "peak_contact_stress_mpa", "peak_local_film_temperature_c",
-                       "working_clearance_m", *LIFE_METRICS)
+                       "working_clearance_m", *LIFE_METRICS, *_SUPPORT_OBJECTIVES)
 
 
 class DesignInputError(ValueError):
@@ -557,6 +566,9 @@ def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_
             raise DesignInputError("Objective does not cite an original preference")
         expected, negated = goals[candidate.preference_index]
         intent = ("life_h" if metric in LIFE_METRICS else metric, candidate.direction)
+        if metric in _SUPPORT_OBJECTIVES and not isinstance(brief.preferences[candidate.preference_index],
+                                                            ObjectivePreference):
+            raise DesignInputError(f"Objective {metric} requires an explicit user objective")
         if negated or (expected is not None and intent != expected):
             raise DesignInputError(f"Objective {metric} {candidate.direction} conflicts with user preference "
                                    f"{candidate.preference_index}: {brief.preferences[candidate.preference_index].text}")
@@ -593,6 +605,9 @@ def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_
         "bearing_temperature_limit_c": ("steady_bearing_temperature_c", "degC", "degC", 1, False),
         "min_film_thickness_mm": ("min_film_thickness_mm", "mm", "mm", 1, False),
         "load_capacity_n": ("load_capacity_n", "N", "N", 1, False),
+        **{name: (name, "N/m", "N/m", 1, True) for name in get_args(StiffnessMetric)},
+        **{name: (name.removesuffix("_mm") + "_m", "mm", "m", 0.001, True)
+           for name in get_args(DisplacementLimit)},
     }
     constraints = []
     # The model never decides whether to include a user's hard requirement.

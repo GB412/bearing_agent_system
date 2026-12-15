@@ -210,7 +210,8 @@ def _run_case(problem: RouteOptimizationProblem, candidate: CandidateParameters,
     valid = run["process_exit_code"] == 0 and run["output_validity"] == "VALID_CORE"
     if valid:
         parsed = json.loads((Path(run["run_directory"]) / "parsed_results.json").read_bytes())
-        metrics = base_metrics | robas_metrics(parsed)
+        metrics = base_metrics | robas_metrics(parsed, outer_speed_rpm=case.outer_speed_rpm,
+                                              inner_speed_rpm=case.inner_speed_rpm)
     return CaseEvaluation(
         case_id=case.case_id, state="EVALUATED" if valid else "INVALID",
         reason=None if valid else run.get("reason", run["status"]), metrics=metrics,

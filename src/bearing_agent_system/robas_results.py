@@ -295,7 +295,13 @@ def _model_tables(lines):
 
 
 def _sweep(lines: list[str]) -> list[dict]:
-    header = _header(lines, "Race Angular Velocities Relative Race Displacements Stiffness Stiffness Stiffness")
+    heading = "Race Angular Velocities Relative Race Displacements Stiffness Stiffness Stiffness"
+    headers = [i for i, line in enumerate(lines) if " ".join(line.split()) == heading]
+    if not headers:
+        return []
+    if len(headers) != 1:
+        raise ResultParseError("OUT.txt", "ambiguous stiffness sweep tables")
+    header = headers[0]
     if [line.split() for line in lines[header + 1:header + 3]] != [
         ["Outer", "Inner", "x", "y", "z", "XX", "YY", "ZZ"],
         ["(rpm)"] * 2 + ["(m)"] * 3 + ["(n/m)"] * 3,
@@ -478,6 +484,10 @@ def parse_static_results(
         evidence.extend(_nonfinite(_lines(_decode(final, "a0_Final")), "a0_Final"))
     contacts = _contacts(lines, count)
     sections, elements = _additional_results(lines, contacts, count)
+    try:
+        sweep = {"stiffness_sweep": _sweep(lines)}
+    except ResultParseError as exc:
+        sweep = {"stiffness_sweep": [], "stiffness_sweep_error": str(exc)}
     summary = {
         "total_power_loss": _scalar(lines, "Total Power Loss", "W", "W"),
         "internal_clearance": _scalar(lines, "Internal Clearance", "m", "m"),
@@ -497,7 +507,7 @@ def parse_static_results(
             else {"status": "HASH_VERIFIED", "evidence": "PROBE_REPORT_SHA256"}
         ),
         "output_status": "PARSED_SUPPORTED_SECTIONS", "rolling_element_count": count,
-        "contacts": contacts, "stiffness_sweep": _sweep(lines), "summary": summary,
+        "contacts": contacts, **sweep, "summary": summary,
         "additional_sections": sections, "rolling_elements": elements,
         "model_tables": _model_tables(lines),
         "raw_report": {"file": "OUT.txt", "line": report_start + 1,

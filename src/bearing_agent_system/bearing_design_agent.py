@@ -44,7 +44,7 @@ from .optimization_engine import OptimizationStage, propose_dgb_geometry
 from .requirement_models import RequirementBrief
 from .robas_dgb_input import _catalog_rows
 
-PROMPT_VERSION = "bearing-design-v6"
+PROMPT_VERSION = "bearing-design-v7"
 _LIMITATIONS = (
     "Prescribed solid temperatures are input assumptions. Whole-bearing steady thermal balance is unverified.",
     "Directory lubricant viscosity supplies enabled cage interfaces. The reference raceway model remains fixed.",
@@ -75,8 +75,10 @@ prescribed a solid reference it controls. Without temperature evidence, declare 
 reference and its limitations. Do not infer steady bearing temperature.
 Cover every user preference by its zero-based preference_index. Every objective must cite a valid integer
 preference_index. Use supported objectives in the direction requested by the user; omit objectives with
-no user preference basis. An explicit objective in the brief must match in metric and direction. Do not
-use a threshold as evidence for optimizing that metric. Honor a single declared goal even if other
+no user preference basis. An explicit objective in the brief must match in metric and direction.
+Stiffness and absolute relative race displacement remain auxiliary unless explicitly specified by the user.
+Do not assign thresholds or objectives to them from the application alone. Keep the Y and Z terms separate.
+Do not use a threshold as evidence for optimizing that metric. Honor a single declared goal even if other
 preferences serve as route guidance. One compiled objective covers repeated expressions of the same intent.
 Map explicit compactness to annular envelope
 volume where envelope dimensions can vary. A cited objective covers the preference, so only add preference_treatments for

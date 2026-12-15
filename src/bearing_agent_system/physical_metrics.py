@@ -1,5 +1,6 @@
 """Decision-facing observations backed by the existing RoBAS parser."""
 
+from decimal import Decimal, InvalidOperation
 from math import isfinite, pi
 from typing import Literal
 
@@ -7,6 +8,15 @@ from .design_task import Number, Role, TaskModel
 from .dgb_geometry import DerivedDGBGeometry
 
 Use = Literal["GEOMETRY", "MODEL_RESEARCH", "DIAGNOSTIC", "UNVERIFIED"]
+
+SUPPORT_METRICS = {
+    "axial_stiffness_n_m": ("stiffness_xx", "N/m"),
+    "radial_stiffness_y_n_m": ("stiffness_yy", "N/m"),
+    "radial_stiffness_z_n_m": ("stiffness_zz", "N/m"),
+    "axial_relative_displacement_abs_m": ("displacement_x", "m"),
+    "radial_relative_displacement_y_abs_m": ("displacement_y", "m"),
+    "radial_relative_displacement_z_abs_m": ("displacement_z", "m"),
+}
 
 
 class MetricEvidence(TaskModel):
@@ -95,7 +105,52 @@ def _contact_extreme(parsed: dict, field: str, unit: str, use: Use, limitation: 
     return max(evidence, key=lambda obs: obs.value)
 
 
-def robas_metrics(parsed: dict) -> dict[str, MetricEvidence]:
+def _matches_speed(item: dict, rpm: float) -> bool:
+    value = item.get("value")
+    if item.get("status") != "VALID" or item.get("unit") != "rpm" or type(value) not in (float, int):
+        return False
+    if value == rpm:
+        return True
+    # A scientific-notation token preserves the final printed digit. Reject ties and nonzero
+    # inputs against printed zero, which has no applicable relative rounding interval.
+    raw = item.get("raw", "")
+    if not value or not isfinite(value) or not isinstance(raw, str) or "e" not in raw.lower():
+        return False
+    try:
+        printed = Decimal(raw)
+        return (float(printed) == value and abs(Decimal(str(rpm)) - printed)
+                < Decimal(1).scaleb(printed.as_tuple().exponent) / 2)
+    except (InvalidOperation, ValueError):
+        return False
+
+
+def _support_metrics(parsed: dict, outer_rpm: float, inner_rpm: float) -> dict[str, MetricEvidence]:
+    rows = parsed.get("stiffness_sweep", ())
+    matches = [row for row in rows if _matches_speed(row.get("outer_speed", {}), outer_rpm)
+               and _matches_speed(row.get("inner_speed", {}), inner_rpm)]
+    row = matches[0] if len(matches) == 1 else {}
+    status = "AMBIGUOUS_SPEED" if matches else "NO_SPEED_MATCH" if rows else "NOT_REPORTED"
+    limitation = parsed.get("stiffness_sweep_error")
+    if limitation:
+        status = "INVALID_SWEEP"
+    else:
+        limitation = "RoBAS quasi-static bearing result; convergence and rotor-system response unverified"
+    result = {}
+    for name, (field, unit) in SUPPORT_METRICS.items():
+        absolute = unit == "m"
+        value = _metric(
+            row.get(field, {}) if row else {"status": status}, source=f"stiffness_sweep[].{field}",
+            unit=unit, use="MODEL_RESEARCH", line=row.get("line"), limitation=limitation,
+            aggregation=("absolute relative race displacement component" if absolute else "printed incremental stiffness"),
+        )
+        if absolute and value.value is not None:
+            value = value.model_copy(update={"value": abs(value.value)})
+        result[name] = value
+    return result
+
+
+def robas_metrics(parsed: dict, *, outer_speed_rpm: float | None = None,
+                  inner_speed_rpm: float | None = None) -> dict[str, MetricEvidence]:
     """Expose decision observations with original parsed rows still available by reference."""
     summary = parsed["summary"]
     convergence = "RoBAS 8.11 quasi-static numerical output; convergence and physical calibration unverified"
@@ -169,4 +224,6 @@ def robas_metrics(parsed: dict) -> dict[str, MetricEvidence]:
                 aggregation=f"printed bearing life, {model}, {method}",
                 limitation="Built-in fatigue model, material and operating applicability unverified",
             )
+    if outer_speed_rpm is not None and inner_speed_rpm is not None:
+        metrics.update(_support_metrics(parsed, outer_speed_rpm, inner_speed_rpm))
     return metrics

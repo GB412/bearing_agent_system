@@ -9,7 +9,18 @@ const evaluationGroups = {
   FULLY_VERIFIED_FEASIBLE: "任务模型内通过", CONDITIONALLY_FEASIBLE: "条件可行",
   INFEASIBLE: "约束未达标", CALCULATION_INVALID: "计算异常", OBJECTIVES_UNAVAILABLE: "目标不可用",
 };
+const supportMetrics = {
+  axial_stiffness_n_m: ["轴向刚度 Kxx", "MN/m", 1e-6],
+  radial_stiffness_y_n_m: ["Y 向径向刚度 Kyy", "MN/m", 1e-6],
+  radial_stiffness_z_n_m: ["Z 向径向刚度 Kzz（载荷方向）", "MN/m", 1e-6],
+  axial_relative_displacement_abs_m: ["轴向相对位移 |Δx|", "μm", 1e6],
+  radial_relative_displacement_y_abs_m: ["Y 向径向相对位移 |Δy|", "μm", 1e6],
+  radial_relative_displacement_z_abs_m: ["Z 向径向相对位移 |Δz|", "μm", 1e6],
+};
+const supportStatus = {VALID: "有效", NOT_REPORTED: "未报告", NO_SPEED_MATCH: "无匹配转速",
+  AMBIGUOUS_SPEED: "转速行不唯一", INVALID_SWEEP: "扫速表无效", INVALID: "数值无效", UNEXPECTED_UNIT: "单位不符"};
 const knownMetrics = {
+  ...supportMetrics,
   envelope_volume_mm3: ["环形包络体积", "cm³", .001], power_loss_w: ["功耗", "W", 1],
   life_current_lp_basic_h: ["基本寿命 · Current LP", "h", 1], life_gz_basic_h: ["基本寿命 · GZ", "h", 1],
   peak_contact_stress_mpa: ["峰值接触应力", "MPa", 1], working_clearance_m: ["工作游隙", "μm", 1e6],
@@ -420,9 +431,17 @@ function candidateDetails(row, report) {
       ["求解收敛", statuses[current.convergence_status] || current.convergence_status || "未记录"],
       ["输出有效性", current.output_validity || current.state],
     ]));
-    const pairs = Object.entries(object(current.metrics)).filter(([name]) => knownMetrics[name] || name.startsWith("life_"));
+    const metrics = object(current.metrics);
+    const pairs = Object.entries(metrics).filter(([name]) =>
+      !supportMetrics[name] && (knownMetrics[name] || name.startsWith("life_")));
     if (pairs.length) card.append(facts(pairs.map(([name, value]) => [metricInfo(name, value.unit)[0],
       Number.isFinite(value.value) ? metricText(name, value.value, value.unit) : statuses[value.status] || value.status])));
+    card.append(element("h4", "刚度与套圈相对位移"), facts(Object.entries(supportMetrics).map(([name, [label, unit]]) => {
+      const observation = metrics[name];
+      return [label, Number.isFinite(observation?.value)
+        ? `${metricText(name, observation.value, observation.unit)} · ${supportStatus[observation.status] || observation.status}`
+        : `— ${unit} · ${supportStatus[observation?.status] || observation?.status || "未记录"}`];
+    })));
     if (current.reason) card.append(element("p", current.reason, "muted"));
     card.append(dataDisclosure("查看原始证据引用", current));
     panel.append(card);

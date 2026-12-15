@@ -18,9 +18,15 @@ ChoiceField = Literal[
     "shaft_material", "housing_material", "materials", "lubrication_mode", "lubricant",
     "internal_geometry", "reference_temperature", "inner_fit", "outer_fit", "assembly_temperature",
 ]
+StiffnessMetric = Literal["axial_stiffness_n_m", "radial_stiffness_y_n_m", "radial_stiffness_z_n_m"]
+DisplacementMetric = Literal["axial_relative_displacement_abs_m", "radial_relative_displacement_y_abs_m",
+                             "radial_relative_displacement_z_abs_m"]
+DisplacementLimit = Literal["axial_relative_displacement_abs_mm", "radial_relative_displacement_y_abs_mm",
+                            "radial_relative_displacement_z_abs_mm"]
 RequirementMetric = Literal[
     "life_h", "power_loss_w", "peak_contact_stress_mpa", "bearing_temperature_limit_c",
     "min_film_thickness_mm", "working_clearance_mm", "load_capacity_n",
+    StiffnessMetric, DisplacementLimit,
 ]
 
 
@@ -41,7 +47,7 @@ class ObjectiveIntent(TaskModel):
 
     metric: Literal["power_loss_w", "envelope_volume_mm3", "bore_diameter_mm", "outside_diameter_mm",
                     "width_mm", "life_h", "peak_contact_stress_mpa", "peak_local_film_temperature_c",
-                    "working_clearance_m"]
+                    "working_clearance_m", StiffnessMetric, DisplacementMetric]
     direction: Literal["MIN", "MAX"]
 
 

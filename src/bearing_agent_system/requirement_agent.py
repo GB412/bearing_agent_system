@@ -12,6 +12,7 @@ from .requirement_models import (
     ChoiceField,
     Clarification,
     Dimension,
+    DisplacementLimit,
     EditRef,
     InternalField,
     NumericFact,
@@ -28,6 +29,7 @@ from .requirement_models import (
     RoutePreference,
     SizeRequirement,
     Statement,
+    StiffnessMetric,
     TurnDraft,
     UserSource,
 )
@@ -51,7 +53,12 @@ _LOADS = ("radial_load_n", "axial_load_n")
 _FIXED_REFERENCE = "requested_reference_temperature_c"
 _THERMAL = ("ambient_temperature_c", "oil_inlet_temperature_c",
             "bearing_temperature_c", _FIXED_REFERENCE)
-_METRIC_UNITS = dict(zip(_METRICS, ("h", "W", "MPa", "degC", "mm", "mm", "N"), strict=True))
+_METRIC_UNITS = {
+    "life_h": "h", "power_loss_w": "W", "peak_contact_stress_mpa": "MPa",
+    "bearing_temperature_limit_c": "degC", "min_film_thickness_mm": "mm",
+    "working_clearance_mm": "mm", "load_capacity_n": "N",
+    **dict.fromkeys(get_args(StiffnessMetric), "N/m"), **dict.fromkeys(get_args(DisplacementLimit), "mm"),
+}
 _KEY_FIELDS = (*_DIMS, *_OPERATING, *_METRICS, *_CHOICES, *_INTERNAL, "application", "preference")
 _ALIASES = {
     unit: unicodedata.normalize("NFKC", unit) for group in UNIT_FACTORS.values() for unit in group
@@ -77,9 +84,14 @@ _LABELS = {
     "inner_ring_material": "内圈材料", "outer_ring_material": "外圈材料", "ball_material": "滚动体材料",
     "lubrication_mode": "润滑方式", "lubricant": "润滑油牌号", "cage_material": "保持架材料",
     "inner_fit": "内圈配合", "outer_fit": "外圈配合", "assembly_temperature": "装配基准温度",
+    "axial_stiffness_n_m": "轴向刚度", "radial_stiffness_y_n_m": "Y 向径向刚度",
+    "radial_stiffness_z_n_m": "Z 向径向刚度",
+    "axial_relative_displacement_abs_mm": "轴向套圈相对位移绝对值",
+    "radial_relative_displacement_y_abs_mm": "Y 向套圈相对位移绝对值",
+    "radial_relative_displacement_z_abs_mm": "Z 向套圈相对位移绝对值",
     _FIXED_REFERENCE: "给定套圈参考温度", "reference_temperature": "参考温度的设计委托",
 }
-PROMPT_VERSION = "requirement-v16"
+PROMPT_VERSION = "requirement-v17"
 _SYSTEM = """你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
 JSON 使用 edits 数组、questions 数组（最多两个，按重要性排序）及 reply 字符串。
 对于明确提出优化方向且有对应指标的 preference，在保留用户原话的同时可加
@@ -87,6 +99,12 @@ objective={"metric":"power_loss_w","direction":"MIN"}。仅在用户明确要求
 用户明确限定正式优化目标的数量或范围时，其他背景期望保留为定性偏好。
 支持 power_loss_w、envelope_volume_mm3、bore_diameter_mm、outside_diameter_mm、width_mm、life_h、
 peak_contact_stress_mpa、peak_local_film_temperature_c、working_clearance_m。
+另外支持刚度目标 axial_stiffness_n_m、radial_stiffness_y_n_m、radial_stiffness_z_n_m，以及位移绝对值目标
+axial_relative_displacement_abs_m、radial_relative_displacement_y_abs_m、radial_relative_displacement_z_abs_m。
+刚度下限使用同名字段和刚度单位。位移上限使用上述位移字段的 _mm 结尾，引用实际长度单位。当前 X 为轴向，
+Y、Z 为两个独立径向方向，Z 为载荷方向。用户明确指沿径向载荷时用 Z；涉及硬要求且径向方向或口径有歧义时澄清。
+位移指标只支持套圈相对位移分量的绝对值；有符号或合位移要求、整机转子位移、轴向窜动间隙等需澄清，不能代入。
+未给定时不设门槛或目标。
 门槛、否定偏好、定性偏好不可标为优化目标。不要选寿命模型、权重或工况聚合。
 离散选项的 text/options 写工程语义，允许原词或等义标准值。油浴、喷油或其他供油描述归为 oil 时，
 保留含实际供油要求的 quote。材料保留用户指定的牌号或类别；不得把类别缩成一种牌号，或把通用牌号写成用户指定供应商。

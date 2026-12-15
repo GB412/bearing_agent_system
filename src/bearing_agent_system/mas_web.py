@@ -16,6 +16,7 @@ from .engineering_evaluation import PhysicalRunSettings
 from .llm_client import make_deepseek_model
 from .mas_cli import add_run_arguments, build_workflow, run_controls
 from .mas_workflow import _case_checks
+from .physical_metrics import SUPPORT_METRICS
 
 _ASSETS = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
            "/app.js": ("app.js", "text/javascript")}
@@ -24,7 +25,7 @@ _RESULT_EVENTS = {"design_completed", "design_blocked", "search_completed", "dia
                   "route_activated", "waiting", "finished", "task_superseded"}
 _METRICS = {"power_loss_w", "working_clearance_m", "peak_contact_stress_mpa",
             "peak_local_film_temperature_c", "steady_bearing_temperature_c", "inner_groove_wall_mm",
-            "outer_groove_wall_mm", "inner_groove_wall_ratio", "outer_groove_wall_ratio"}
+            "outer_groove_wall_mm", "inner_groove_wall_ratio", "outer_groove_wall_ratio", *SUPPORT_METRICS}
 
 
 @dataclass(frozen=True)
@@ -82,7 +83,7 @@ def _presentation(workflow, report=None):
                 "convergence_status", "run_directory", "cache_status",
             }
             cases = [case.model_dump(mode="json", include=fields) | {
-                "metrics": {name: value.model_dump(mode="json", include={"value", "unit", "status", "source"})
+                "metrics": {name: value.model_dump(mode="json", include={"value", "unit", "status", "source", "line"})
                             for name, value in case.metrics.items()
                             if name in metrics},
             } for case in row.cases]

@@ -51,6 +51,8 @@ unverified requirements. Distinguish facts from possible mechanisms and state un
 Use VIOLATION only for an explicit FAIL check or geometry error in cited evidence. An adverse reading without a
 corresponding violated threshold belongs to PERFORMANCE. A geometry check can be verified independently of RoBAS.
 Where supported, compare the same metric across cases or controlled candidates; identify co-varying inputs.
+When relevant, use the matched-axis bearing stiffness, absolute relative race displacement and working clearance
+to compare compromises. These observations do not establish rotor-system motion or vibration.
 Do not infer engineering approval, actual convergence, a complete power decomposition or physical causality.
 A negative working clearance alone does not prove seizure. Invalid execution does not prove infeasibility.
 Use the declared fatigue model; do not fill missing readings or replace unverified steady temperature with film temperature.

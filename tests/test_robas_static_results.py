@@ -122,6 +122,21 @@ def test_parses_units_rounding_and_keeps_execution_independent(run):
     assert result["summary"]["internal_clearance"]["value"] == -2.4e-5
 
 
+@pytest.mark.parametrize(("old", "new", "invalid"), [
+    ("Race Angular Velocities Relative Race Displacements Stiffness Stiffness Stiffness",
+     "Other output", False),
+    ("(rpm) (rpm) (m) (m) (m) (n/m) (n/m) (n/m)", "(rpm) (rpm) (mm) (m) (m) (n/m) (n/m) (n/m)", True),
+    ("3E+7 4E+7 5E+7", "bad 4E+7 5E+7", True),
+])
+def test_optional_stiffness_table_does_not_hide_core_evidence(run, old, new, invalid):
+    _replace_out(run, old, new)
+    result = parse_static_results(run, family="ball")
+    assert result["stiffness_sweep"] == []
+    assert ("stiffness_sweep_error" in result) is invalid
+    assert result["summary"]["total_power_loss"]["value"] == 95
+    assert result["contacts"][0]["outer"]["load"]["value"] == 126
+
+
 @pytest.mark.parametrize(("executed", "code", "probe_status", "expected"), [
     (True, 0, "OUTPUT_PRESENT_UNPARSED_NOT_CONVERGENCE_PROOF", "EXITED_ZERO"),
     (True, 0, "OUTPUT_ABSENT_OR_INVALID", "EXITED_ZERO"),

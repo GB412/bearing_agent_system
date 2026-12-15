@@ -1,6 +1,7 @@
 import json
 from itertools import product
 from math import pi
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -18,7 +19,7 @@ from bearing_agent_system.design_space import (
 from bearing_agent_system.design_task import CandidateParameters, DesignTaskBrief, Interval
 from bearing_agent_system.dgb_geometry import DGBGeometryError, derive_dgb_geometry
 from bearing_agent_system.lubrication import viscosity_ratio
-from bearing_agent_system.physical_metrics import robas_metrics
+from bearing_agent_system.physical_metrics import SUPPORT_METRICS, robas_metrics
 from bearing_agent_system.robas_dgb_input import supports_dgb_data_geometry
 from examples.pr02_engineering_acceptance import gearbox_task, route_problem
 
@@ -403,6 +404,100 @@ def test_life_extraction_keeps_the_named_model_and_drops_unusable_numbers():
     assert metrics["life_gz_tallian_h"].value is None
     assert metrics["life_current_lp_stle_h"].value is None
     assert metrics["life_original_lp_basic_h"].use == "DIAGNOSTIC"
+
+
+def _sweep_row(outer, inner):
+    return {"line": 333, **{
+        name: {"value": value, "unit": unit, "status": "VALID"}
+        for name, value, unit in (
+            ("outer_speed", outer, "rpm"), ("inner_speed", inner, "rpm"),
+            ("stiffness_xx", 7.319e6, "N/m"), ("stiffness_yy", 358.2e6, "N/m"),
+            ("stiffness_zz", 249.5e6, "N/m"), ("displacement_x", -164.4e-6, "m"),
+            ("displacement_y", 0, "m"), ("displacement_z", 10.28e-6, "m"),
+        )
+    }}
+
+
+def test_support_metrics_keep_the_axes_and_validate_each_component():
+    row = _sweep_row(0, 8000)
+    row["inner_speed"]["raw"] = "8.000E+03"
+    parsed = _observations(14.33, 1117) | {"stiffness_sweep": [_sweep_row(300, 8000), row]}
+    values = robas_metrics(parsed, outer_speed_rpm=0, inner_speed_rpm=8000.4)
+    assert [values[k].value for k in SUPPORT_METRICS] == [7.319e6, 358.2e6, 249.5e6, 164.4e-6, 0, 10.28e-6]
+    assert all(values[k].line == 333 and values[k].use == "MODEL_RESEARCH" for k in SUPPORT_METRICS)
+    row["stiffness_yy"]["unit"] = "N/mm"
+    row["stiffness_zz"]["value"] = float("inf")
+    del row["displacement_z"]
+    values = robas_metrics(parsed, outer_speed_rpm=0, inner_speed_rpm=8000)
+    for key, status in {
+        "radial_stiffness_y_n_m": "UNEXPECTED_UNIT",
+        "radial_stiffness_z_n_m": "INVALID",
+        "radial_relative_displacement_z_abs_m": "NOT_REPORTED",
+    }.items():
+        assert values[key].status == status
+        assert values[key].value is None
+    assert values["axial_stiffness_n_m"].value == 7.319e6
+
+
+@pytest.mark.parametrize(("rows", "error", "outer", "inner", "status"), [
+    ([], None, 0, 8000, "NOT_REPORTED"),
+    ([], "corrupt table", 0, 8000, "INVALID_SWEEP"),
+    ([(0, 11000)], None, 0, 8000, "NO_SPEED_MATCH"),
+    ([(300, 8000)], None, 0, 8000, "NO_SPEED_MATCH"),
+    ([(0, 8000)], None, 0, 8000.5, "NO_SPEED_MATCH"),
+    ([(0, 8000), (0, 8000)], None, 0, 8000, "AMBIGUOUS_SPEED"),
+])
+def test_missing_or_unmatched_support_is_never_replaced_with_zero(rows, error, outer, inner, status):
+    sweep = [_sweep_row(*pair) for pair in rows]
+    for row in sweep:
+        row["inner_speed"]["raw"] = f"{row['inner_speed']['value']:.3E}"
+    parsed = _observations(14.33, 1117) | {"stiffness_sweep": sweep, "stiffness_sweep_error": error}
+    values = robas_metrics(parsed, outer_speed_rpm=outer, inner_speed_rpm=inner)
+    assert all(values[k].value is None and values[k].status == status for k in SUPPORT_METRICS)
+    assert values["power_loss_w"].value == 14.33
+
+
+def test_support_evidence_participates_only_when_requested(sample_solver, monkeypatch):
+    settings, _ = sample_solver
+    original = evaluation.evaluate_dgb_point
+    candidate = _geometry(109, 26, 22, 74)
+    power = _number_objective("power_loss_w", "MIN", "WORST_CASE")
+
+    def with_sweep(*, point, **kwargs):
+        result = original(point=point, **kwargs)
+        path = Path(result["run_directory"]) / "parsed_results.json"
+        parsed = json.loads(path.read_bytes())
+        parsed["stiffness_sweep"] = [_sweep_row(0, point.inner_speed_rpm)] if point.inner_speed_rpm == 6000 else []
+        path.write_text(json.dumps(parsed), encoding="utf-8")
+        return result
+
+    old = route_problem(_task(objectives=[power], constraints=[]), "all-steel")
+    baseline = evaluation.evaluate_candidate(old, candidate, settings)
+    monkeypatch.setattr(evaluation, "evaluate_dgb_point", with_sweep)
+    unchanged = evaluation.evaluate_candidate(old, candidate, settings)
+    assert unchanged.qualification == baseline.qualification == "FULLY_VERIFIED_FEASIBLE"
+    assert unchanged.objectives == baseline.objectives and unchanged.check_states == baseline.check_states
+
+    displacement = "axial_relative_displacement_abs_m"
+    limit = _research_limit(displacement, "m", "<=", 0.0002)
+    result = evaluation.evaluate_candidate(route_problem(_task(objectives=[power], constraints=[limit]), "all-steel"),
+                                           candidate, settings)
+    assert result.cases[0].checks[0].state == "PASS" and result.check_states[displacement] == "UNVERIFIED"
+    assert result.qualification == "CONDITIONALLY_FEASIBLE"
+    limit.update(threshold=0.0001)
+    result = evaluation.evaluate_candidate(route_problem(_task(objectives=[power], constraints=[limit]), "all-steel"),
+                                           candidate, settings)
+    assert result.check_states[displacement] == "FAIL" and result.qualification == "INFEASIBLE"
+
+    stiffness = _number_objective("axial_stiffness_n_m", "MAX", "TARGET_CASE", target_case_id="nominal")
+    result = evaluation.evaluate_candidate(route_problem(_task(objectives=[stiffness], constraints=[]), "all-steel"),
+                                           candidate, settings)
+    assert result.objectives[0].value == 7.319e6
+    assert evaluation.pareto_fronts((result,))["FULLY_VERIFIED_FEASIBLE"] == (result.candidate_id,)
+    stiffness.update(case_aggregation="WORST_CASE", target_case_id=None)
+    result = evaluation.evaluate_candidate(route_problem(_task(objectives=[stiffness], constraints=[]), "all-steel"),
+                                           candidate, settings)
+    assert result.qualification == "OBJECTIVES_UNAVAILABLE" and result.objectives[0].value is None
 
 
 def test_aggregation_and_objective_coverage(sample_solver):

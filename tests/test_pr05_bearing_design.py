@@ -95,6 +95,36 @@ def _preference(text):
     return Statement(text=text, source=UserSource(turn=2, quote=text, message=text))
 
 
+def test_user_support_limits_and_goals_use_the_existing_compiler():
+    displacement = "axial_relative_displacement_abs_mm"
+    stiffness = "radial_stiffness_z_n_m"
+    goal = "尽量提高沿径向载荷方向的刚度"
+    clauses = ("内外圈轴向相对位移不超过100 μm", "沿径向载荷方向的刚度不低于200 kN/mm", goal)
+    edits = [
+        {"field": displacement, "authority": "USER_BOUNDED", "upper": 100, "unit": "μm", "quote": clauses[0]},
+        {"field": stiffness, "authority": "USER_BOUNDED", "lower": 200, "unit": "kN/mm", "quote": clauses[1]},
+        {"field": "preference", "text": goal, "objective": {"metric": stiffness, "direction": "MAX"}, "quote": goal},
+    ]
+    draft_result = SimpleNamespace(content=json.dumps({"edits": edits}), usage_metadata={})
+    model = SimpleNamespace(bind=lambda **kwargs: SimpleNamespace(invoke=lambda messages: draft_result))
+    agent = RequirementAgent(model)
+    agent.brief = loaded_brief().model_copy(update={"preferences": (), "quantitative_requirements": ()})
+    turn = agent.respond("。".join(clauses))
+    assert not turn.rejected and turn.ready_for_design
+    draft = proposal(loaded=True).model_dump(mode="json")
+    draft["objectives"][0].update(metric=stiffness, direction="MAX")
+    task = compile_task(turn.brief, DesignProposal.model_validate(draft), _OILS)
+    performance = task.performance_requirements
+    assert [(term.metric, term.direction, term.scope) for term in performance.objectives] == [(stiffness, "MAX", "RESEARCH")]
+    assert [(c.metric, c.unit, c.operator, c.threshold, c.scope) for c in performance.constraints] == [
+        ("axial_relative_displacement_abs_m", "m", "<=", pytest.approx(1e-4), "RESEARCH"),
+        (stiffness, "N/m", ">=", 2e8, "RESEARCH"),
+    ]
+    qualitative = turn.brief.model_copy(update={"preferences": (_preference("关注轴系支承"),)})
+    with pytest.raises(DesignInputError, match="requires an explicit user objective"):
+        compile_task(qualitative, DesignProposal.model_validate(draft), _OILS)
+
+
 def test_user_goal_binding_enforces_separate_life_floor_power_and_volume(tmp_path, monkeypatch):
     seed = gearbox_brief()
     floor = seed.quantitative_requirements[0].model_copy(update={"limit": seed.quantitative_requirements[0].limit.model_copy(
