@@ -256,13 +256,20 @@ def verify_candidate_evidence(candidate: CandidateVerificationResult, problem: R
 
 def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidateParameters,
                        settings: PhysicalRunSettings, *,
-                       full_evidence: bool = False) -> CandidateVerificationResult:
+                       full_evidence: bool = False,
+                       prior: CandidateVerificationResult | None = None) -> CandidateVerificationResult:
     """Evaluate a candidate. Research thresholds never certify physical performance."""
     problem.check_consistency()
     task = problem.task
     requirements = task.performance_requirements
     route = problem.route
     candidate_id = candidate_identity(route, candidate)
+    prior_cases = {}
+    if prior is not None:
+        verify_candidate_evidence(prior, problem, settings)
+        if not full_evidence or prior.candidate_id != candidate_id or prior.geometry_error:
+            raise ValueError("Case completion requires the same candidate with valid geometry")
+        prior_cases = {c.case_id: c for c in prior.cases if c.state == "EVALUATED"}
     signature = task_signature(task)
     evaluation_id = _signature({"candidate_id": candidate_id, "task_signature": signature})
     try:
@@ -281,6 +288,9 @@ def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidatePa
         if stop_reason is not None:
             result = CaseEvaluation(case_id=case.case_id, state="SKIPPED", reason=stop_reason,
                                     checks=_checks(specs, {}, stop_reason), metrics={})
+        elif case.case_id in prior_cases:
+            # Retain solver provenance, but do not charge the original launch or cache lookup twice.
+            result = prior_cases[case.case_id].model_copy(update={"solver_launched": False, "cache_status": "REUSED"})
         elif not full_evidence and any(check.state == "FAIL" for check in prechecks):
             result = CaseEvaluation(case_id=case.case_id, state="SKIPPED", metrics=base_metrics,
                                     checks=prechecks, reason="Failed a geometric threshold")
@@ -383,6 +393,35 @@ def pareto_representatives(results, fronts):
                 endpoints[best] = None
         selected[group] = tuple(endpoints)
     return selected
+
+
+def constraint_summary(task: DesignTaskBrief, results) -> dict:
+    """Count each candidate once. Rank observed failures only with complete case coverage."""
+    rows = {r.candidate_id: r for r in results}
+    summary = {}
+    for spec in task.performance_requirements.constraints:
+        key = spec.constraint_id
+        required = {case.case_id for case in task.operating_cases
+                    if spec.applicable_cases == "ALL_CASES" or case.case_id in spec.applicable_cases}
+        counts = Counter(row.check_states.get(key, "UNVERIFIED") for row in rows.values())
+        nearest = None
+        for row in rows.values():
+            if row.check_states.get(key) != "FAIL" or row.geometry_error:
+                continue
+            readings = {case.case_id: check.observed for case in row.cases if case.state == "EVALUATED"
+                        for check in case.checks if check.constraint_id == key and check.state != "UNVERIFIED"
+                        and check.observed is not None}
+            if not required or readings.keys() != required:
+                continue
+            worst = (min if spec.operator == ">=" else max)(readings, key=readings.get)
+            observed = readings[worst]
+            gap = observed - spec.threshold if spec.operator == "<=" else spec.threshold - observed
+            if isfinite(gap) and gap > 0 and (nearest is None or gap < nearest["excess"]):
+                nearest = dict(candidate_id=row.candidate_id, case_id=worst, observed=observed, excess=gap)
+        summary[key] = dict(metric=spec.metric, unit=spec.unit, operator=spec.operator, limit=spec.threshold,
+                            decided=counts["PASS"] + counts["FAIL"], failed=counts["FAIL"],
+                            unknown=counts["UNVERIFIED"], nearest_failure=nearest)
+    return summary
 
 
 def summarize_stage(results: tuple[CandidateVerificationResult, ...], *,

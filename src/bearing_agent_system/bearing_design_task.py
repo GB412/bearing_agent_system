@@ -552,6 +552,7 @@ def _preference_goal(preference):
 def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_sources, envelope_specs):
     objectives: dict[tuple, ObjectiveTerm] = {}
     goals = [_preference_goal(item) for item in brief.preferences]
+    structured = any(isinstance(p, ObjectivePreference) for p in brief.preferences)
     threshold_quotes = {(requirement.metric, requirement.limit.source.turn, requirement.limit.source.quote)
                         for requirement in brief.quantitative_requirements if requirement.limit.source.quote}
     if proposal.life_metric not in LIFE_METRICS:
@@ -576,6 +577,8 @@ def _performance(brief: RequirementBrief, proposal: DesignProposal, cases, case_
         if (isinstance(preference, ObjectivePreference)
                 and (intent[0], preference.source.turn, preference.source.quote) in threshold_quotes):
             raise DesignInputError("An objective must cite a statement of optimization intent, separate from the threshold")
+        if structured and expected is None:
+            raise DesignInputError(f"Qualitative preference {candidate.preference_index} cannot add objective {metric}")
         lifetime_preference = re.fullmatch(
             r"(?:同时)?(?:兼顾|追求|希望)(?:(?:更?长)(?:的)?寿命|寿命更?长)", preference.text,
         )

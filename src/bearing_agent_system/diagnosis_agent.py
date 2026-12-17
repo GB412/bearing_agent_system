@@ -25,12 +25,16 @@ from .engineering_evaluation import (
     CaseEvaluation,
     PhysicalRunSettings,
     StageEvaluationSummary,
+    constraint_summary,
     evaluate_candidate,
+    pareto_fronts,
+    pareto_representatives,
     summarize_stage,
     task_signature,
     verify_candidate_evidence,
 )
 from .optimization_engine import OptimizationStage
+from .physical_metrics import SUPPORT_METRICS
 
 Evidence = StageEvaluationSummary | CandidateVerificationResult
 Intent = Literal["CONTINUE_SEARCH", "REVISE_ROUTE", "CONSIDER_ALTERNATIVE", "REQUEST_INFORMATION", "NO_ACTION"]
@@ -57,10 +61,16 @@ Do not infer engineering approval, actual convergence, a complete power decompos
 A negative working clearance alone does not prove seizure. Invalid execution does not prove infeasibility.
 Use the declared fatigue model; do not fill missing readings or replace unverified steady temperature with film temperature.
 Diagnose a search box only when search_space_verified is true. Finite rejection does not prove an empty legal domain.
+geometry_rejection_example describes one rejection only. Do not assign its specific cause to all rejections.
+If evaluated_sources.INITIAL is positive, the priority box produced candidates. It cannot be geometrically empty.
 If initial_ball_spacing proves overlap throughout omega_init, recommend REVISE_ROUTE on the conflicting recommended
 geometry fields that can be adjusted within omega_hard. Do not recommend resampling the same contradictory box.
 Spacing must exceed each of ball diameter and pocket diameter separately, never their sum. Revising a recommendation
 inside omega_hard needs no user authorization unless a separately stated user lock would be changed.
+Use the focus to select a baseline and justify it. Supplied examples are not historical extrema.
+Use route_constraints for cumulative violations, constraint_summary for stage-only violations.
+For probes, specify the expected change and what would contradict it in purpose. Base conclusions on
+comparable measured differences only. State local support, contradiction or insufficient evidence.
 Stage Pareto is local to that batch; global Pareto may include candidates from earlier stages.
 Propose specific changes or checks tied to evidence. User locks, effective soft bounds and absolute boundaries
 are distinct. Merely request authorization when necessary. Keep task, cases and route configuration unchanged.
@@ -120,6 +130,7 @@ class ProbeResult(TaskModel):
     purpose: Text
     status: Literal["EVALUATED", "REUSED", "REJECTED"]
     changes: dict[str, tuple[float, float]] = Field(default_factory=dict)
+    comparisons: tuple[dict, ...] = ()
     candidate: CandidateVerificationResult | None = None
     reason: str | None = None
 
@@ -141,13 +152,20 @@ class DiagnosisReport(TaskModel):
     limitations: tuple[str, ...] = _LIMITS
     _originals: dict[str, tuple[Evidence, ...]] = PrivateAttr(default_factory=dict)
 
+    @property
+    def revision_indices(self) -> list[int]:
+        if self.status != "COMPLETE" or self.analysis_error:
+            return []
+        return [i for i, item in enumerate(self.suggestions)
+                if item.intent in ("REVISE_ROUTE", "CONSIDER_ALTERNATIVE") and item.affected_fields]
+
     def to_design_feedback(self, suggestion_index: int) -> DesignFeedback:
         """Transfer a caller-selected suggestion with its original same-process evidence."""
         if self.status != "COMPLETE" or self.analysis_error:
             raise ValueError("A completed diagnosis is required for design feedback")
-        suggestion = self.suggestions[suggestion_index]
-        if suggestion.intent not in ("REVISE_ROUTE", "CONSIDER_ALTERNATIVE") or not suggestion.affected_fields:
+        if suggestion_index not in self.revision_indices:
             raise ValueError("Design feedback requires a targeted route or recommendation change")
+        suggestion = self.suggestions[suggestion_index]
         if not self._originals:
             raise ValueError("Diagnosis report lacks in-process evidence for design feedback")
         evidence = []
@@ -222,7 +240,7 @@ def _initial_ball_spacing(space: GeometrySpace) -> dict:
             "coupled_fields": ("Z", "Dw_mm", "Dpw_mm")}
 
 
-def _evidence_context(problem, evidence, settings):
+def _evidence_context(problem, evidence, settings, history=()):
     identity = (task_signature(problem.task), problem.route.route_id, problem.route.discrete_config)
     facts, sources, verified = {}, {}, {}
     preferred = []
@@ -242,6 +260,7 @@ def _evidence_context(problem, evidence, settings):
         if stage:
             ref = f"stage-{len(facts) + 1}"
             stats = summarize_stage(candidates, stage_id=item.stage_id).model_dump(mode="json", exclude={"candidates"})
+            stats["constraint_summary"] = constraint_summary(problem.task, candidates)
             stats["stage_pareto"] = stats.pop("pareto")
             for ids in stats["stage_pareto"].values():
                 preferred.extend(ids)
@@ -258,11 +277,29 @@ def _evidence_context(problem, evidence, settings):
                 for ids in item.global_pareto.values():
                     preferred.extend(ids)
             facts[ref], sources[ref] = stats, (item,)
+    # Keep original stage provenance for points within the stage. History is point evidence only.
+    for row in history:
+        verify_candidate_evidence(row, problem, settings)
+        if not row.geometry_error:
+            checked_geometry(row.candidate, problem.omega_hard)
+        if row.candidate_id not in verified or verified[row.candidate_id][0] is not row:
+            verified[row.candidate_id] = (row,)
+    cumulative = tuple(items[0] for items in verified.values())
+    summary = constraint_summary(problem.task, cumulative)
+    highlighted = []
+    if history:
+        reps = pareto_representatives(cumulative, pareto_fronts(cumulative))
+        highlighted.extend(cid for group in reps.values() for cid in group[:1])
+        for section in (summary, *(f["constraint_summary"] for f in facts.values())):
+            ranked = sorted(section.values(), key=lambda v: -v["failed"])
+            nearest = [v["nearest_failure"]["candidate_id"] for v in ranked if v["nearest_failure"]]
+            highlighted.extend(nearest[:2])
+            preferred.extend(nearest[2:])
     priority = tuple(dict.fromkeys(cid for cid in (*preferred, *verified) if cid in verified))
     representatives = {}
     for cid in priority:
         representatives.setdefault(verified[cid][0].qualification, cid)
-    ids = tuple(dict.fromkeys((*representatives.values(), *priority)))[:6]
+    ids = tuple(dict.fromkeys((*highlighted, *representatives.values(), *priority)))[:6]
     for cid in ids:
         row, *_ = verified[cid]
         for case in row.cases:
@@ -270,7 +307,28 @@ def _evidence_context(problem, evidence, settings):
             facts[ref], sources[ref] = _case_fact(row, case), verified[cid]
     if not facts:
         raise ValueError("Diagnosis requires verified case evidence or optimization stage statistics")
-    return facts, sources, tuple(items[0] for items in verified.values())
+    return facts, sources, cumulative, summary
+
+
+def _comparisons(problem, base, trial):
+    metrics = {"power_loss_w", "peak_contact_stress_mpa", "working_clearance_m",
+               "peak_local_film_temperature_c", *SUPPORT_METRICS}
+    requirements = problem.task.performance_requirements
+    requested = {item.metric for item in (*requirements.constraints, *requirements.objectives)}
+    prior = {c.case_id: c for c in base.cases if c.state == "EVALUATED"}
+    for case in trial.cases:
+        if case.state != "EVALUATED" or case.case_id not in prior:
+            continue
+        for name in sorted(metrics | requested, key=lambda key: (key not in requested, key)):
+            a, b = prior[case.case_id].metrics.get(name), case.metrics.get(name)
+            if not a or not b or a.unit != b.unit or a.value is None or b.value is None:
+                continue
+            if a.status != "VALID" or b.status != "VALID" or a.use != b.use or a.use not in ("MODEL_RESEARCH", "GEOMETRY"):
+                continue
+            delta = b.value - a.value
+            if isfinite(delta):
+                yield dict(case_id=case.case_id, metric=name, unit=a.unit,
+                           before=a.value, after=b.value, delta=delta, requested=name in requested)
 
 
 def _run_probe(request, problem, settings, sources, known):
@@ -287,13 +345,21 @@ def _run_probe(request, problem, settings, sources, known):
     changes = {k: (before[k], v) for k, v in after.items() if before[k] != v}
     if not changes and not request.full_evidence:
         return ProbeResult(**meta, status="REJECTED", reason="No changed effective input or request to complete cases.")
+    required = {case.case_id for case in problem.task.operating_cases}
+    prior = None
     for other in known:
-        if not other.geometry_error and _effective_values(problem, other.candidate) == after and (
-            not request.full_evidence or all(case.state != "SKIPPED" for case in other.cases)
-        ):
-            return ProbeResult(**meta, status="REUSED", changes=changes, candidate=other)
-    result = evaluate_candidate(problem, candidate, settings, full_evidence=request.full_evidence)
-    return ProbeResult(**meta, status="EVALUATED", changes=changes, candidate=result)
+        if other.geometry_error or _effective_values(problem, other.candidate) != after:
+            continue
+        if {c.case_id for c in other.cases if c.state == "EVALUATED"} == required:
+            status, result = "REUSED", other
+            break
+        if request.full_evidence and other.candidate == candidate:
+            prior = other
+    else:
+        status = "EVALUATED"
+        result = evaluate_candidate(problem, candidate, settings, full_evidence=request.full_evidence, prior=prior)
+    return ProbeResult(**meta, status=status, changes=changes, candidate=result,
+                       comparisons=tuple(_comparisons(problem, base, result)))
 
 
 def _observed_failure(fact: dict) -> bool:
@@ -366,18 +432,19 @@ class DiagnosisAgent:
         return analysis.model_copy(update={"findings": findings, "suggestions": tuple(suggestions)})
 
     def diagnose(self, problem: RouteOptimizationProblem, evidence: Evidence | tuple[Evidence, ...], *,
+                 history: tuple[CandidateVerificationResult, ...] = (),
                  settings: PhysicalRunSettings, focus: str | None = None, max_probes: int = 0) -> DiagnosisReport:
         if type(max_probes) is not int or not 0 <= max_probes <= 2:
             raise ValueError("max_probes must be 0, 1 or 2")
         problem.check_consistency()
         items = (evidence,) if isinstance(evidence, (StageEvaluationSummary, CandidateVerificationResult)) else evidence
-        facts, sources, known = _evidence_context(problem, items, settings)
+        facts, sources, known, summary = _evidence_context(problem, items, settings, history)
         identity = {"task_signature": task_signature(problem.task), "route_id": problem.route.route_id,
                     "route_configuration": problem.route.discrete_config.model_dump(mode="json")}
         payload = {"task": problem.task.model_dump(mode="json"), **identity,
                    "omega_hard": problem.omega_hard.model_dump(mode="json"),
                    "omega_init": problem.omega_init.model_dump(mode="json"),
-                   "focus": focus, "facts": facts, "limitations": _LIMITS, "probe_budget": max_probes,
+                   "focus": focus, "route_constraints": summary, "facts": facts, "limitations": _LIMITS, "probe_budget": max_probes,
                    "geometry_support": {
                        "bore_C0_mm": {"lower_inclusive": C0_BORE_LIMITS_MM[0], "upper_exclusive": C0_BORE_LIMITS_MM[1]},
                        "raceway": "d + 2*fi*Dw < Dpw < D - 2*fo*Dw, fi and fo > 0.5",

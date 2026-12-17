@@ -35,7 +35,7 @@ const actions = {
 };
 const statuses = {PASS: "PASS · 通过", FAIL: "FAIL · 未通过", UNVERIFIED: "UNVERIFIED · 未验证",
   UNKNOWN: "未知", NOT_SOLVED: "未求解", REPLANNING_LIMIT: "达到重规划上限",
-  SUPERVISOR_FINISHED: "总控结束", REQUIREMENT_BLOCKED: "需求仍受阻", EVALUATION_LIMIT: "达到评价上限",
+  SUPERVISOR_ERROR: "总控异常停止", SUPERVISOR_FINISHED: "总控结束", REQUIREMENT_BLOCKED: "需求仍受阻", EVALUATION_LIMIT: "达到评价上限",
   PROPOSAL_LIMIT: "达到提议上限", ACCEPTED: "接受", DECLINED: "拒绝", ANSWERED: "已回答", PENDING: "待回复"};
 
 const modules = ["需求 Agent", "方案设计 Agent", "总控 Agent", "诊断 Agent", "优化引擎"];
@@ -131,7 +131,7 @@ const progressStates = {
   requirement_started: [0, "运行中"], requirement: [0, "完成"],
   design_started: [1, "运行中"], design_completed: [1, "完成"], design_blocked: [1, "异常"],
   supervisor_started: [2, "运行中"], decision: [2, "完成"], invalid_decision: [2, "异常"],
-  waiting: [2, "等待"], finished: [2, "完成"],
+  supervisor_error: [2, "异常"], waiting: [2, "等待"], finished: [2, "完成"],
   diagnosis_started: [3, "运行中"], diagnosis_completed: [3, "完成"],
   search_started: [4, "运行中"], search_completed: [4, "完成"],
 };
@@ -147,6 +147,7 @@ function renderStatus(state) {
       if (module !== undefined) values[module] = "异常";
     }
   }
+  if (state.report?.terminal === "SUPERVISOR_ERROR") values[2] = "异常";
   if (!state.busy) {
     values.forEach((value, index) => { if (value === "运行中") values[index] = "无完成记录"; });
   }
@@ -212,6 +213,23 @@ function countLine(e) {
   return pairs.filter(([, value]) => Number.isFinite(value)).map(([label, value]) => `${label} ${num(value, 0)}`).join(" · ");
 }
 
+function fieldSetting(value) {
+  if (value && typeof value === "object") {
+    return value.options?.length ? value.options.join("、") : `${value.lower}–${value.upper}`;
+  }
+  return String(value ?? "未记录");
+}
+
+function trialSummary(trial) {
+  const changes = Object.entries(object(trial.changes)).map(([name, values]) =>
+    `${name} ${num(values[0], 5)} → ${num(values[1], 5)}`);
+  const comparisons = array(trial.comparisons).filter((item) => item.requested || !supportMetrics[item.metric]).map((item) =>
+    `${item.case_id} · ${metricInfo(item.metric)[0]} ${metricText(item.metric, item.before, item.unit)} → ${metricText(item.metric, item.after, item.unit)}`);
+  return [trial.purpose, trial.reason || ({EVALUATED: "新增评价", REUSED: "复用结果", REJECTED: "未执行"})[trial.status],
+    ...changes, evaluationGroups[trial.qualification] || trial.qualification,
+    trial.portfolio_only ? "仅计入候选集合" : "", ...comparisons].filter(Boolean).join("。");
+}
+
 function timelineCard(e, report) {
   const route = e.route ? ` · ${e.route}` : "";
   switch (e.event) {
@@ -222,10 +240,13 @@ function timelineCard(e, report) {
       (e.ready ? "需求未改变，当前可交接。" : "需求未就绪。")];
     case "design_started": return ["工作流 → 方案设计 Agent", "构建或修订路线", "生成工程问题并执行小规模几何与物理粗筛。"];
     case "design_completed": {
-      const change = e.applied_fields?.length ? `生效修订 ${e.applied_fields.join("、")}` :
+      const change = e.applied_fields?.length ? `字段有变化 ${e.applied_fields.join("、")}` :
         e.requested_fields?.length ? "指定字段未见实际变更" : "";
-      const lines = [array(e.routes).join("、"), countLine(e), change, e.recommendation?.lead_route_id ?
-        `方案 Agent 推荐 ${e.recommendation.lead_route_id}` : "", e.decline ? "方案 Agent 拒绝采纳反馈" : ""].filter(Boolean);
+      const diffs = Object.entries(object(e.field_values)).map(([key, v]) =>
+        `${key} ${fieldSetting(v.before)} → ${fieldSetting(v.after)}`);
+      const lines = [e.origin ? `诊断 #${e.origin.diagnosis_id} · 建议 ${e.origin.suggestion_index + 1}` : "",
+        ...diffs, array(e.routes).join("、"), countLine(e), change, e.recommendation?.lead_route_id ?
+        `方案 Agent 推荐 ${e.recommendation.lead_route_id}` : "", e.decline ? `方案 Agent 拒绝采纳反馈，${e.decline.reason || "原因未记录"}` : ""].filter(Boolean);
       return ["方案设计 Agent → 工作流", "路线准备完成", lines.join("。")];
     }
     case "supervisor_started": return ["工作流 → 总控 Agent", "读取当前证据", "根据最近计算、路线与剩余外层额度选择行动。"];
@@ -234,9 +255,14 @@ function timelineCard(e, report) {
     case "search_completed": return ["优化引擎 → 工作流", `搜索完成${route}`,
       `${e.stage_id || "搜索阶段"} · ${countLine(e)}。${e.improved === true ? "新增非支配目标向量。" :
         e.improved === false ? "本阶段没有更新前沿。" : ""}${Object.keys(object(e.calculation_issues)).length ? "存在计算异常，可展开核对。" : ""}`];
-    case "diagnosis_started": return ["工作流 → 诊断 Agent", `分析工程证据${route}`, "检查当前问题的物理或搜索瓶颈。"];
-    case "diagnosis_completed": return ["诊断 Agent → 总控 Agent", `诊断回执${route}`,
-      `${e.status === "COMPLETE" ? "分析已收口，建议等待总控决定。" : e.status || ""} ${countLine(e)}`];
+    case "diagnosis_started": return ["工作流 → 诊断 Agent", `分析工程证据${route}`, e.focus || "检查当前问题的物理或搜索瓶颈。"];
+    case "diagnosis_completed": {
+      const lines = [e.status === "COMPLETE" ? "分析完成" : "诊断未完成", countLine(e),
+        ...array(e.trials).map(trialSummary),
+        ...array(e.suggestions ?? e.diagnosis?.suggestions).map((s, i) => `建议 ${i + 1} · ${s.direction}`)];
+      return ["诊断 Agent → 总控 Agent", `诊断回执${e.diagnosis_id ? " #" + e.diagnosis_id : ""}${route}`,
+        lines.join("。")];
+    }
     case "route_activated": return ["总控行动 → 工作流", `已切换至 ${e.route}`, e.resumed ? "恢复该路线已有优化状态。" : "该路线尚无优化状态。"];
     case "waiting": return ["总控 Agent → 用户", "暂停等待澄清", e.question, "wait"];
     case "clarification_answer": return ["用户 → 需求 Agent → 总控", "澄清答复已处理",
@@ -244,10 +270,21 @@ function timelineCard(e, report) {
         e.requirement_changed ? "需求已变化，当前回执未确认工程变更" : "工程条件未变"}`, "wait"];
     case "regraded": return ["工作流 → 工程评价", "历史候选在新条件下重评", `${countLine(e)} · 未重评 ${num(e.not_regraded, 0)}`];
     case "task_superseded": return ["工作流", "旧任务证据归档", "后续前沿只显示当前任务的评价。"];
-    case "finished": return ["工作流 → 用户", "结束并交付", `${array(report.solutions).length} 个 Pareto 方案。结束依据见最终成果。`];
-    case "design_blocked":
-    case "blocked":
-    case "invalid_decision": return ["工作流", "行动受阻", e.reason || array(e.reasons).join("、") || "展开查看记录。", "wait"];
+    case "finished": return report.terminal === "SUPERVISOR_ERROR" ?
+      ["工作流", "总控停止，已保留现有结果", e.reason, "wait"] :
+      ["工作流 → 用户", "结束并交付", `${array(report.solutions).length} 个 Pareto 方案。结束依据见最终成果。`];
+    case "design_blocked": return ["方案设计 Agent", "方案未通过检查", [
+      e.origin ? `诊断 #${e.origin.diagnosis_id} · 建议 ${e.origin.suggestion_index + 1}` : "",
+      ...array(e.reasons), ...Object.values(object(e.rejected))
+    ].filter(Boolean).join("。") || "原因未记录", "wait"];
+    case "blocked": return ["工作流", "行动未执行", e.reason || "请查看记录", "wait"];
+    case "supervisor_error": return ["总控 Agent", "总控请求失败", e.reason, "wait"];
+    case "invalid_decision": {
+      const issues = array(e.issues).map((i) => `${i.field} · ${i.type}`).join("、");
+      return ["总控 Agent", "总控输出校验失败", [issues || e.reason,
+        e.retrying ? "已请求纠正，本次不计工程轮次" : e.retrying === false ? "已达纠错上限" : "详细原因未记录"
+      ].join("。"), "wait"];
+    }
     default: return null;
   }
 }
@@ -286,6 +323,11 @@ function searchSummary(stages) {
     if (stages.every((stage) => Number.isFinite(stage[key]))) totals[key] = stages.reduce((sum, stage) => sum + stage[key], 0);
   }
   const messages = [countLine(totals), `${stages.filter((stage) => stage.improved).length} 个阶段新增非支配向量`];
+  if (first.revision_origin) {
+    const count = first.evaluated_sources ? first.evaluated_sources.INITIAL ?? 0 : null;
+    const source = count === null ? "优先域采样数未记录" : count ? `优先域采样评价 ${count} 个` : "没有从新优先域得到评价";
+    messages.push(`诊断 #${first.revision_origin.diagnosis_id} 修订后首阶段${source}`);
+  }
   if (stages.some((stage) => stage.first_fully_verified)) messages.push("首次获得模型内达标候选");
   const group = last.objective_progress?.FULLY_VERIFIED_FEASIBLE ? "FULLY_VERIFIED_FEASIBLE" : "CONDITIONALLY_FEASIBLE";
   const beginning = array(first.objective_progress?.[group]);
@@ -367,7 +409,15 @@ function renderRoutes(container, report) {
     const stage = route.stage;
     if (stage) card.append(element("p", `最近阶段 ${stage.stage_id} · ${countLine(stage)} · ${statuses[stage.stop_reason] || stage.stop_reason || ""}`));
     if (route.low_extreme_gain === true) card.append(element("p", "近三阶段极值改善低于 1%，仍可能增加有价值的折中方案。", "muted"));
-    const data = {configuration: cfg, reason: route.route_basis, selection: active ? report.route_recommendation : undefined,
+    for (const [label, summary] of [["累计", route.constraint_summary], ["最近阶段", stage?.constraint_summary]]) {
+      for (const item of Object.values(object(summary))) {
+        if (!item.failed && !item.unknown) continue;
+        const near = item.nearest_failure;
+        const gap = near ? ` · 最接近门槛的违约点 ${metricText(item.metric, near.observed, item.unit)}（${near.case_id}），差 ${metricText(item.metric, near.excess, item.unit)}` : "";
+        card.append(element("p", `${label} · ${metricInfo(item.metric)[0]} ${item.operator} ${metricText(item.metric, item.limit, item.unit)} · 已判定 ${item.decided} 个，违约 ${item.failed} 个，未知 ${item.unknown} 个${gap}`, "muted"));
+      }
+    }
+    const data = {constraint_summary: route.constraint_summary, configuration: cfg, reason: route.route_basis, selection: active ? report.route_recommendation : undefined,
       screening: route.screening, stage, failure_examples: route.failure_examples,
       omega_init: route.omega_init, omega_hard: route.omega_hard};
     card.append(dataDisclosure("查看配置、有效设计域和证据", data));

@@ -91,12 +91,13 @@ _LABELS = {
     "radial_relative_displacement_z_abs_mm": "Z 向套圈相对位移绝对值",
     _FIXED_REFERENCE: "给定套圈参考温度", "reference_temperature": "参考温度的设计委托",
 }
-PROMPT_VERSION = "requirement-v17"
+PROMPT_VERSION = "requirement-v18"
 _SYSTEM = """你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
 JSON 使用 edits 数组、questions 数组（最多两个，按重要性排序）及 reply 字符串。
-对于明确提出优化方向且有对应指标的 preference，在保留用户原话的同时可加
+对于明确提出优化方向且有对应指标的 preference，在保留用户原话的同时必须加
 objective={"metric":"power_loss_w","direction":"MIN"}。仅在用户明确要求优化时填写。
-用户明确限定正式优化目标的数量或范围时，其他背景期望保留为定性偏好。
+用户明确限定正式优化目标的数量或范围时，其他背景期望保留为定性偏好，不填 objective。
+例如背景希望紧凑但明确只优化功耗，则只给功耗设置 objective。明确要求同时优化体积和功耗时分别填写。
 支持 power_loss_w、envelope_volume_mm3、bore_diameter_mm、outside_diameter_mm、width_mm、life_h、
 peak_contact_stress_mpa、peak_local_film_temperature_c、working_clearance_m。
 另外支持刚度目标 axial_stiffness_n_m、radial_stiffness_y_n_m、radial_stiffness_z_n_m，以及位移绝对值目标

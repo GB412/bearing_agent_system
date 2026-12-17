@@ -16,7 +16,9 @@ from bearing_agent_system.design_task import DesignTaskBrief, Interval
 from bearing_agent_system.diagnosis_agent import DiagnosisAgent, DiagnosisReport
 from bearing_agent_system.engineering_evaluation import (
     CaseEvaluation,
+    ConstraintCheck,
     PhysicalRunSettings,
+    constraint_summary,
     evaluate_candidate,
 )
 from bearing_agent_system.optimization_engine import DGBBaselineEngine, StageLimits
@@ -105,6 +107,38 @@ def test_reject_evidence_before_model(setup, bad):
     assert not model.requests
 
 
+def test_route_and_stage_rank_only_worst_complete_case_per_candidate(setup):
+    problem, settings, stage = setup
+    first = stage.candidates[0]
+    alternate = evaluate_candidate(problem, first.candidate.model_copy(update={"D_mm": 107.29}), settings)
+    key = "model-stress-screen"
+
+    def failed(row, readings):
+        cases = tuple(c.model_copy(update={"checks": (ConstraintCheck(
+            constraint_id=key, state="FAIL", scope="RESEARCH", observed=value, reason="test",
+        ),)}) for c, value in zip(row.cases, readings, strict=False))
+        return row.model_copy(update={"cases": cases, "check_states": {key: "FAIL"}, "qualification": "INFEASIBLE"})
+
+    current = failed(first, (3001, 3300))
+    historical = failed(alternate, (3100, 3050))
+    incomplete = failed(first, (3001,))
+    counted = constraint_summary(problem.task, (incomplete, historical, historical))[key]
+    assert counted["decided"] == counted["failed"] == 2
+    assert counted["nearest_failure"] == {"candidate_id": historical.candidate_id,
+                                          "case_id": "nominal", "observed": 3100, "excess": 100}
+    assert constraint_summary(problem.task, (first,))[key]["unknown"] == 1
+    model = _Model(lambda data: _analysis("stage-1"))
+    DiagnosisAgent(model).diagnose(problem, stage.model_copy(update={"candidates": (current,)}),
+                                   settings=settings, history=(historical, current), focus="应力超限多少？")
+    payload = model.requests[0]
+    assert payload["focus"] == "应力超限多少？"
+    assert payload["route_constraints"][key]["nearest_failure"]["observed"] == 3100
+    assert payload["facts"]["stage-1"]["constraint_summary"][key]["nearest_failure"]["observed"] == 3300
+    assert {f["candidate_id"] for f in payload["facts"].values() if "candidate_id" in f} == {
+        current.candidate_id, historical.candidate_id,
+    }
+
+
 def test_probe_keeps_original_route_and_records_actual_changes(setup):
     problem, settings, stage = setup
     original = stage.candidates[0]
@@ -121,6 +155,9 @@ def test_probe_keeps_original_route_and_records_actual_changes(setup):
     report = DiagnosisAgent(model).diagnose(problem, (stage,), settings=settings, max_probes=2)
     assert [item.status for item in report.probes] == ["EVALUATED", "REJECTED"]
     assert report.probes[0].changes == {"D_mm": (110, 107.29)}
+    changes = [x for x in report.probes[0].comparisons if x["metric"] == "envelope_volume_mm3"]
+    assert [x["case_id"] for x in changes] == ["nominal", "part-load"]
+    assert all(x["delta"] == x["after"] - x["before"] < 0 for x in changes)
     assert (report.probe_evaluations, report.solver_launches, report.cache_hits) == (1, 0, 2)
     feedback = report.to_design_feedback(0)
     assert feedback.evidence[0] is original and feedback.evidence[1] is stage
@@ -130,17 +167,24 @@ def test_probe_keeps_original_route_and_records_actual_changes(setup):
     assert model.requests[1]["probe_budget"] == 0
 
 
-def test_full_evidence_counts_one_call_and_already_complete_point_is_reused(setup):
+@pytest.mark.parametrize("missing", ["SKIPPED", "INVALID", "ABSENT"])
+def test_full_evidence_counts_one_call_and_already_complete_point_is_reused(setup, missing):
     problem, settings, stage = setup
     candidate = stage.candidates[0].candidate
     complete = evaluate_candidate(problem, candidate, settings)
-    incomplete = complete.model_copy(update={"cases": (complete.cases[0], complete.cases[1].model_copy(
-        update={"state": "SKIPPED"}))})
+    cases = complete.cases[:1]
+    if missing != "ABSENT":
+        cases += (complete.cases[1].model_copy(update={"state": missing}),)
+    incomplete = complete.model_copy(update={"cases": cases})
     probes = [{"baseline_id": "case-1", "changes": {}, "purpose": "Compare both cases", "full_evidence": True}] * 2
     model = _Model(lambda data: _analysis("case-1", probes=probes), lambda data: _analysis("probe-2"))
     report = DiagnosisAgent(model).diagnose(problem, (incomplete,), settings=settings, max_probes=2)
     assert [item.status for item in report.probes] == ["EVALUATED", "REUSED"]
-    assert report.probe_evaluations == 1 and report.cache_hits == 2
+    assert report.probe_evaluations == 1 and report.cache_hits == 1
+    assert [c.cache_status for c in report.probes[0].candidate.cases] == ["REUSED", "HIT"]
+    other = candidate.model_copy(update={"D_mm": 107.29})
+    with pytest.raises(ValueError, match="same candidate"):
+        evaluate_candidate(problem, other, settings, full_evidence=True, prior=incomplete)
 
 
 def test_only_rejected_probe_needs_no_second_model_call(setup):

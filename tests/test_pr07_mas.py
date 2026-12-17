@@ -16,7 +16,7 @@ from bearing_agent_system.engineering_evaluation import (
     evaluate_candidate,
     summarize_stage,
 )
-from bearing_agent_system.mas_supervisor import SupervisorDecision
+from bearing_agent_system.mas_supervisor import SupervisorAgent, SupervisorDecision
 from bearing_agent_system.mas_workflow import MASWorkflow
 from bearing_agent_system.optimization_engine import DGBBaselineEngine, StageLimits
 from bearing_agent_system.requirement_agent import RequirementAgent
@@ -299,7 +299,36 @@ def test_compile_failure_after_change_never_continues_on_stale_routes(case, monk
     assert len(model.contexts) == 1
 
 
-def test_invalid_model_decision_spends_round_without_execution(case):
+@pytest.mark.parametrize("recover", [True, False])
+def test_bad_decision_fields_are_redacted_and_bounded(case, recover):
+    make, _, _ = case
+    bad = {"action": "private-invalid-action", "reason": 7}
+    model = _Responses(bad, bad, {"action": "FINISH", "reason": "ready"} if recover else bad)
+    workflow = make(SupervisorAgent(model))
+    result = workflow.submit(start=True)
+    assert result["terminal"] == ("SUPERVISOR_FINISHED" if recover else "SUPERVISOR_ERROR")
+    assert len(model.requests) == 3 and result["replanning_iterations"] == 0
+    errors = [r for r in result["trace"] if r["event"] == "invalid_decision"]
+    assert [e["retrying"] for e in errors] == ([True, True] if recover else [True, True, False])
+    assert errors[0]["issues"] == [{"field": "action", "type": "literal_error"},
+                                   {"field": "reason", "type": "string_type"}]
+    assert json.loads(model.requests[1][-1]["content"])["correction"] == errors[0]["issues"]
+    assert "private-invalid-action" not in json.dumps(result["trace"])
+    assert sum(r["event"] == "search_completed" for r in result["trace"]) == 1
+    assert workflow.session.routes["a"].evaluations
+
+
+def test_supervisor_cannot_cite_stale_or_non_revision_advice():
+    context = {"active_route": "a", "routes": {"a": {"diagnosis_id": 10, "revision_indices": [1]}}}
+    valid = dict(action="BUILD_OR_REVISE_ROUTE", reason="revise", diagnosis_id=10, suggestion_index=1)
+    for change in ({"diagnosis_id": 9}, {"suggestion_index": 0}, {"suggestion_index": None},
+                   {"route_id": "b"}, {"action": "RUN_OR_CONTINUE_SEARCH"}):
+        with pytest.raises(ValueError, match="suggestion_index"):
+            SupervisorAgent(_Responses(valid | change)).decide(context)
+    assert SupervisorAgent(_Responses(valid)).decide(context).suggestion_index == 1
+
+
+def test_invalid_model_decision_retries_without_spending_engineering_round(case):
     make, _, _ = case
     calls = []
 
@@ -311,12 +340,13 @@ def test_invalid_model_decision_spends_round_without_execution(case):
 
     workflow = make(SimpleNamespace(decide=decide))
     result = workflow.submit(start=True)
-    assert result["replanning_iterations"] == 1 and result["terminal"] == "SUPERVISOR_FINISHED"
+    assert result["replanning_iterations"] == 0 and result["terminal"] == "SUPERVISOR_FINISHED"
+    assert len(calls) == 2 and calls[-1]["correction"]
     assert sum(row["event"] == "search_completed" for row in result["trace"]) == 1
     assert any(row["event"] == "invalid_decision" for row in result["trace"])
 
 
-@pytest.mark.parametrize("response", ["decline", "unrelated", "targeted"])
+@pytest.mark.parametrize("response", ["decline", "blocked", "unrelated", "targeted"])
 def test_feedback_distinguishes_decline_unrelated_route_and_actual_change(case, response):
     make, problem, settings = case
     decisions = [{"action": "DIAGNOSE"}, {"action": "BUILD_OR_REVISE_ROUTE", "route_id": "a", "suggestion_index": 0}]
@@ -335,7 +365,12 @@ def test_feedback_distinguishes_decline_unrelated_route_and_actual_change(case, 
                                         affected_fields=("D_mm",), evidence_ids=("stage-1",)),),
     )
     report._originals = {"stage-1": (stage,)}
-    workflow.diagnosis = SimpleNamespace(diagnose=lambda problem, evidence, **kwargs: report)
+    def diagnose(problem, evidence, **kwargs):
+        assert kwargs["focus"] == "test evidence" and kwargs["history"] == stage.candidates
+        decisions[1]["diagnosis_id"] = s.trace[-1]["diagnosis_id"]
+        return report
+
+    workflow.diagnosis = SimpleNamespace(diagnose=diagnose)
 
     def screen(p):
         return RouteScreen(problem=p, samples=SampleBatch(candidates=(), proposals=0, rejected={}, space_used="TEST",
@@ -348,6 +383,8 @@ def test_feedback_distinguishes_decline_unrelated_route_and_actual_change(case, 
 
     def revise(brief, *, feedback, **kwargs):
         assert feedback.evidence[0] is stage and feedback.affected_fields == ("D_mm",)
+        if response == "blocked":
+            return s.design.model_copy(update={"blockers": ("invalid proposal",)})
         if response == "decline":
             decline = FeedbackDecline(affected_fields=("D_mm",), reason="Keep the tested range")
             return s.design.model_copy(update={"feedback_decline": decline})
@@ -356,6 +393,11 @@ def test_feedback_distinguishes_decline_unrelated_route_and_actual_change(case, 
 
     workflow.designer = SimpleNamespace(design=revise)
     result = workflow.submit(start=True)
+    if response == "blocked":
+        assert s.routes["a"] is old and s.latest_revision["status"] == "BLOCKED"
+        assert s.latest_revision["origin"]["diagnosis_id"] == old.diagnosis_id
+        assert s.latest_revision["requested_fields"] == ("D_mm",)
+        return
     entry = next(row for row in result["trace"] if row["event"] == "design_completed")
     assert entry["applied_fields"] == (["D_mm"] if response == "targeted" else [])
     if response == "targeted":
@@ -363,7 +405,14 @@ def test_feedback_distinguishes_decline_unrelated_route_and_actual_change(case, 
         search = [row for row in result["trace"] if row["event"] == "search_completed"][-1]
         assert search["route"] == entry["target_route"] and search["problem_ref"] == entry["problem_ref"]
         assert search["problem_ref"] != entry["previous_problem_ref"]
+        assert entry["field_values"]["D_mm"]["before"]["lower"] == 110
+        assert entry["field_values"]["D_mm"]["after"]["upper"] == 107.29
+        assert search["revision_origin"] == entry["origin"]
+        assert search["evaluated_sources"] == {"INITIAL": 1}
         assert any(row["event"] == "diagnosis_completed" for row in result["trace"])
+        assert s.routes["a"].diagnosis_id is None
+        workflow._search(s.routes["a"])
+        assert s.trace[-1]["revision_origin"] is None
     else:
         assert s.routes["a"] is old and old.optimizer_state is not None
     if response == "decline":

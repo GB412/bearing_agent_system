@@ -8,6 +8,7 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from openai import OpenAIError
+from pydantic import ValidationError
 
 from .bearing_design_agent import BearingDesignResult, DesignFeedback, RouteScreen
 from .bearing_design_task import brief_identity
@@ -24,6 +25,7 @@ from .diagnosis_agent import DiagnosisReport
 from .engineering_evaluation import (
     CandidateVerificationResult,
     PhysicalRunSettings,
+    constraint_summary,
     evaluate_candidate,
     pareto_fronts,
     pareto_representatives,
@@ -46,6 +48,8 @@ class RouteRun:
     evaluations: dict[str, CandidateVerificationResult] = field(default_factory=dict)
     stage: OptimizationStage | None = None
     diagnosis: DiagnosisReport | None = None
+    diagnosis_id: int | None = None
+    revision_origin: dict | None = None
     search_imports: set[str] = field(default_factory=set)
     search_evaluated: set[str] = field(default_factory=set)
 
@@ -136,6 +140,13 @@ def _changed_fields(old, new):
     fields.update(name for name, value in old.route.discrete_config.model_dump().items()
                   if getattr(new.route.discrete_config, name) != value)
     return fields
+
+
+def _setting(problem, name):
+    space = problem.omega_init
+    if name in space.bounds:
+        return {**space.bounds[name].model_dump(), "options": space.discrete_values.get(name)}
+    return getattr(problem.route.discrete_config, name)
 
 
 def _problem_ref(problem):
@@ -382,12 +393,28 @@ class MASWorkflow:
             s.terminal = "REPLANNING_LIMIT" if s.ready else "REQUIREMENT_BLOCKED"
             self._event(event="finished", reason=s.terminal)
             return state
-        try:
-            emit_progress(self.on_progress, "supervisor_started", iteration=s.replanning_iterations)
-            s.decision = self.supervisor.decide(self._context())
-        except (ValueError, OSError, OpenAIError) as exc:
-            s.replanning_iterations += 1
-            self._event(event="invalid_decision", reason=type(exc).__name__)
+        context = self._context()
+        for attempt in range(1, 4):
+            emit_progress(self.on_progress, "supervisor_started", iteration=s.replanning_iterations,
+                          attempt=attempt)
+            try:
+                s.decision = self.supervisor.decide(context)
+                break
+            except ValueError as exc:
+                issues = []
+                if isinstance(exc, ValidationError):
+                    for item in exc.errors(include_input=False, include_context=False)[:6]:
+                        field_name = ".".join(map(str, item["loc"])) or "JSON"
+                        issues.append({"field": field_name, "type": item["type"]})
+                self._event(event="invalid_decision", reason=type(exc).__name__, issues=issues,
+                            attempt=attempt, retrying=attempt < 3)
+                context = context | {"correction": issues or "上次输出无效，请按规定返回完整 JSON。"}
+            except (OSError, OpenAIError) as exc:
+                self._event(event="supervisor_error", reason=type(exc).__name__, attempt=attempt)
+                break
+        if s.decision is None:
+            s.terminal = "SUPERVISOR_ERROR"
+            self._event(event="finished", reason="总控未能获得合法决策，已停止调度并保留现有证据。")
             return state
         if s.decision.action != "FINISH":
             s.replanning_iterations += 1
@@ -413,7 +440,7 @@ class MASWorkflow:
             raise ValueError("Active requirements have no validated matching problem")
         return route
 
-    def _build(self, feedback=None):
+    def _build(self, feedback=None, origin=None):
         s = self.session
         self._event(event="design_started")
         result = self.designer.design(s.brief, settings=s.settings, stage_control=self.control,
@@ -425,8 +452,10 @@ class MASWorkflow:
                   "cache_hits": sum(row.cache_hits for row in calc)}
         if not result.screens or not result.task or result.blockers:
             s.latest_revision = {"status": "BLOCKED", "blockers": result.blockers,
+                                 "origin": origin, "target_route": feedback.route_id if feedback else None,
+                                 "requested_fields": feedback.affected_fields if feedback else (),
                                  "rejected": result.rejected_routes}
-            self._event(event="design_blocked", reasons=result.blockers, rejected=result.rejected_routes, **counts)
+            self._event(event="design_blocked", reasons=result.blockers, **s.latest_revision, **counts)
             return
         problems = {screen.problem.route.route_id: screen.problem for screen in result.screens}
         coarse = {screen.problem.route.route_id: screen.evidence.candidates for screen in result.screens}
@@ -446,7 +475,12 @@ class MASWorkflow:
         new = s.routes.get(feedback.route_id) if feedback else None
         changed = _changed_fields(old.problem, new.problem) if old and new else set()
         applied = sorted(changed & set(feedback.affected_fields)) if feedback else []
+        settings_diff = {name: {"before": _setting(old.problem, name), "after": _setting(new.problem, name)}
+                         for name in feedback.affected_fields} if feedback and old and new else {}
+        if applied and origin and not result.feedback_decline:
+            new.revision_origin = origin
         s.latest_revision = {"routes": tuple(problems), "rejected": result.rejected_routes,
+                             "origin": origin, "field_values": settings_diff,
                              "added_routes": sorted(problems.keys() - old_ids),
                              "target_route": feedback.route_id if feedback else None,
                              "requested_fields": feedback.affected_fields if feedback else (),
@@ -458,9 +492,15 @@ class MASWorkflow:
         self._event(event="design_completed", **s.latest_revision, **counts)
 
     def _design_action(self, decision):
-        feedback = None
+        feedback = origin = None
+        if decision.diagnosis_id is not None and decision.suggestion_index is None:
+            raise ValueError("Missing suggestion index for a diagnosis reference")
         if decision.suggestion_index is not None:
-            report = self._route(decision).diagnosis
+            route = self._route(decision)
+            report = route.diagnosis
+            if decision.diagnosis_id != route.diagnosis_id:
+                raise ValueError("Outdated diagnosis reference")
+            origin = {"diagnosis_id": route.diagnosis_id, "suggestion_index": decision.suggestion_index}
             if report is None:
                 raise ValueError("No current diagnostic report to cite")
             feedback = report.to_design_feedback(decision.suggestion_index)
@@ -468,7 +508,7 @@ class MASWorkflow:
             route = self._route(decision)
             evidence = (route.stage,) if route.stage is not None else tuple(route.evaluations.values())[:6]
             feedback = DesignFeedback(route_id=route.problem.route.route_id, note=decision.reason, evidence=evidence)
-        self._build(feedback)
+        self._build(feedback, origin)
 
     def _search(self, route):
         s = self.session
@@ -491,7 +531,9 @@ class MASWorkflow:
                     evaluations=stage.evaluations, solver_launches=stage.solver_launches,
                     cache_hits=stage.cache_hits, improved=stage.improved, rejected=stage.rejected,
                     calculation_issues=stage.calculation_issues, problem_ref=problem_ref,
+                    evaluated_sources=stage.evaluated_sources, revision_origin=route.revision_origin,
                     objective_progress=stage.objective_progress, first_fully_verified=stage.first_fully_verified)
+        route.revision_origin = None
 
     def _search_action(self, decision):
         if decision.route_id and decision.route_id != self.session.active_route:
@@ -501,12 +543,29 @@ class MASWorkflow:
 
     def _diagnose_action(self, decision):
         route = self._route(decision)
-        evidence = route.stage if route.stage is not None else tuple(route.evaluations.values())
-        self._event(event="diagnosis_started", route=route.problem.route.route_id)
-        report = self.diagnosis.diagnose(route.problem, evidence, settings=route.settings, max_probes=self.max_probes)
+        history = tuple(route.evaluations.values())
+        evidence = route.stage if route.stage is not None else history
+        if not evidence:
+            raise ValueError("No verified evidence for diagnosis")
+        diag_id = len(self.session.trace) + 1
+        self._event(event="diagnosis_started", route=route.problem.route.route_id,
+                    diagnosis_id=diag_id, focus=decision.reason)
+        report = self.diagnosis.diagnose(route.problem, evidence, settings=route.settings,
+                                         focus=decision.reason, history=history, max_probes=self.max_probes)
         route.diagnosis = report
+        route.diagnosis_id = diag_id
         _remember(route, (item.candidate for item in report.probes if item.candidate is not None))
+        probes = []
+        for item in report.probes:
+            cid = item.candidate.candidate_id if item.candidate else None
+            probes.append(dict(item.model_dump(mode="json", exclude={"candidate"}), candidate_id=cid,
+                               baseline_candidate_id=report.facts.get(item.baseline_id, {}).get("candidate_id"),
+                               qualification=item.candidate.qualification if item.candidate else None,
+                               portfolio_only=bool(cid and cid in route.evaluations and
+                                                   cid not in route.search_imports | route.search_evaluated)))
         self._event(event="diagnosis_completed", route=route.problem.route.route_id, status=report.status,
+                    diagnosis_id=diag_id, focus=decision.reason, trials=probes,
+                    suggestions=[item.model_dump(mode="json") for item in report.suggestions],
                     evaluations=report.probe_evaluations, solver_launches=report.solver_launches,
                     cache_hits=report.cache_hits)
 
@@ -588,7 +647,10 @@ class MASWorkflow:
                 "stage_id", "proposals", "evaluations", "solver_launches", "cache_hits", "improved",
                 "qualifications", "failed_checks", "calculation_issues", "stop_reason", "geometry_rejection_example",
                 "rejected", "cumulative", "best_objectives", "objective_progress", "first_fully_verified",
+                "evaluated_sources",
             }) if stage else None
+            if stage:
+                stage_summary["constraint_summary"] = constraint_summary(route.problem.task, stage.candidates)
             trials = []
             for probe in route.diagnosis.probes if route.diagnosis else ():
                 if probe.candidate is not None:
@@ -596,6 +658,8 @@ class MASWorkflow:
                     membership = ("STAGE_EVALUATED" if cid in route.search_evaluated else
                                   "START_IMPORT_INPUT" if cid in route.search_imports else "PORTFOLIO_ONLY")
                     trials.append({"candidate_id": cid, "search_membership": membership, "changes": probe.changes,
+                                   "qualification": probe.candidate.qualification,
+                                   "comparisons": list(probe.comparisons),
                                    "included_in_portfolio": cid in route.evaluations})
             context[key] = {
                 "configuration": route.problem.route.discrete_config.model_dump(mode="json"),
@@ -617,7 +681,9 @@ class MASWorkflow:
                                                          "reason": case.reason} for case in row.cases
                                                         if case.state == "INVALID"]}
                                      for row in failures[:2]],
-                "diagnostic_trials": trials,
+                "diagnosis_id": route.diagnosis_id, "diagnostic_trials": trials,
+                "revision_indices": route.diagnosis.revision_indices if route.diagnosis else [],
+                "constraint_summary": constraint_summary(route.problem.task, route.evaluations.values()),
                 "diagnosis": route.diagnosis.model_dump(mode="json", exclude={"facts", "probes"}) if route.diagnosis
                 else None,
             }

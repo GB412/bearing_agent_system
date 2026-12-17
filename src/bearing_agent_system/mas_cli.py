@@ -24,6 +24,10 @@ def _progress(event):
              "diagnosis_started": "诊断", "regraded": "匹配历史几何重评",
              "design_completed": "方案设计完成", "search_completed": "搜索阶段完成",
              "diagnosis_completed": "诊断完成", "blocked": "行动受阻", "design_blocked": "方案设计受阻"}
+    if name in ("invalid_decision", "supervisor_error"):
+        print("总控请求失败" if name == "supervisor_error" else "总控输出校验失败",
+              event["reason"], event.get("issues", []), "正在纠错" if event.get("retrying") else "已停止")
+        return
     if name not in names:
         return
     route = f" [{event['route']}]" if "route" in event else ""

@@ -125,6 +125,26 @@ def test_user_support_limits_and_goals_use_the_existing_compiler():
         compile_task(qualitative, DesignProposal.model_validate(draft), _OILS)
 
 
+def test_qualitative_compactness_does_not_add_a_second_objective():
+    def explicit(text, metric):
+        return ObjectivePreference(**_preference(text).model_dump(), objective={"metric": metric, "direction": "MIN"})
+
+    power = explicit("优化目标是功耗尽可能低", "power_loss_w")
+    brief = gearbox_brief().model_copy(update={"preferences": (power, _preference("使轴承结构更加紧凑"))})
+    draft = proposal().model_dump(mode="json")
+    draft["objectives"][1].update(metric="envelope_volume_mm3", direction="MIN")
+    dual = DesignProposal.model_validate(draft)
+    with pytest.raises(DesignInputError, match="Qualitative preference"):
+        compile_task(brief, dual, _OILS)
+    draft["objectives"].pop()
+    draft["preference_treatments"] = [{"preference_index": 1, "kind": "QUALITATIVE", "reason": "仅做定性说明"}]
+    task = compile_task(brief, DesignProposal.model_validate(draft), _OILS)
+    assert [o.metric for o in task.performance_requirements.objectives] == ["power_loss_w"]
+    volume = explicit("同时最小化环形包络体积", "envelope_volume_mm3")
+    task = compile_task(brief.model_copy(update={"preferences": (power, volume)}), dual, _OILS)
+    assert [o.metric for o in task.performance_requirements.objectives] == ["power_loss_w", "envelope_volume_mm3"]
+
+
 def test_user_goal_binding_enforces_separate_life_floor_power_and_volume(tmp_path, monkeypatch):
     seed = gearbox_brief()
     floor = seed.quantitative_requirements[0].model_copy(update={"limit": seed.quantitative_requirements[0].limit.model_copy(

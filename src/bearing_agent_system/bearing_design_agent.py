@@ -80,8 +80,9 @@ Stiffness and absolute relative race displacement remain auxiliary unless explic
 Do not assign thresholds or objectives to them from the application alone. Keep the Y and Z terms separate.
 Do not use a threshold as evidence for optimizing that metric. Honor a single declared goal even if other
 preferences serve as route guidance. One compiled objective covers repeated expressions of the same intent.
-Map explicit compactness to annular envelope
-volume where envelope dimensions can vary. A cited objective covers the preference, so only add preference_treatments for
+When structured objectives exist, preferences without objective are qualitative unless they
+explicitly name a legacy metric and direction. Do not promote general compactness to a volume objective.
+Only map an actual compactness optimization goal to volume where envelope dimensions can vary. A cited objective covers the preference, so only add preference_treatments for
 other dispositions, such as
 {"preference_index":1,"kind":"QUALITATIVE","reason":"specific influence on route choice"}.
 Use UNQUANTIFIABLE with a reason if no measurable counterpart exists, or CONSTRAINT with reason and
