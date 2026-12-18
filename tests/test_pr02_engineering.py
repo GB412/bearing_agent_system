@@ -122,6 +122,27 @@ def _geometry(outside, width, ball, pitch, *, bore=50.0, count=6, fi=0.52, fo=0.
                                Z=count, fi=fi, fo=fo, free_clearance_um=0)
 
 
+def test_robas_ball_limit_and_user_bounds_are_intersected():
+    data = gearbox_task().model_dump(mode="json")
+    data["internal_specs"]["Z"].update(lower=39, upper=42, authority="USER_BOUNDED")
+    space = build_engineering_space(DesignTaskBrief.model_validate(data))
+    assert space.bounds["Z"] == Interval(lower=39, upper=40)
+    data["internal_specs"]["Z"].update(lower=41, upper=41, authority="USER_FIXED")
+    with pytest.raises(DesignSpaceError, match="Z: empty interval"):
+        build_engineering_space(DesignTaskBrief.model_validate(data))
+
+    # Archived boundary control 1c0556f passed the other DATA geometry checks at Z=40.
+    point = _geometry(154.25, 40.4, 7.892, 145.6, bore=80, count=40,
+                      fi=1.4684799999834288, fo=0.5316099837252266)
+    dims = point.model_dump(include={"d_mm", "D_mm", "B_mm"})
+    geometry = point.model_dump(include={"Dw_mm", "Z", "Dpw_mm", "fi", "fo"})
+    assert supports_dgb_data_geometry(derive_dgb_geometry(dims, geometry))
+    with pytest.raises(ValidationError, match="Z"):
+        CandidateParameters.model_validate(point.model_dump() | {"Z": 41})
+    with pytest.raises(DGBGeometryError, match="INVALID_BALL_COUNT"):
+        derive_dgb_geometry(dims, geometry | {"Z": 41})
+
+
 def test_agent_recommendations_are_not_permission_limits():
     task = gearbox_task()
     problem = route_problem(task, "all-steel")
@@ -158,7 +179,7 @@ def test_engineering_domains_rebuild_after_outer_diameter_and_width_approval():
     after = build_engineering_space(wider)
     assert after.bounds["Dw_mm"].upper > before.bounds["Dw_mm"].upper
     assert after.bounds["Dpw_mm"].upper > before.bounds["Dpw_mm"].upper
-    assert after.bounds["Z"] == Interval(lower=3, upper=64)
+    assert after.bounds["Z"] == Interval(lower=3, upper=40)
     assert after.bounds["free_clearance_um"] == Interval(lower=0, upper=5)
     with pytest.raises(DesignSpaceError, match="not a user soft bound"):
         approve_soft_bound(original, "Dw_mm", Interval(lower=1, upper=31), approval_source="Test")
@@ -302,7 +323,9 @@ def sample_solver(tmp_path, monkeypatch):
                   "process_status": "EXITED_NONZERO" if failed else "EXITED_ZERO",
                   "output_validity": "UNVERIFIED" if failed else "VALID_CORE",
                   "status": "PROCESS_NONZERO_EXIT" if failed else "PARSED"}
-        if not failed:
+        if failed:
+            report["issue_type"] = "HG1S_ARRAY_BOUNDS"
+        else:
             (folder / "parsed_results.json").write_text(
                 json.dumps(_observations(15 if not nominal else point.dimensions["B_mm"] * 2,
                                          point.dimensions["B_mm"] * (80 if nominal else 100))),
@@ -657,6 +680,8 @@ def test_408_temperature_mapping_and_invalid_results_never_rank(sample_solver):
     problem = route_problem(DesignTaskBrief.model_validate(data), "all-steel")
     failed = evaluation.evaluate_candidate(problem, coarse_sample(problem).candidates[0], settings)
     assert failed.qualification == "CALCULATION_INVALID"
+    assert not failed.geometry_error and "FAIL" not in failed.check_states.values()
+    assert evaluation.summarize_stage((failed,), stage_id="fail").calculation_issues == {"HG1S_ARRAY_BOUNDS": 2}
     assert failed.cases[0].process_exit_code == 408 and failed.cases[0].convergence_status == "UNKNOWN"
     assert not evaluation.pareto_fronts((failed,))["CONDITIONALLY_FEASIBLE"]
     data["operating_cases"][0]["temperature_kind"] = "OIL_INLET"

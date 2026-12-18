@@ -451,6 +451,10 @@ def test_solve_excludes_failed_runs_even_with_parseable_out(model_run, monkeypat
     result = robas_solve.solve_data(resources=model_run, input_path=model_run / "DATA.txt",
                                     output_dir=model_run)
     assert result["status"] == status and result["process_exit_code"] == exit_code
+    assert result["issue_type"] == {
+        "PROCESS_NONZERO_EXIT": "UNKNOWN_SOLVER_ERROR", "PROCESS_TIMEOUT": "PROCESS_TIMEOUT",
+        "OUTPUT_ABSENT_OR_INVALID": "OUTPUT_INCOMPLETE",
+    }[status]
     assert result["metrics"] is None
     assert result["convergence_status"] == "UNKNOWN"
     assert result["engineering_feasibility"] == "UNASSESSED"
@@ -480,6 +484,12 @@ def test_disk_cache_revalidates_saved_evidence_and_solver_identity(model_run, mo
 
     from bearing_agent_system import robas_solve
 
+    # Unlike the two-contact parser fixture, replay must use a supported count.
+    data = model_run / "DATA.txt"
+    data.write_bytes(data.read_bytes().replace(b"'rec 3.2',1,1,2,", b"'rec 3.2',1,1,3,"))
+    _replace_out(model_run, "rec 3.2   1  1  2", "rec 3.2   1  1  3")
+    row = "    2 10 20 0 0 0 0 0 0 0 0"
+    _replace_out(model_run, row, row + "\r\n" + row.replace("2 10", "3 10"))
     source = _probe(model_run)
     executable_hash = "a" * 64
     calls = []
@@ -512,3 +522,64 @@ def test_disk_cache_revalidates_saved_evidence_and_solver_identity(model_run, mo
     executable_hash = "b" * 64
     assert robas_solve.solve_data(**args)["cache"]["status"] == "MISS"
     assert len(calls) == 3
+
+
+@pytest.mark.parametrize("count", [2, 3, 40, 41, 42])
+def test_replay_checks_ball_count_before_exe(run, monkeypatch, count):
+    from types import SimpleNamespace
+
+    from bearing_agent_system import robas_solver
+
+    data = run / "DATA.txt"
+    data.write_bytes(data.read_bytes().replace(b"'rec 3.2',1,1,2,", f"'rec 3.2',1,1,{count},".encode()))
+    calls = []
+
+    def launch(exe, folder, timeout):
+        calls.append(folder)
+        return SimpleNamespace(returncode=408)
+
+    monkeypatch.setattr(robas_solver, "_launch", launch)
+    monkeypatch.setattr(robas_solver, "check_execution_options", lambda timeout: None)
+    monkeypatch.setattr(robas_solver, "inspect_executable", lambda resources: {"relative_path": "unused"})
+    args = dict(resources=run, input_path=data, output_dir=run / "replay", family="ball")
+    if 3 <= count <= 40:
+        report = robas_solver.run_probe(**args)
+        assert len(calls) == 1 and report["process_exit_code"] == 408
+    else:
+        with pytest.raises(robas_solver.SolverProbeError, match="3 <= Z <= 40"):
+            robas_solver.run_probe(**args)
+        assert not calls
+
+
+# First lines from the two RoBAS 8.11 failures in run mas-6e638dd77024.
+@pytest.mark.parametrize(("message", "expected"), [
+    ("forrtl: severe (408): fort: (2): Subscript #1 of the array REMASS has value 41 "
+     "which is greater than the upper bound of 40", "REMASS_ARRAY_BOUNDS"),
+    ("forrtl: severe (408): fort: (3): Subscript #1 of the array HG1S has value -1 "
+     "which is less than the lower bound of 1", "HG1S_ARRAY_BOUNDS"),
+    ("Unexpected termination while reporting HG1S and REMASS", "UNKNOWN_SOLVER_ERROR"),
+    (None, "UNKNOWN_SOLVER_ERROR"),
+])
+def test_exit_classification_preserves_evidence(run, message, expected):
+    from bearing_agent_system.robas_solve import _evaluate_report
+
+    log = run / "process.log"
+    if message:
+        log.write_bytes(message.encode())
+    report = _probe(run, code=408, status="PROCESS_NONZERO_EXIT")
+    result = _evaluate_report(dict(report, run_directory=str(run)), {"Z": 40})
+    assert result["status"] == "PROCESS_NONZERO_EXIT" and result["process_exit_code"] == 408
+    assert result["issue_type"] == expected and result["candidate"] == {"Z": 40}
+    assert result["metrics"] is None and result["input_sha256"] == _hash(run / "DATA.txt")
+    assert (log.read_bytes() if log.exists() else None) == (message.encode() if message else None)
+
+
+def test_truncated_output_keeps_parse_reason(run):
+    from bearing_agent_system.robas_solve import _evaluate_report
+
+    _replace_out(run, "Time Average Parameters", "truncated")
+    report = dict(_probe(run), run_directory=str(run))
+    result = _evaluate_report(report, None)
+    assert result["issue_type"] == "OUTPUT_INCOMPLETE"
+    assert result["status"] == "OUTPUT_PARSE_FAILED" and "missing header" in result["reason"]
+    assert result["metrics"] is None

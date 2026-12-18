@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, model_validator
 
+from .dgb_geometry import ROBAS_MAX_BALL_COUNT
+
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Number = Annotated[FiniteFloat, Field(strict=True)]
 Positive = Annotated[Number, Field(gt=0)]
@@ -147,7 +149,7 @@ class CandidateParameters(TaskModel):
     D_mm: Positive
     B_mm: Positive
     Dw_mm: Positive
-    Z: Annotated[int, Field(strict=True, ge=3, le=64)]
+    Z: Annotated[int, Field(strict=True, ge=3, le=ROBAS_MAX_BALL_COUNT)]
     Dpw_mm: Positive
     fi: Annotated[Number, Field(gt=0.5)]
     fo: Annotated[Number, Field(gt=0.5)]

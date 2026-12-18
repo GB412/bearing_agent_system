@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 from math import fsum, isclose, isfinite
@@ -214,7 +215,7 @@ def _run_case(problem: RouteOptimizationProblem, candidate: CandidateParameters,
                                               inner_speed_rpm=case.inner_speed_rpm)
     return CaseEvaluation(
         case_id=case.case_id, state="EVALUATED" if valid else "INVALID",
-        reason=None if valid else run.get("reason", run["status"]), metrics=metrics,
+        reason=None if valid else run.get("issue_type", run.get("reason", run["status"])), metrics=metrics,
         checks=_checks(specs, metrics), run_directory=run["run_directory"],
         request_directory=run.get("request_directory"), input_sha256=run["input_sha256"],
         process_exit_code=run["process_exit_code"], process_status=run["process_status"],
@@ -424,6 +425,12 @@ def constraint_summary(task: DesignTaskBrief, results) -> dict:
     return summary
 
 
+def calculation_issues(results: Iterable[CandidateVerificationResult]) -> dict[str, int]:
+    """Count invalid operating cases, separately from failed engineering checks."""
+    return dict(Counter(case.reason for row in results for case in row.cases
+                        if case.state == "INVALID" and case.reason))
+
+
 def summarize_stage(results: tuple[CandidateVerificationResult, ...], *,
                     stage_id: str) -> StageEvaluationSummary:
     cases = tuple(case for result in results for case in result.cases)
@@ -434,8 +441,7 @@ def summarize_stage(results: tuple[CandidateVerificationResult, ...], *,
         qualifications=dict(Counter(result.qualification for result in results)),
         failed_checks=dict(Counter(check.constraint_id for case in cases for check in case.checks
                                    if check.state == "FAIL")),
-        calculation_issues=dict(Counter(case.reason for case in cases
-                                        if case.state == "INVALID" and case.reason is not None)),
+        calculation_issues=calculation_issues(results),
     )
 
 

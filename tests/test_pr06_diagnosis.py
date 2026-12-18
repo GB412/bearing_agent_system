@@ -267,7 +267,8 @@ def test_geometry_search_explains_certain_recommendation_conflict(tmp_path, setu
         fact = data["facts"]["stage-1"]
         bound = fact["initial_ball_spacing"]
         assert bound["overlap_throughout_box"]
-        assert bound["maximum_adjacent_spacing_mm"] == pytest.approx(3.680, abs=0.001)
+        assert bound["minimum_Z"] == 40
+        assert bound["maximum_adjacent_spacing_mm"] == pytest.approx(5.884, abs=0.001)
         assert bound["minimum_Dw_mm"] == 22 and "Z" in fact["geometry_rejection_example"]
         result = _analysis("stage-1")
         result["suggestions"][0]["affected_fields"] = ["Z"]

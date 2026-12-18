@@ -24,6 +24,7 @@ from .dgb_geometry import (
     C0_BORE_LIMITS_MM,
     CAGE_POCKET_EDGE_ALLOWANCE_MM,
     GEOMETRY_RULE_ID,
+    ROBAS_MAX_BALL_COUNT,
     DerivedDGBGeometry,
     DGBGeometryError,
     derive_dgb_geometry,
@@ -207,7 +208,7 @@ def build_engineering_space(task: DesignTaskBrief) -> GeometrySpace:
             nextafter(d_outer_max - ball_min + 0.005, float("inf")))
     for field in ("fi", "fo"):
         _domain(hard, field, nextafter(0.5, 1), nextafter(diametral_span / (2 * ball_min), float("inf")))
-    _domain(hard, "Z", 3, 64)
+    _domain(hard, "Z", 3, ROBAS_MAX_BALL_COUNT)
     clearance = specs.get("free_clearance_um")
     if clearance is None or clearance.authority == Authority.AGENT_DECIDED:
         study = task.clearance_study_bounds_um

@@ -44,6 +44,10 @@ class ResultParseError(ValueError):
         super().__init__(f"{location}: {detail}")
 
 
+class IncompleteOutputError(ResultParseError):
+    """Required solver output is missing or truncated."""
+
+
 def _read(path: Path, limit: int, *, optional: bool = False) -> bytes | None:
     if path.is_symlink():
         raise ResultParseError(path.name, "symlink artifacts are unsupported")
@@ -111,7 +115,7 @@ def _header(lines: list[str], heading: str) -> int:
     for index, line in enumerate(lines):
         if " ".join(line.split()) == heading:
             return index
-    raise ResultParseError("OUT.txt", f"missing header {heading!r}")
+    raise IncompleteOutputError("OUT.txt", f"missing header {heading!r}")
 
 
 def _block(lines: list[str], start: int):
@@ -142,7 +146,8 @@ def _contacts(lines: list[str], expected_count: int) -> list[dict]:
         raise ResultParseError("OUT.txt", "unexpected contact units or race order", line=header + 1)
     rows = _table(lines, header + 3, 10, "contact")
     if len(rows) != expected_count:
-        raise ResultParseError("OUT.txt", f"expected {expected_count} contact rows, found {len(rows)}", line=header + 1)
+        error = IncompleteOutputError if len(rows) < expected_count else ResultParseError
+        raise error("OUT.txt", f"expected {expected_count} contact rows, found {len(rows)}", line=header + 1)
     for line, tokens in rows:
         if not all(_NUMBER.fullmatch(token) or _NONFINITE.fullmatch(token) for token in tokens[8:]):
             raise ResultParseError("OUT.txt", "invalid race flexing field", line=line)
@@ -202,7 +207,8 @@ def _optional_rows(lines, heading, headings, columns, count):
         raise ResultParseError("OUT.txt", f"unexpected units or columns for {heading}", line=header + 1)
     rows = _table(lines, header + 1 + len(headings), columns, heading)
     if len(rows) != count:
-        raise ResultParseError("OUT.txt", f"expected {count} rows for {heading}, found {len(rows)}", line=header + 1)
+        error = IncompleteOutputError if len(rows) < count else ResultParseError
+        raise error("OUT.txt", f"expected {count} rows for {heading}, found {len(rows)}", line=header + 1)
     return rows
 
 
@@ -250,7 +256,7 @@ def _model_tables(lines):
             continue
         header = _header(lines, heading)
         if header + offset >= len(lines):
-            raise ResultParseError("OUT.txt", f"truncated {name} table", line=header + 1)
+            raise IncompleteOutputError("OUT.txt", f"truncated {name} table", line=header + 1)
         column_header = lines[header + (3 if name == "capacities" else offset - 1)]
         columns = list(re.finditer(r"Outer Race|Inner Race|Roll Elem|Bearing|\.\.\.Rolling Element\.\.\.", column_header))
         # A capacity group contains two RE columns; printed numeric slots are
@@ -288,7 +294,7 @@ def _model_tables(lines):
                     metrics[field].update(value=None, status="IH_LIMIT_SPECIAL")
             rows.append({"model": model, "line": line, "metrics": metrics})
         if [row["model"] for row in rows] != ["Original LP", "Current LP", "GZ", "IH"]:
-            raise ResultParseError("OUT.txt", f"incomplete {name} model rows", line=header + 1)
+            raise IncompleteOutputError("OUT.txt", f"incomplete {name} model rows", line=header + 1)
         result.append({"id": name, "heading": heading, "interpretation": "UNVERIFIED_MODEL_APPLICABILITY",
                        "columns": fields, "rows": rows})
     return result
@@ -309,7 +315,7 @@ def _sweep(lines: list[str]) -> list[dict]:
         raise ResultParseError("OUT.txt", "unexpected stiffness sweep units or axes", line=header + 1)
     rows = _table(lines, header + 3, 8, "stiffness sweep", suffix=".")
     if not rows:
-        raise ResultParseError("OUT.txt", "missing stiffness sweep rows", line=header + 1)
+        raise IncompleteOutputError("OUT.txt", "missing stiffness sweep rows", line=header + 1)
     return [
         {"point": index, "line": line, **{
             field: _metric(token, unit, line)
@@ -325,7 +331,7 @@ def _scalar(lines: list[str], label: str, printed_unit: str, unit: str) -> dict:
         match = pattern.search(line)
         if match:
             return {"line": number, **_metric(match[1], unit, number)}
-    raise ResultParseError("OUT.txt", f"missing {label} ({printed_unit})")
+    raise IncompleteOutputError("OUT.txt", f"missing {label} ({printed_unit})")
 
 
 def _printed_lubrication(lines: list[str]) -> dict:
@@ -365,7 +371,7 @@ def _check_footer(lines: list[str]) -> None:
         not all(_NUMBER.fullmatch(token) or _NONFINITE.fullmatch(token) for token in row[1:])
         for row in rows
     ):
-        raise ResultParseError("OUT.txt", "missing or incomplete Time Average Parameters footer", line=heading + 1)
+        raise IncompleteOutputError("OUT.txt", "missing or incomplete Time Average Parameters footer", line=heading + 1)
 
 
 def _nonfinite(lines: list[str], filename: str) -> list[dict]:

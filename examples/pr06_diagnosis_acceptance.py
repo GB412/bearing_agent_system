@@ -18,6 +18,7 @@ from bearing_agent_system.design_space import (
     checked_geometry,
 )
 from bearing_agent_system.design_task import CandidateParameters, Interval, TechnicalRoute
+from bearing_agent_system.dgb_geometry import ROBAS_MAX_BALL_COUNT
 from bearing_agent_system.diagnosis_agent import DiagnosisAgent
 from bearing_agent_system.engineering_evaluation import (
     PhysicalRunSettings,
@@ -73,7 +74,8 @@ def _stages(engine, problem, count, *, seed=308, proposals=24):
 
 def _geometry_control(root, agent, settings):
     base = route_problem(gearbox_task(), "m50")
-    geometry = build_route_problem(base.task, base.route, omega_llm=base.omega_llm | {"Z": Interval(lower=64, upper=64)},
+    count = Interval(lower=ROBAS_MAX_BALL_COUNT, upper=ROBAS_MAX_BALL_COUNT)
+    geometry = build_route_problem(base.task, base.route, omega_llm=base.omega_llm | {"Z": count},
                                    recommendation_source="Fixed geometry-rejection control", stage_control=CONTROL)
     stage = _stages(DGBBaselineEngine(settings), geometry, 1, seed=4, proposals=1)[0]
     report = _diagnose(root, "geometry", agent, geometry, (stage,), settings,

@@ -12,6 +12,8 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+# RoBAS 8.11 readInputFile fails at REMASS(41); this is a solver limit.
+ROBAS_MAX_BALL_COUNT = 40
 GEOMETRY_RULE_ID = "robas-dgb-c0-source-v2"
 
 # RoBAS/DGBOptimizer.cs:566-604: integer midpoints in micrometres, returned
@@ -167,8 +169,8 @@ def derive_dgb_geometry(
     fi = _finite_positive(candidate, "fi")
     fo = _finite_positive(candidate, "fo")
     z = candidate.get("Z")
-    if type(z) is not int or not 1 <= z <= 64:
-        raise DGBGeometryError("INVALID_BALL_COUNT", "Z must be an integer from 1 to 64")
+    if type(z) is not int or not 3 <= z <= ROBAS_MAX_BALL_COUNT:
+        raise DGBGeometryError("INVALID_BALL_COUNT", f"Z must be an integer from 3 to {ROBAS_MAX_BALL_COUNT}")
     if not d < outside:
         raise DGBGeometryError("INVALID_ENVELOPE", "Require d_mm < D_mm")
 

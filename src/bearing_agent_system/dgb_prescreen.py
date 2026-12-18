@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .dgb_geometry import (
     GEOMETRY_RULE_ID,
+    ROBAS_MAX_BALL_COUNT,
     DGBGeometryError,
     _c0_clearance_mm,
     _dotnet_round,
@@ -118,7 +119,7 @@ def _search_space(brief, config, dimensions):
     # Exploration heuristic only. Explicit bounds and locks replace these windows.
     windows = {
         "Dw_mm": config.dw_window_mm or (span / 6, span * 5 / 12),
-        "Z": (3, 64),
+        "Z": (3, ROBAS_MAX_BALL_COUNT),
         "Dpw_mm": config.dpw_window_mm or (d, outside),
         "fi": config.fi_window or (0.52, 0.58),
         "fo": config.fo_window or (0.52, 0.58),
@@ -190,7 +191,7 @@ def _search_space(brief, config, dimensions):
             elif lo == -math.inf:
                 a = b - width
         if k == "Z":
-            a, b = max(3, math.ceil(a)), min(64, math.floor(b))
+            a, b = max(3, math.ceil(a)), min(ROBAS_MAX_BALL_COUNT, math.floor(b))
         elif k in ("fi", "fo"):
             a = max(a, math.nextafter(0.5, math.inf))
         else:

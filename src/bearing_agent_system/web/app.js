@@ -315,6 +315,26 @@ function timelineEntries(events) {
   return entries;
 }
 
+function issueLabel(reason) {
+  return ({
+    REMASS_ARRAY_BOUNDS: "REMASS 数组越界", HG1S_ARRAY_BOUNDS: "HG1S 数组越界",
+    PROCESS_TIMEOUT: "求解超时", OUTPUT_INCOMPLETE: "输出文件不完整",
+    UNKNOWN_SOLVER_ERROR: "未知求解异常", PROCESS_NONZERO_EXIT: "求解器非零退出",
+    OUTPUT_PARSE_FAILED: "输出解析失败", OUTPUT_CORE_INVALID: "核心指标无效",
+    PROCESS_START_FAILED: "求解器启动失败"
+  })[reason] || reason;
+}
+
+function issueSummary(groups) {
+  const counts = new Map();
+  for (const group of groups) {
+    for (const [reason, count] of Object.entries(object(group))) {
+      if (Number.isInteger(count) && count > 0) counts.set(reason, (counts.get(reason) || 0) + count);
+    }
+  }
+  return [...counts].map(([reason, count]) => `${issueLabel(reason)} ${count} 次`).join("、");
+}
+
 function searchSummary(stages) {
   const first = stages[0];
   const last = stages.at(-1);
@@ -338,7 +358,8 @@ function searchSummary(stages) {
       messages.push(`${metricInfo(goal.metric)[0]} ${metricText(goal.metric, previous, unit)} → ${metricText(goal.metric, goal.current, unit)}`);
     } else if (Number.isFinite(goal.current)) messages.push(`${metricInfo(goal.metric)[0]}最优 ${metricText(goal.metric, goal.current, unit)}`);
   }
-  if (stages.some((stage) => Object.keys(object(stage.calculation_issues)).length)) messages.push("有求解异常，见阶段记录");
+  const issues = issueSummary(stages.map(s => s.calculation_issues));
+  if (issues) messages.push(`异常工况 · ${issues}`);
   return ["优化引擎 → 工作流", `${first.route} · 搜索 ${stages.length} 阶段`, messages.join(" · ")];
 }
 
@@ -407,6 +428,8 @@ function renderRoutes(container, report) {
       card.append(element("p", `代表值 · ${metricInfo(name)[0]} ${low === high ? low : `${low} – ${high}`}`, "muted"));
     }
     const stage = route.stage;
+    const issues = issueSummary([route.calculation_issues]);
+    if (issues) card.append(element("p", `累计异常工况 · ${issues}`, "muted"));
     if (stage) card.append(element("p", `最近阶段 ${stage.stage_id} · ${countLine(stage)} · ${statuses[stage.stop_reason] || stage.stop_reason || ""}`));
     if (route.low_extreme_gain === true) card.append(element("p", "近三阶段极值改善低于 1%，仍可能增加有价值的折中方案。", "muted"));
     for (const [label, summary] of [["累计", route.constraint_summary], ["最近阶段", stage?.constraint_summary]]) {
@@ -492,7 +515,7 @@ function candidateDetails(row, report) {
         ? `${metricText(name, observation.value, observation.unit)} · ${supportStatus[observation.status] || observation.status}`
         : `— ${unit} · ${supportStatus[observation?.status] || observation?.status || "未记录"}`];
     })));
-    if (current.reason) card.append(element("p", current.reason, "muted"));
+    if (current.reason) card.append(element("p", issueLabel(current.reason), "muted"));
     card.append(dataDisclosure("查看原始证据引用", current));
     panel.append(card);
   }

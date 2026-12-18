@@ -25,6 +25,7 @@ from .engineering_evaluation import (
     CaseEvaluation,
     PhysicalRunSettings,
     StageEvaluationSummary,
+    calculation_issues,
     constraint_summary,
     evaluate_candidate,
     pareto_fronts,
@@ -59,6 +60,7 @@ When relevant, use the matched-axis bearing stiffness, absolute relative race di
 to compare compromises. These observations do not establish rotor-system motion or vibration.
 Do not infer engineering approval, actual convergence, a complete power decomposition or physical causality.
 A negative working clearance alone does not prove seizure. Invalid execution does not prove infeasibility.
+HG1S_ARRAY_BOUNDS identifies a solver error, not its physical cause or an invalid neighborhood.
 Use the declared fatigue model; do not fill missing readings or replace unverified steady temperature with film temperature.
 Diagnose a search box only when search_space_verified is true. Finite rejection does not prove an empty legal domain.
 geometry_rejection_example describes one rejection only. Do not assign its specific cause to all rejections.
@@ -374,7 +376,7 @@ def _execution_observation(evidence_ids: tuple[str, ...], facts: dict[str, dict]
     cases = (facts[ref].get("case", {}) for ref in evidence_ids)
     return "\n".join(
         f"{case['case_id']} 进程状态 {case['process_status']}，退出码 {case['process_exit_code']}，"
-        f"输出有效性 {case['output_validity']}，收敛 {case['convergence_status']}。"
+        f"异常 {case['reason'] or '未记录'}，输出有效性 {case['output_validity']}，收敛 {case['convergence_status']}。"
         for case in cases if case.get("state") == "INVALID" and case["process_status"] is not None
     )
 
@@ -444,6 +446,7 @@ class DiagnosisAgent:
         payload = {"task": problem.task.model_dump(mode="json"), **identity,
                    "omega_hard": problem.omega_hard.model_dump(mode="json"),
                    "omega_init": problem.omega_init.model_dump(mode="json"),
+                   "route_calculation_issues": calculation_issues(known),
                    "focus": focus, "route_constraints": summary, "facts": facts, "limitations": _LIMITS, "probe_budget": max_probes,
                    "geometry_support": {
                        "bore_C0_mm": {"lower_inclusive": C0_BORE_LIMITS_MM[0], "upper_exclusive": C0_BORE_LIMITS_MM[1]},

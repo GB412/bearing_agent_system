@@ -7,6 +7,7 @@ from pathlib import Path
 from bearing_agent_system.bearing_design_agent import BearingDesignResult
 from bearing_agent_system.design_space import StageControl, build_route_problem
 from bearing_agent_system.design_task import Interval
+from bearing_agent_system.dgb_geometry import ROBAS_MAX_BALL_COUNT
 from bearing_agent_system.engineering_evaluation import PhysicalRunSettings
 from bearing_agent_system.llm_client import make_deepseek_model
 from bearing_agent_system.mas_cli import build_workflow
@@ -42,9 +43,10 @@ def _autonomous(workflow):
     current = workflow.session
     first = current.design.screens[0]
     original = first.problem
+    count = Interval(lower=ROBAS_MAX_BALL_COUNT, upper=ROBAS_MAX_BALL_COUNT)
     problem = build_route_problem(
         original.task, original.route,
-        omega_llm=original.omega_llm | {"Z": Interval(lower=64, upper=64),
+        omega_llm=original.omega_llm | {"Z": count,
                                         "Dw_mm": Interval(lower=22, upper=22.5),
                                         "Dpw_mm": Interval(lower=73.5, upper=75)},
         recommendation_source="Controlled initial recommendation", stage_control=workflow.control,

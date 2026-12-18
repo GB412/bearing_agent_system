@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import asdict, replace
 from hashlib import sha256
@@ -18,7 +19,7 @@ from .robas_dgb_input import (
     build_dgb_data,
     build_dgb_point_data,
 )
-from .robas_results import ResultParseError, parse_static_results
+from .robas_results import IncompleteOutputError, ResultParseError, parse_static_results
 from .robas_solver import (
     _execute_run,
     check_execution_options,
@@ -67,6 +68,24 @@ def solve_data(*, resources: Path, input_path: Path, output_dir: Path,
     return _evaluate_report(report, candidate)
 
 
+def _exit_issue(folder: Path) -> str:
+    # The runner merges stdout and stderr. Code 408 alone cannot identify the array.
+    log = folder / "process.log"
+    if log.is_file() and not log.is_symlink():
+        try:
+            with log.open("rb") as stream:
+                message = stream.read(65536)
+        except OSError:
+            message = b""
+        match = re.search(
+            rb"Subscript #\d+ of the array (HG1S|REMASS) has value -?\d+ which is "
+            rb"(?:less than the lower|greater than the upper) bound", message, re.IGNORECASE,
+        )
+        if match:
+            return match[1].decode("ascii").upper() + "_ARRAY_BOUNDS"
+    return "UNKNOWN_SOLVER_ERROR"
+
+
 def _result(report: dict, candidate: Mapping | None) -> tuple[dict, dict | None]:
     folder = Path(report["run_directory"])
     output_status = report["output_status"]
@@ -85,12 +104,18 @@ def _result(report: dict, candidate: Mapping | None) -> tuple[dict, dict | None]
                   "exe_elapsed_seconds": report.get("elapsed_seconds"),
                   "status": output_status, "metrics": None}
     parsed = None
-    if output_status == _PARSEABLE:
+    if output_status == "PROCESS_NONZERO_EXIT":
+        evaluation["issue_type"] = _exit_issue(folder)
+    elif output_status == "OUTPUT_ABSENT_OR_INVALID":
+        evaluation["issue_type"] = "OUTPUT_INCOMPLETE"
+    elif output_status == _PARSEABLE:
         try:
             parsed = parse_static_results(folder, probe_report=report)
         except ResultParseError as exc:
             evaluation.update(status="OUTPUT_PARSE_FAILED", output_validity="PARSE_FAILED",
                               reason=str(exc))
+            if isinstance(exc, IncompleteOutputError):
+                evaluation["issue_type"] = "OUTPUT_INCOMPLETE"
         else:
             core = [parsed["summary"][key] for key in ("total_power_loss", "internal_clearance")]
             core.extend(row[side][field] for row in parsed["contacts"]
@@ -101,6 +126,8 @@ def _result(report: dict, candidate: Mapping | None) -> tuple[dict, dict | None]
             else:
                 evaluation.update(status="OUTPUT_CORE_INVALID", output_validity="INVALID_CORE",
                                   reason="Invalid power, working clearance or contact metrics")
+    if evaluation["status"] != "PARSED":
+        evaluation.setdefault("issue_type", evaluation["status"])
     return evaluation, parsed
 
 

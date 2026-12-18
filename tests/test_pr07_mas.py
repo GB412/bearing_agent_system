@@ -8,7 +8,12 @@ from bearing_agent_system.bearing_design_agent import BearingDesignResult, Route
 from bearing_agent_system.bearing_design_task import FeedbackDecline, brief_identity
 from bearing_agent_system.design_space import SampleBatch, StageControl, build_route_problem
 from bearing_agent_system.design_task import CandidateParameters, DesignTaskBrief, Interval
-from bearing_agent_system.diagnosis_agent import DiagnosisReport, DiagnosisSuggestion, ProbeResult
+from bearing_agent_system.diagnosis_agent import (
+    DiagnosisAgent,
+    DiagnosisReport,
+    DiagnosisSuggestion,
+    ProbeResult,
+)
 from bearing_agent_system.engineering_evaluation import (
     CaseEvaluation,
     ConstraintCheck,
@@ -515,6 +520,39 @@ def test_general_reply_is_preserved_after_additional_stage_events(case):
     assert supervisor.contexts[-1]["latest_clarification"]["user_reply"] == answer
     assert not any(item["event"] == "clarification_answer" for item in supervisor.contexts[-1]["recent"])
     assert after["active_route"] == "b" and after["terminal"] == "SUPERVISOR_FINISHED"
+
+
+def test_solver_issues_reach_diagnosis_and_supervisor_without_performance_failures(case, monkeypatch):
+    make, _, settings = case
+    workflow = make(_Decider())
+    route = workflow.session.routes["a"]
+
+    def invalid(problem, candidate, case, specs, metrics, settings):
+        return CaseEvaluation(case_id=case.case_id, state="INVALID", reason="HG1S_ARRAY_BOUNDS",
+                              process_status="EXITED_NONZERO", process_exit_code=408, checks=(), metrics=metrics)
+
+    monkeypatch.setattr("bearing_agent_system.engineering_evaluation._run_case", invalid)
+    workflow._search(route)
+    expected = {"HG1S_ARRAY_BOUNDS": len(route.problem.task.operating_cases)}
+    context = workflow._context()["routes"]["a"]
+    assert context["calculation_issues"] == context["stage"]["calculation_issues"] == expected
+    assert context["stage"]["failed_checks"] == {}
+    assert context["qualifications"] == {"CALCULATION_INVALID": 1}
+    model = _Responses({
+        "findings": [{"kind": "CALCULATION", "observation": "test",
+                      "uncertainty": "unknown", "evidence_ids": ["case-2"]}],
+        "suggestions": [{"intent": "NO_ACTION", "direction": "Keep current bounds",
+                         "affected_fields": [], "evidence_ids": ["case-2"]}],
+    })
+    diagnosis = DiagnosisAgent(model).diagnose(route.problem, route.stage, settings=settings)
+    assert diagnosis.status == "COMPLETE", diagnosis.analysis_error
+    assert "HG1S_ARRAY_BOUNDS" in diagnosis.findings[0].observation
+    payload = json.loads(model.requests[0][1]["content"])
+    assert payload["route_calculation_issues"] == expected
+    facts = payload["facts"]
+    assert facts["stage-1"]["calculation_issues"] == expected
+    assert facts["case-2"]["case"]["reason"] == "HG1S_ARRAY_BOUNDS"
+    assert facts["case-2"]["case"]["process_exit_code"] == 408
 
 
 def test_unfeasible_delivery_reports_measured_failure_separately_from_execution_error(case):

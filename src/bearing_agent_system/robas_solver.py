@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 
+from .dgb_geometry import ROBAS_MAX_BALL_COUNT
 from .robas_dgb_input import builtin_ball_count
 
 # SHA-256 of RoBAS_Resources.zip: RoBAS_Resources/exe/RoBAS_v2.exe.
@@ -81,7 +82,9 @@ def inspect_static_input(input_path: str | Path, *, family: str) -> dict:
     if not 0 < data_file.stat().st_size <= _MAX_INPUT:
         raise SolverProbeError("Unexpected DATA.txt size")
     raw = data_file.read_bytes()
-    builtin_ball_count(raw)
+    count = builtin_ball_count(raw)
+    if not 3 <= count <= ROBAS_MAX_BALL_COUNT:
+        raise SolverProbeError(f"RoBAS 8.11 requires 3 <= Z <= {ROBAS_MAX_BALL_COUNT}, got {count}")
     return {"family": family, "input_sha256": sha256(raw).hexdigest(),
             "size_bytes": len(raw), "record_count": 39,
             "protocol_status": "ROBAS_811_BUILTIN_LIFE_RECORDS_MATCH"}

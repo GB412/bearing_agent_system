@@ -25,6 +25,7 @@ from .diagnosis_agent import DiagnosisReport
 from .engineering_evaluation import (
     CandidateVerificationResult,
     PhysicalRunSettings,
+    calculation_issues,
     constraint_summary,
     evaluate_candidate,
     pareto_fronts,
@@ -669,6 +670,7 @@ class MASWorkflow:
                            for group, ids in front.items()},
                 "evaluated": len(route.evaluations),
                 "valid_evaluations": valid_evaluations,
+                "calculation_issues": calculation_issues(route.evaluations.values()),
                 "coarse_evaluations": coarse_count,
                 "search_evaluations": len(route.search_evaluated), "qualifications": qualifications,
                 "representatives": [row.model_dump(mode="json", exclude={"cases"}) for row in representatives],
