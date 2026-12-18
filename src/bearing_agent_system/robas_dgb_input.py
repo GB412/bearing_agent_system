@@ -647,6 +647,9 @@ def build_dgb_point_data(
         "fixed_free_int_cls_m": 0 if profile.free_clearance_um is None else None,
         "fit_and_clearance_inputs": fit_and_clearance,
         "geometry_clearance_mm": geom.c0_geometry_clearance_mm,
+        # Derived groove bottoms, not the two shoulder diameters written to rec 5A.
+        "inner_groove_diameter_mm": geom.inner_groove_diameter_mm,
+        "outer_groove_diameter_mm": geom.outer_groove_diameter_mm,
         "analysis_inner_race_outside_diameter_mm": geom.inner_shoulder_diameter_mm,
         "thermal_boundary_mode": "prescribed_uniform_solid_temperature_not_predicted",
         "engineer_validated": False,

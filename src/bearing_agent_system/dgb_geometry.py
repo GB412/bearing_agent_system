@@ -198,6 +198,13 @@ def derive_dgb_geometry(
     # path, NOT DGBGeometry's metre + millimetre clearance bug.
     inner_groove = _dotnet_round(pitch - ball, 2)
     outer_groove = _dotnet_round(pitch + ball + clearance, 2)
+    # Report the wall breach before dependent shoulder and groove-radius checks.
+    if inner_groove <= d or outer_groove >= outside:
+        raise DGBGeometryError(
+            "NONPOSITIVE_GROOVE_WALL",
+            "Source-rounded inner and outer groove walls must both be positive "
+            f"(d={d:g}, dgi={inner_groove:g}, dgo={outer_groove:g}, D={outside:g} mm)",
+        )
     inner_shoulder = _dotnet_round(inner_groove + k * ball, 2)
     outer_shoulder = _dotnet_round(outer_groove - k * ball, 2)
     inner_radius = fi * ball
@@ -206,9 +213,6 @@ def derive_dgb_geometry(
         raise DGBGeometryError("INVALID_SHOULDERS", "Race shoulders do not fit the DGB envelope")
     if pitch / 2 - inner_radius <= d / 2 or pitch / 2 + outer_radius >= outside / 2:
         raise DGBGeometryError("RACEWAY_BREACH", "Groove cuts through bore or outer envelope")
-    if inner_groove <= d or outer_groove >= outside:
-        raise DGBGeometryError("NONPOSITIVE_GROOVE_WALL",
-                               "Source-rounded inner and outer groove walls must both be positive")
     if not (
         pitch - 2 * inner_radius < inner_shoulder < pitch - ball + 2 * inner_radius
         and pitch + ball - 2 * outer_radius < outer_shoulder < pitch + 2 * outer_radius

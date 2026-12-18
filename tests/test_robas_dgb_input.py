@@ -330,13 +330,32 @@ def test_catalog_viscosity_only_reaches_enabled_cage_interfaces(source_files, po
     assert [a.split(b",")[0] for a, b in zip(*data, strict=True) if a != b] == [b"rec 10.6"]
 
 
+def test_groove_bottoms_match_recorded_shoulders_and_effective_dimensions(source_files):
+    design = brief()
+    design.dimensions.d_mm = fact(80, "mm")
+    design.dimensions.D_mm = fact(158.42, "mm")
+    design.dimensions.B_mm = fact(41.05, "mm")
+    choice = {"Dw_mm": 36.392, "Z": 7, "Dpw_mm": 119.1,
+              "fi": 0.5007813538264748, "fo": 0.5283780430195237}
+    prepared = build(source_files, design, choice)
+    assert prepared.manifest["geometry_clearance_mm"] == .024
+    assert prepared.manifest["inner_groove_diameter_mm"] == 82.71
+    assert prepared.manifest["outer_groove_diameter_mm"] == 155.52
+    for field, mm in (("brgBore", 80), ("brgOD", 158.42)):
+        assert value(prepared.payload, "rec 4", field) == mm / 1000
+    for field, mm in (("bReDia", 36.392), ("pitchDia", 119.1),
+                      ("shoulderDia1", 140.96), ("shoulderDia2", 97.27)):
+        assert value(prepared.payload, "rec 5A", field) == mm / 1000
+
+
 def test_reference_sha_prevents_using_wrong_fixed_template(source_files):
     with pytest.raises(RoBASInputError, match="SHA-256"):
         build(source_files, profile=DGBProfile(reference_sha256="0" * 64))
 
 
 @pytest.mark.parametrize("mutation,message", [
-    ({"Dw_mm": 60.0}, "INVALID_SHOULDERS"),
+    ({"Dw_mm": 60.0}, "NONPOSITIVE_GROOVE_WALL"),
+    ({"Dw_mm": 0.001}, "INVALID_SHOULDERS"),
     ({"Z": 24}, "Adjacent balls"),
     ({"fi": 0.49}, "INVALID_CURVATURE"),
     ({"Z": 12.0}, "integer"),

@@ -38,6 +38,40 @@ def test_source_rounded_zero_groove_wall_is_rejected_without_a_research_ratio_ga
     assert metrics["outer_groove_wall_ratio"].value == pytest.approx(.005 / 11.01)
 
 
+# mas-6e638dd77024, candidate-c:e80051e. Vary only the envelope to hit each wall.
+_HISTORICAL_BALLS = {"Dw_mm": 36.392, "Z": 7, "Dpw_mm": 119.1,
+                     "fi": 0.5007813538264748, "fo": 0.5283780430195237}
+
+
+@pytest.mark.parametrize(("bore", "outside"), [
+    (82.71, 158.42), (82.72, 158.42),  # inner wall zero, then negative
+    (80, 155.52), (80, 155.51),        # outer wall zero, then negative
+])
+def test_nonpositive_groove_wall_precedes_other_geometric_breaches(bore, outside):
+    with pytest.raises(DGBGeometryError, match="NONPOSITIVE_GROOVE_WALL"):
+        derive({"d_mm": bore, "D_mm": outside, "B_mm": 41.05}, _HISTORICAL_BALLS)
+
+
+@pytest.mark.parametrize(("outside", "width", "candidate", "inner", "outer"), [
+    (158.42, 41.05, _HISTORICAL_BALLS, 1.355, 1.45),
+    (158.26, 41.13, {"Dw_mm": 37.653, "Z": 8, "Dpw_mm": 118.33,
+                     "fi": 0.5080910939075639, "fo": 0.5219354381848885}, .34, 1.125),
+    (156.90, 40.61, {"Dw_mm": 36.534, "Z": 6, "Dpw_mm": 120.14,
+                     "fi": 0.5078456608619685, "fo": 0.5028254589180806}, 1.805, .10),
+])
+def test_historical_positive_walls_are_geometry_only(outside, width, candidate, inner, outer):
+    g = derive({"d_mm": 80, "D_mm": outside, "B_mm": width}, candidate)
+    metrics = geometry_metrics(g)
+    for ring, thickness in (("inner", inner), ("outer", outer)):
+        wall = metrics[f"{ring}_groove_wall_mm"]
+        ratio = metrics[f"{ring}_groove_wall_ratio"]
+        assert wall.value == pytest.approx(thickness) and wall.unit == "mm"
+        assert ratio.value == pytest.approx(thickness / ((outside - 80) / 2)) and ratio.unit == "1"
+        for item in (wall, ratio):
+            assert item.use == "GEOMETRY" and item.status == "VALID"
+            assert "strength is unverified" in item.limitation
+
+
 def test_reference_data_geometry_and_cage_match_csharp_source_trace():
     # Historical original DATA: d40/D68/B15, Dw=8.334, Z=11, Dpw=54.
     # Confirmed record-5A sidewalls 59.02/49 and record-7 cage OD/ID 58.92/53.92.
@@ -151,7 +185,8 @@ def test_deterministic_plain_data_without_data_file_or_solver():
         (DIMS, {**CANDIDATE, "Dw_mm": float("nan")}, "INVALID_VALUE"),
         (DIMS, {**CANDIDATE, "Dpw_mm": float("inf")}, "INVALID_VALUE"),
         (DIMS, {**CANDIDATE, "Z": 36}, "BALL_OVERLAP"),
-        (DIMS, {**CANDIDATE, "Dpw_mm": 61}, "RACEWAY_BREACH"),
+        (DIMS, {**CANDIDATE, "Dpw_mm": 61}, "NONPOSITIVE_GROOVE_WALL"),
+        (DIMS, {**CANDIDATE, "Dpw_mm": 65.3}, "RACEWAY_BREACH"),
         ({"d_mm": 200, "D_mm": 300, "B_mm": 27}, CANDIDATE, "C0_CLEARANCE_UNDEFINED"),
         (DIMS, {key: value for key, value in CANDIDATE.items() if key != "fo"}, "MISSING_VALUE"),
     ],

@@ -42,6 +42,12 @@ def test_candidate_snapshot_includes_auxiliary_support_metrics(case):
     with_metric = current.model_copy(update={"metrics": current.metrics | {"axial_stiffness_n_m": metric}})
     route.evaluations[old.candidate_id] = old.model_copy(update={"cases": (with_metric, *old.cases[1:])})
     point, = _presentation(workflow)["candidate_points"]
+    for side in ("inner", "outer"):
+        for suffix in ("mm", "ratio"):
+            key = f"{side}_groove_wall_{suffix}"
+            saved = point["cases"][0]["metrics"][key]
+            assert saved["value"] == current.metrics[key].value > 0
+            assert saved["status"] == "VALID" and saved["unit"] == ("mm" if suffix == "mm" else "1")
     shown = point["cases"][0]["metrics"]["axial_stiffness_n_m"]
     assert shown == {"value": 7.319e6, "unit": "N/m", "status": "VALID", "source": metric.source, "line": 333}
     assert [item["objective"]["metric"] for item in point["objectives"]] == [obj.objective.metric for obj in old.objectives]

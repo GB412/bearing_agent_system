@@ -480,6 +480,25 @@ function checksTable(container, row, report) {
   for (const check of excess) container.append(element("p", `${metricInfo(check.metric)[0]}超限量 ${metricText(check.metric, check.excess, check.unit)}`, "muted"));
 }
 
+function grooveWallPanel(row) {
+  const card = element("section", null, "detail-card");
+  const cases = array(row.cases);
+  function reading(key, unit) {
+    const item = cases.find(c => c.metrics?.[key])?.metrics[key];
+    if (!item) return "未记录";
+    if (item.status !== "VALID" || item.unit !== unit || !Number.isFinite(item.value)) return "未验证";
+    return unit === "mm" ? `${num(item.value, 3)} mm` : `${num(item.value * 100, 3)}%`;
+  }
+  card.append(element("h3", "套圈沟底壁厚"),
+    table(["套圈", "径向壁厚", "相对壁厚 t/H"], [
+      ["内圈", reading("inner_groove_wall_mm", "mm"), reading("inner_groove_wall_ratio", "1")],
+      ["外圈", reading("outer_groove_wall_mm", "mm"), reading("outer_groove_wall_ratio", "1")],
+    ]),
+    element("p", "H = (D − d) / 2，为轴承径向截面高度。", "muted"),
+    element("p", "套圈强度未独立验证。壁厚为正仅说明沟底未穿透套圈。", "verify"));
+  return card;
+}
+
 function candidateDetails(row, report) {
   const panel = element("div", null, "stack");
   const status = element("section", null, "detail-card");
@@ -488,7 +507,7 @@ function candidateDetails(row, report) {
   const geometry = {d_mm: "内径 d（mm）", D_mm: "外径 D（mm）", B_mm: "宽度 B（mm）", Dw_mm: "球径 Dw（mm）",
     Z: "球数 Z", Dpw_mm: "节圆直径（mm）", fi: "内沟曲率系数", fo: "外沟曲率系数", free_clearance_um: "初始游隙（μm）"};
   if (row.candidate) status.append(facts(Object.entries(geometry).map(([name, label]) => [label, num(row.candidate[name], 5)])));
-  panel.append(status);
+  panel.append(status, grooveWallPanel(row));
   const constraints = element("section");
   constraints.append(element("h3", "约束校核"));
   checksTable(constraints, row, report);
@@ -506,7 +525,7 @@ function candidateDetails(row, report) {
     ]));
     const metrics = object(current.metrics);
     const pairs = Object.entries(metrics).filter(([name]) =>
-      !supportMetrics[name] && (knownMetrics[name] || name.startsWith("life_")));
+      !name.includes("_groove_wall_") && !supportMetrics[name] && (knownMetrics[name] || name.startsWith("life_")));
     if (pairs.length) card.append(facts(pairs.map(([name, value]) => [metricInfo(name, value.unit)[0],
       Number.isFinite(value.value) ? metricText(name, value.value, value.unit) : statuses[value.status] || value.status])));
     card.append(element("h4", "刚度与套圈相对位移"), facts(Object.entries(supportMetrics).map(([name, [label, unit]]) => {
@@ -700,6 +719,7 @@ function renderFinal(container, report) {
     container.append(finish);
   }
   if (solutions.length) {
+    if (solutions.length === 1) container.append(grooveWallPanel(solutions[0]));
     for (const [group, terms] of Object.entries(object(report.objective_extrema))) {
       if (!array(terms).length) continue;
       const card = element("section", null, "detail-card");
