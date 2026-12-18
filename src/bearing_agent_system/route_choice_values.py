@@ -66,7 +66,18 @@ def applicable_materials(part: str) -> set[str]:
     return {name for name, entry in _SOURCED_MATERIALS.items() if MATERIAL_PARTS[part] in entry[0]}
 
 
+def material_catalog_hint() -> str:
+    """Give the extractor only the names and component scopes used by the compiler."""
+    rows = [f"{name} ({family}): " + ", ".join(
+        part for part in MATERIAL_PARTS if name in applicable_materials(part)
+    ) for name, family in MATERIAL_FAMILIES.items()]
+    return "\n".join(rows) + "\n可用类别：" + "、".join(MATERIAL_CATEGORIES)
+
+
+def material_tokens(quote: str) -> list[str]:
+    return re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", unicodedata.normalize("NFKC", quote))
+
+
 def explicit_material_codes(quote: str) -> dict[str, str]:
     """Recognize catalog codes for contradiction checks, without requiring one in a quote."""
-    codes = re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", unicodedata.normalize("NFKC", quote))
-    return {code: record[0] for code in codes if (record := material_record(code, allow_alias=True))}
+    return {code: record[0] for code in material_tokens(quote) if (record := material_record(code, allow_alias=True))}

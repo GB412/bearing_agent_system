@@ -684,3 +684,23 @@ def test_revision_accepts_engine_stage_and_preserves_unchanged_route(tmp_path, m
     assert prompt["stages"][0]["stop_reason"] == stage.stop_reason
     assert prompt["representative_candidates"][0]["candidate_id"] == new.candidate_id
     assert prompt["representative_candidates"][0]["cases"]
+
+
+def test_corrected_pump_ring_choices_compile_without_restricting_ball():
+    quote = "套圈材料允许在常规轴承钢和M50高温轴承钢之间选择"
+    malformed = {"field": "materials", "authority": "USER_BOUNDED", "quote": quote,
+                 "options": ["常规轴承钢", "M50高温轴承钢"]}
+    edits = [malformed | {"field": k, "options": ["常规轴承钢", "M50"]}
+             for k in ("outer_ring_material", "inner_ring_material")]
+    responses = iter([{"edits": [malformed]}, {"edits": edits}])
+    model = SimpleNamespace(bind=lambda **kw: SimpleNamespace(invoke=lambda messages: SimpleNamespace(
+        content=json.dumps(next(responses)), usage_metadata={},
+    )))
+    agent = RequirementAgent(model)
+    agent.brief = loaded_brief().model_copy(update={"design_choices": {}})
+    turn = agent.respond(quote)
+    assert turn.ready_for_design and not turn.rejected
+    choices = compile_task(turn.brief, proposal(loaded=True), _OILS).route_choices
+    for name in ("inner_ring_material_id", "outer_ring_material_id"):
+        assert choices[name].allowed_values == ("material:100Cr6-IBC", "material:M50-VIMVAR-NOMINAL")
+    assert choices["ball_material_id"].authority == "AGENT_DECIDED"

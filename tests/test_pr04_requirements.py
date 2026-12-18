@@ -18,6 +18,8 @@ class _Model:
 
     def invoke(self, messages):
         turn = next(self.turns)
+        if isinstance(turn, Exception):
+            raise turn
         if isinstance(turn, dict):
             turn = turn | {"edits": [{"quote": messages[-1]["content"]} | edit for edit in turn.get("edits", [])]}
         return SimpleNamespace(content=turn if isinstance(turn, str) else json.dumps(turn),
@@ -659,3 +661,120 @@ def test_historical_number_without_matching_question_cannot_be_reused_for_load()
     agent.respond("旧壳体就这么大。")
     result = agent.respond("可以")
     assert result.rejected and not result.brief.operating
+
+
+@pytest.mark.parametrize(("quote", "options"), [
+    ("套圈只允许M50或100Cr6", ["M50"]),
+    ("套圈只允许M50", ["M50", "100Cr6"]),
+    ("套圈只允许M50或X999", ["M50", "X999"]),
+    ("套圈只允许M50或X999", ["M50"]),
+    ("套圈只允许常规轴承钢", ["轴承钢"]),
+    ("套圈材料允许在常规轴承钢和M50高温轴承钢之间选择", ["M50"]),
+    ("套圈材料允许在常规轴承钢和M50高温轴承钢之间选择", ["常规轴承钢", "M50高温轴承钢"]),
+])
+def test_incomplete_or_unknown_material_list_cannot_be_handed_off(quote, options):
+    edit = {"field": "inner_ring_material", "authority": "USER_BOUNDED", "options": options, "quote": quote}
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + quote)
+    assert not turn.ready_for_design and turn.rejected
+    assert not turn.brief.design_choices
+
+
+def test_industrial_drive_failed_material_request_keeps_existing_evidence():
+    quote = "允许全钢和混合陶瓷路线"
+    edit = {"field": "materials", "text": quote, "options": ["全钢", "混合陶瓷"],
+            "authority": "USER_BOUNDED", "quote": quote}
+    turn = RequirementAgent(_Model(_turn(*_EDITED[1:], edit))).respond("工业传动设备。" + _MESSAGE + quote)
+    assert not turn.ready_for_design and turn.rejected[0].field == "materials"
+    assert turn.brief.envelope["d_mm"].requested.value == 50
+    assert "轴承的使用场景" in turn.blockers
+    assert "materials" not in str((turn.reply, turn.questions, turn.blockers))
+
+
+_PUMP_QUOTE = "套圈材料允许在常规轴承钢和M50高温轴承钢之间选择"
+_BAD_PUMP = {"field": "materials", "authority": "USER_BOUNDED", "quote": _PUMP_QUOTE,
+             "options": ["常规轴承钢", "M50高温轴承钢"]}
+_RINGS = [_BAD_PUMP | {"field": f, "options": ["常规轴承钢", "M50"]}
+          for f in ("inner_ring_material", "outer_ring_material")]
+
+
+def test_repair_two_rings_and_missing_application_in_one_turn():
+    application = {"field": "application", "text": "工业循环泵", "quote": "工业循环泵"}
+    delegate = {"field": "materials", "authority": "AGENT_DECIDED", "quote": "整体选材由系统决定"}
+    first = _turn(*_EDITED[1:], delegate, _BAD_PUMP)
+    agent = RequirementAgent(_Model(first, _turn(_RINGS[0] | {"scope": "active", "implicit_zero": False},
+                                                _RINGS[1], application)))
+    result = agent.respond("工业循环泵。" + _MESSAGE + delegate["quote"] + _PUMP_QUOTE)
+    assert result.ready_for_design and not result.rejected and not result.blockers
+    assert result.brief.revision == 1 and result.usage["total_tokens"] == 36
+    assert result.brief.application.text == "工业循环泵"
+    assert result.brief.design_choices["materials"].authority == "AGENT_DECIDED"
+    for item in _RINGS:
+        fact = result.brief.design_choices[item["field"]]
+        assert fact.source.turn == 1 and fact.source.quote == _PUMP_QUOTE
+        assert fact.options == ("常规轴承钢", "M50")
+    assert agent.status() == () and len(agent._history) == 2
+
+
+@pytest.mark.parametrize("repair", [
+    _turn(_RINGS[0]), _turn(*_RINGS, _num("D_mm", 110, "mm", quote="外径110mm")),
+    _turn(*_RINGS, {"field": "ball_material", "authority": "AGENT_DECIDED"}),
+    _turn(_RINGS[0], _RINGS[1] | {"quote": "杜撰证据"}),
+    _turn(_RINGS[0], _RINGS[1] | {"options": ["M50"]}),
+    _turn(_RINGS[0], _RINGS[1] | {"authority": "AGENT_DECIDED", "options": []}),
+    _turn(*_RINGS) | {"clarification_withdrawn": True}, _turn(), "invalid", TimeoutError(),
+])
+def test_material_repair_is_atomic_and_cannot_authorize_edits(repair):
+    agent = RequirementAgent(_Model(_turn(*_EDITED, _BAD_PUMP), repair, _turn(*_RINGS)))
+    result = agent.respond(_MESSAGE + _PUMP_QUOTE)
+    assert not result.ready_for_design and result.rejected[0].field == "materials"
+    assert not result.brief.design_choices and result.brief.envelope["D_mm"].requested.value == 110
+    assert result.brief.revision == 1 and result.brief.application.text == "齿轮箱"
+    assert agent._turn == 1 and len(agent._history) == 2
+
+
+def test_material_format_repair_cannot_expand_recognized_options():
+    quote = "球材可选常规轴承钢或陶瓷球"
+    first = {"field": "ball_material", "authority": "USER_BOUNDED", "quote": quote,
+             "options": ["常规轴承钢", "陶瓷球"], "text": quote}
+    broadened = {k: v for k, v in first.items() if k != "text"} | {"options": ["轴承钢", "陶瓷球"]}
+    result = RequirementAgent(_Model(_turn(*_EDITED, first), _turn(broadened))).respond(_MESSAGE + quote)
+    assert not result.ready_for_design and "ball_material" not in result.brief.design_choices
+
+
+def test_unknown_grade_does_not_retry_or_replace_with_a_catalog_option():
+    edit = {"field": "inner_ring_material", "authority": "USER_FIXED", "text": "X999", "quote": "内圈用X999"}
+    result = RequirementAgent(_Model(_turn(*_EDITED, edit), _turn(edit | {"text": "M50"}))).respond(
+        _MESSAGE + edit["quote"])
+    assert result.usage["total_tokens"] == 18 and not result.ready_for_design
+    assert "inner_ring_material" not in result.brief.design_choices
+
+
+@pytest.mark.parametrize("options", [["常规轴承钢", "陶瓷球"], ["轴承钢"], ["100Cr6", "M50", "Si3N4"]])
+def test_retry_does_not_invent_or_narrow_material_grades(options):
+    quote = "允许全钢和混合陶瓷路线"
+    original = {"field": "materials", "authority": "USER_BOUNDED", "quote": quote,
+                "options": ["全钢", "混合陶瓷"]}
+    agent = RequirementAgent(_Model(_turn(*_EDITED, original), _turn(original | {"options": options})))
+    result = agent.respond(_MESSAGE + quote)
+    assert not result.ready_for_design and result.usage["total_tokens"] == 36
+    assert "materials" not in result.brief.design_choices
+
+
+def test_two_ring_clarification_survives_partial_answer_and_then_clears():
+    agent = RequirementAgent(_Model(_turn(*_EDITED, _BAD_PUMP), TimeoutError(),
+                                    _turn(_RINGS[0]), _turn(_RINGS[1])))
+    first = agent.respond(_MESSAGE + _PUMP_QUOTE)
+    assert not first.ready_for_design and "内圈材料" in first.questions[0] and "外圈材料" in first.questions[0]
+    inner = agent.respond(_PUMP_QUOTE)
+    assert not inner.ready_for_design and "外圈材料" in inner.blockers[0] and "内圈材料" not in inner.blockers[0]
+    assert agent.respond(_PUMP_QUOTE).ready_for_design
+
+
+def test_existing_material_permission_cannot_be_modified_by_repair():
+    locked = {"field": "inner_ring_material", "authority": "USER_FIXED", "text": "M50", "quote": "内圈固定M50"}
+    agent = RequirementAgent(_Model(_turn(*_EDITED, locked), _turn(_BAD_PUMP), _turn(*_RINGS)))
+    assert agent.respond(_MESSAGE + locked["quote"]).ready_for_design
+    turn = agent.respond(_PUMP_QUOTE)
+    assert turn.usage["total_tokens"] == 18 and not turn.ready_for_design
+    assert turn.brief.design_choices["inner_ring_material"].selection == "M50"
+    assert "outer_ring_material" not in turn.brief.design_choices
