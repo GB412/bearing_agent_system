@@ -104,6 +104,8 @@ def test_first_turn_missing_source_and_contradictory_material_codes():
     ("lubricant", "油牌号为ISO VG 32", "ISO VG 32", "lubricant:VG32", "VG32"),
     ("lubricant", "用SAE10W-30", "SAE10W-30", "lubricant:SAE 10W-30", "SAE10W-30"),
     ("inner_fit", "内圈过盈0.02毫米", "0.02毫米", "20 μm", "20 μm"),
+    ("outer_fit", "外圈配合−0.01毫米", "−0.01毫米", "-10 μm", "-10 μm"),
+    ("inner_fit", "内圈配合负十微米", "负十微米", "-10 μm", "-10 μm"),
 ])
 def test_raw_and_standard_choices_share_user_evidence(field, quote, raw, standard, expected):
     for text in (raw, standard):
@@ -233,6 +235,28 @@ def test_pending_restriction_requires_structured_withdrawal():
     assert not agent.respond(vague).ready_for_design
     turn = agent.respond(confirmed)
     assert turn.ready_for_design and turn.brief.design_choices["ball_material"].authority == "AGENT_DECIDED"
+
+
+@pytest.mark.parametrize("quote", ["外圈配合负10微米", "10微米"])
+def test_negative_fit_cannot_be_confirmed_as_positive(quote):
+    edit = {"field": "outer_fit", "authority": "USER_FIXED", "text": "10 μm", "quote": quote}
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + "外圈配合负10微米")
+    assert turn.rejected and "outer_fit" not in turn.brief.design_choices
+
+
+def test_clearance_evidence_preserves_explicit_minus_signs():
+    free = _num("free_clearance_mm", -0.002, "mm", quote="初始游隙−2微米")
+    limit = _bound("working_clearance_mm", -0.01, quote="工作游隙上限负 10微米")
+    turn = RequirementAgent(_Model(_turn(*_EDITED, free, limit))).respond(_MESSAGE + free["quote"] + limit["quote"])
+    assert not turn.rejected
+    assert turn.brief.design_values["free_clearance_mm"].value == -0.002
+    assert turn.brief.quantitative_requirements[0].limit.upper == -0.01
+
+
+def test_clearance_range_dash_is_not_a_minus_sign():
+    bound = _bound("free_clearance_mm", 0.005, lower=0, quote="初始游隙0 - 5 μm")
+    turn = RequirementAgent(_Model(_turn(*_EDITED, bound))).respond(_MESSAGE + bound["quote"])
+    assert turn.brief.design_values["free_clearance_mm"].upper == 0.005
 
 
 def test_wrong_first_fit_conversion_rejects_and_blocks_handoff():

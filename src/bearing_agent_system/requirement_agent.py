@@ -219,16 +219,30 @@ def _read_number(token: str) -> float:
     return total + section + (digit or 0)
 
 
-def _numbers(quote: str) -> list[tuple[float, str | None]]:
+def _minus_prefix(prefix: str) -> bool:
+    prefix = prefix.rstrip()
+    # A dash between numbers (e.g. 0 - 5 μm) separates range endpoints.
+    return prefix.endswith("负") or (
+        prefix.endswith(("−", "-", "－")) and not prefix[:-1].rstrip()[-1:].isdigit()
+    )
+
+
+def _numbers(quote: str, *, signed: bool = False) -> list[tuple[float, str | None]]:
     text = unicodedata.normalize("NFKC", quote)
     text = re.sub(r"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "", text)
-    return [(_read_number(match["value"]), _ALIASES.get(match["unit"]))
-            for match in _NUMBER.finditer(text)]
+    readings = []
+    for match in _NUMBER.finditer(text):
+        value = _read_number(match["value"])
+        # The numeric token itself only includes an attached ASCII sign.
+        if signed and _minus_prefix(text[:match.start()]):
+            value = -abs(value)
+        readings.append((value, _ALIASES.get(match["unit"])))
+    return readings
 
 
 def fit_measurement(field: str, text: str) -> float | None:
     """Resolve one sourced fit value in µm or assembly reference temperature in °C."""
-    numbers = _numbers(text)
+    numbers = _numbers(text, signed=True)
     if len(numbers) != 1:
         return None
     number, unit = numbers[0]
@@ -330,9 +344,10 @@ def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | Non
         raise ValueError("需要明确单位")
 
     spec = FieldSpec("number", expected)
-    tokens = _numbers(edit.quote)
+    signed = edit.field in ("free_clearance_mm", "working_clearance_mm")
+    tokens = _numbers(edit.quote, signed=signed)
     if not tokens and question and question.permission_range is None and edit.context_quote and not edit.implicit_zero:
-        tokens = _numbers(edit.context_quote)
+        tokens = _numbers(edit.context_quote, signed=signed)
     supported_units = UNIT_FACTORS.get(expected, {})
     shared_units = {unit for _, unit in tokens if unit is not None}
     shared_unit = next(iter(shared_units)) if len(shared_units) == 1 else None
@@ -742,6 +757,10 @@ class RequirementAgent:
                     if edit.context_quote not in message or edit.quote not in edit.context_quote:
                         raise ValueError("上下文引用未在实际对话中出现")
                     edit = edit.model_copy(update={"quote": edit.context_quote, "context_quote": None})
+                if (edit.field in (*_FIT_CHOICES, "free_clearance_mm", "working_clearance_mm")
+                        and _NUMBER.match(unicodedata.normalize("NFKC", edit.quote.lstrip()))
+                        and any(_minus_prefix(message[:m.start()]) for m in re.finditer(re.escape(edit.quote), message))):
+                    raise ValueError("请引用带正负号的完整配合、游隙或装配温度数值")
                 if edit.operation == "remove" and edit.field in self._conflict:
                     raise ValueError("请先明确撤回的是冲突提议还是原有尺寸要求")
                 target = _ref(edit.field, edit.case, edit.scope)

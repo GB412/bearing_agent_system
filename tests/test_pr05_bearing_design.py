@@ -497,6 +497,15 @@ def test_fit_requires_traceable_fixed_number_and_nondefault_basis():
         route_config(task, changed, _OILS)
 
 
+def test_signed_outer_fit_survives_route_compilation():
+    fact = RoutePreference(authority="USER_FIXED", selection="-10 μm",
+                           source=UserSource(turn=2, message="外圈配合−0.01毫米"))
+    brief = loaded_brief().model_copy(update={"design_choices": {"outer_fit": fact}})
+    draft = proposal(loaded=True)
+    config = route_config(compile_task(brief, draft, _OILS), draft.routes[0], _OILS)
+    assert (config.inner_fit_um, config.outer_fit_um) == (50, -10)
+
+
 def test_short_fit_confirmation_compiles_with_its_question_as_evidence():
     quote = "可以。"
     question = "建议内圈过盈0.02毫米，接受吗？"
