@@ -1,5 +1,6 @@
 """In-process V2 design loop. All physical work remains in the existing agents and engine."""
 
+import warnings
 from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -35,7 +36,6 @@ from .engineering_evaluation import (
 )
 from .mas_supervisor import SupervisorDecision
 from .optimization_engine import OptimizationStage, StageLimits
-from .progress import emit_progress
 from .requirement_models import EditRef, RequirementBrief, RequirementQuestion
 
 MAX_REPLANNING_ITERATIONS = 50
@@ -179,6 +179,16 @@ def _case_checks(row, task):
                            "unit": spec.unit, "state": check.state, "scope": check.scope,
                            "excess": excess, "reason": check.reason})
     return result
+
+
+def emit_progress(callback, event: str, **data):
+    """A failed observer must not change numerical execution or trigger a retry."""
+    if callback is not None:
+        try:
+            callback({'event': event, **data})
+        except Exception as exc:
+            warnings.warn(f'Progress observer unavailable: {type(exc).__name__}',
+                          RuntimeWarning, stacklevel=2)
 
 
 class MASWorkflow:
@@ -426,7 +436,7 @@ class MASWorkflow:
         def run(state):
             try:
                 handler(state["session"].decision)
-            except (ValueError, OSError, OpenAIError, IndexError) as exc:
+            except (ValueError, OSError, OpenAIError) as exc:
                 self._event(event="blocked", action=state["session"].decision.action,
                             reason=str(exc) if not isinstance(exc, OpenAIError) else type(exc).__name__)
             return state
@@ -452,6 +462,8 @@ class MASWorkflow:
                   "solver_launches": sum(row.solver_launches for row in calc),
                   "cache_hits": sum(row.cache_hits for row in calc)}
         if not result.screens or not result.task or result.blockers:
+            if not s.routes and result.screens and result.task:
+                s.design = result  # Retain evidence without installing an unverified lead.
             s.latest_revision = {"status": "BLOCKED", "blockers": result.blockers,
                                  "origin": origin, "target_route": feedback.route_id if feedback else None,
                                  "requested_fields": feedback.affected_fields if feedback else (),
@@ -594,9 +606,16 @@ class MASWorkflow:
             if interval == Interval(lower=spec.lower, upper=spec.upper):
                 raise ValueError("The requested endpoint does not expand the active soft boundary")
             approve_soft_bound(problem.task, name, interval, approval_source="Proposed clarification only")
+            size = s.brief.envelope.get(name)
+            absolute = size.absolute if size else None
+            if not absolute or not absolute.has_number:
+                raise ValueError("Missing user evidence for the absolute boundary")
+            lo, hi = absolute.bounds()
+            boundary = (f"{lo:g}–{hi:g}" if lo is not None and hi is not None
+                        else f"≤{hi:g}" if hi is not None else f"≥{lo:g}")
             question = RequirementQuestion(
                 text=f"{decision.question}\n{name} 当前 {spec.lower:g}–{spec.upper:g} mm，"
-                     f"绝对边界 {spec.absolute_bounds.lower:g}–{spec.absolute_bounds.upper:g} mm。"
+                     f"用户绝对边界 {boundary} mm。"
                      f"拟调整为 {interval.lower:g}–{interval.upper:g} mm。请明确回复允许的新端点数值，或保留现值。",
                 target=EditRef(field=name), unit="mm", permission_range=spec.absolute_bounds,
             )
@@ -608,7 +627,7 @@ class MASWorkflow:
         self.session.terminal = "SUPERVISOR_FINISHED"
         self._event(event="finished", reason=decision.reason)
 
-    def _context(self):
+    def _route_context(self):
         s = self.session
         context = {}
         screens = {item.problem.route.route_id: item for item in s.design.screens} if s.design else {}
@@ -689,16 +708,21 @@ class MASWorkflow:
                 "diagnosis": route.diagnosis.model_dump(mode="json", exclude={"facts", "probes"}) if route.diagnosis
                 else None,
             }
+        return context
+
+    def _context(self):
+        s = self.session
         rows = self._current_rows()
         front = pareto_fronts(tuple(rows.values()))
         representatives = pareto_representatives(rows.values(), front)
         global_front = {
             group: {"count": len(ids), "examples": [
                 {"route": rows[cid].route_id, "candidate_id": cid,
-                 "objectives": [(ob.objective.metric, ob.value, ob.unit) for ob in rows[cid].objectives]}
+                 "objectives": [ob.model_dump(mode="json", exclude={"objective": {"preference_source"}})
+                                 for ob in rows[cid].objectives]}
                 for cid in representatives[group]]} for group, ids in front.items()
         }
-        return {"brief": s.brief.model_dump(mode="json"), "active_route": s.active_route, "routes": context,
+        return {"brief": s.brief.model_dump(mode="json"), "active_route": s.active_route, "routes": self._route_context(),
                 "task": next(iter(s.routes.values())).problem.task.model_dump(mode="json") if s.routes else None,
                 "remaining": MAX_REPLANNING_ITERATIONS - s.replanning_iterations, "recent": s.trace[-5:],
                 "stage_limits": self.limits.model_dump(mode="json"), "global_pareto": global_front,
@@ -712,8 +736,10 @@ class MASWorkflow:
                 for row in run.evaluations.values() if not s.terminal or _eligible(row, run.problem, s.settings)}
 
     def report(self):
+        return self._report(self._current_rows())
+
+    def _report(self, rows):
         s = self.session
-        rows = self._current_rows()
         front = pareto_fronts(tuple(rows.values()))
         tasks = {key: run.problem.task.model_dump(mode="json") for key, run in s.routes.items()}
         failed = []
@@ -735,7 +761,7 @@ class MASWorkflow:
         for group, ids in front.items():
             if ids:
                 terms = rows[ids[0]].objectives
-                extrema[group] = [{"metric": term.objective.metric, "direction": term.objective.direction,
+                extrema[group] = [{**term.objective.model_dump(mode="json", exclude={"preference_source"}),
                                    "unit": term.unit, "value": (min if term.objective.direction == "MIN" else max)(
                                        rows[cid].objectives[index].value for cid in ids)}
                                   for index, term in enumerate(terms)]
@@ -745,13 +771,13 @@ class MASWorkflow:
                 "finish_reason": next((item["reason"] for item in reversed(s.trace)
                                        if item["event"] == "finished"), None),
                 "replanning_iterations": s.replanning_iterations, "notices": s.notices, "tasks": tasks,
-                "routes": self._context()["routes"], "pareto": front, "objective_extrema": extrema,
+                "routes": self._route_context(), "pareto": front, "objective_extrema": extrema,
                 "solutions": [rows[cid].model_dump(mode="json") for ids in front.values() for cid in ids],
                 "representative_violations": failed[:3], "calculation_failures": invalid[:3],
                 "calculation_failure_count": len(invalid),
                 "latest_clarification": s.latest_clarification, "latest_revision": s.latest_revision,
                 "diagnoses": {key: run.diagnosis.model_dump(mode="json") for key, run in s.routes.items()
                               if run.diagnosis is not None},
-                "qualifications": summarize_stage(tuple(rows.values()), stage_id="delivery").qualifications,
+                "qualifications": dict(Counter(row.qualification for row in rows.values())),
                 "trace": s.trace,
                 "limitations": ["研究模型内数值结果。整体稳态温度、真实服役适用性和未知收敛按实际证据记录。"]}

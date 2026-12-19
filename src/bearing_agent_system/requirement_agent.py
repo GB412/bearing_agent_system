@@ -6,8 +6,10 @@ import re
 import unicodedata
 from typing import Literal, get_args
 
+from openai import OpenAIError
+from pydantic import ValidationError
+
 from .design_task import Authority
-from .parameter_catalog import UNIT_FACTORS, FieldSpec, _normalize_number
 from .requirement_models import (
     ChoiceField,
     Clarification,
@@ -66,6 +68,19 @@ _METRIC_UNITS = {
     **dict.fromkeys(get_args(StiffnessMetric), "N/m"), **dict.fromkeys(get_args(DisplacementLimit), "mm"),
 }
 _KEY_FIELDS = (*_DIMS, *_OPERATING, *_METRICS, *_CHOICES, *_INTERNAL, "application", "preference")
+UNIT_FACTORS: dict[str, dict[str, float]] = {
+    "mm": {"mm": 1.0, "cm": 10.0, "m": 1000.0, "um": 0.001, "µm": 0.001,
+           "μm": 0.001,
+           "毫米": 1.0, "厘米": 10.0, "微米": 0.001},
+    "N": {"N": 1.0, "kN": 1000.0},
+    "N/m": {"N/m": 1.0, "kN/m": 1e3, "MN/m": 1e6, "N/mm": 1e3, "kN/mm": 1e6, "N/μm": 1e6,
+            "牛/米": 1.0, "千牛/米": 1e3, "兆牛/米": 1e6, "牛/毫米": 1e3, "千牛/毫米": 1e6, "牛/微米": 1e6},
+    "rpm": {"rpm": 1.0, "rps": 60.0},
+    "degC": {"degC": 1.0, "℃": 1.0, "°C": 1.0, "C": 1.0},
+    "h": {"h": 1.0, "小时": 1.0, "hour": 1.0, "hours": 1.0},
+    "W": {"W": 1.0, "kW": 1000.0},
+    "MPa": {"MPa": 1.0, "兆帕": 1.0},
+}
 _ALIASES = {
     unit: unicodedata.normalize("NFKC", unit) for group in UNIT_FACTORS.values() for unit in group
 }
@@ -84,6 +99,9 @@ _NUMBER = re.compile(
     + r")(?![A-Za-z]))?"
 )
 _LABELS = {
+    "Dw_mm": "钢球直径", "Dpw_mm": "节圆直径", "Z": "钢球数量", "free_clearance_mm": "初始游隙",
+    "fi": "内沟曲率系数", "fo": "外沟曲率系数",
+    "power_loss_w": "摩擦功耗", "life_h": "寿命", "peak_contact_stress_mpa": "最大赫兹接触应力",
     "materials": "轴承材料", "shaft_material": "轴材料", "housing_material": "轴承座材料",
     "d_mm": "安装内径", "D_mm": "允许外径", "B_mm": "允许宽度",
     "inner_speed_rpm": "轴承内圈转速", "outer_speed_rpm": "外圈转速或是否固定",
@@ -98,8 +116,9 @@ _LABELS = {
     "radial_relative_displacement_z_abs_mm": "Z 向套圈相对位移绝对值",
     _FIXED_REFERENCE: "给定套圈参考温度", "reference_temperature": "参考温度的设计委托",
 }
-PROMPT_VERSION = "requirement-v19"
-_SYSTEM = """你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
+PROMPT_VERSION = "requirement-v20"
+_SYSTEM = """每项载荷单独引用方向与数值，硬约束保留比较词，材料只引用对应部件的完整选项，避免引用其他部件和油品。
+你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
 JSON 使用 edits 数组、questions 数组（最多两个，按重要性排序）及 reply 字符串。
 对于明确提出优化方向且有对应指标的 preference，在保留用户原话的同时必须加
 objective={"metric":"power_loss_w","direction":"MIN"}。仅在用户明确要求优化时填写。
@@ -300,6 +319,17 @@ def _choice_value(field: str, value: str, quote: str) -> str:
     return oil_key(value).upper() if field == "lubricant" else value
 
 
+def _normalize_number(value: float, unit: str | None, expected: str | None) -> float:
+    if expected == "degC" and unit == "K":
+        return value - 273.15
+    if unit is None and expected is None:
+        return float(value)
+    factor = UNIT_FACTORS.get(expected, {}).get(unit)
+    if factor is None or not math.isfinite(value * factor):
+        raise ValueError("数值或单位无效")
+    return value * factor
+
+
 def _unit(unit: str | None, expected: str | None) -> str | None:
     if unit is None:
         return None
@@ -322,6 +352,66 @@ def _ref(field, case=None, scope="active") -> EditRef:
     elif field not in _METRICS:
         case = None
     return EditRef(field=field, case=case, scope=scope if field in _DIMS else "active")
+
+
+def _original_quote(message: str, quote: str) -> str:
+    """Allow spacing at a number/unit boundary only. Keep the actual source span."""
+    if quote in message:
+        return quote
+    parts = re.split(r"(?<=\d)[ \t]*(?=[a-zA-Z°℃μµ])", quote)
+    match = re.search(r"[ \t]*".join(map(re.escape, parts)), message)
+    return match[0] if match else quote
+
+
+def _numeric_citation(edit: ProposedEdit, source: UserSource) -> str:
+    """Check explicit contradictions locally, including a bare number quoted without its label."""
+    quote = edit.quote
+    if quote[0].isdigit() and not re.search(r"(?<![\d.])" + re.escape(quote), source.message):
+        raise ValueError("请引用完整数值，不能截取其中部分数字")
+    if edit.field not in (*_LOADS, *_METRICS, *_SPEEDS):
+        return quote
+    clauses = re.split(r"[，、。；;\n]|,(?!\d{3}\b)", source.message)
+    matches = [part for part in clauses if quote in part]
+    clause = matches[0] if len(matches) == 1 else quote
+    if edit.field in _METRICS:
+        # A broad quotation can contain several independent limits with opposite signs.
+        units = UNIT_FACTORS.get(_expected_unit(edit.field), {})
+        applicable = [part for part in re.split(r"[，、。；;\n]|,(?!\d{3}\b)", clause)
+                      if any(unit in units for _, unit in _numbers(part))]
+        if len(applicable) == 1:
+            clause = applicable[0]
+        lower = re.search(r"至少|不(?:得|能|应|可)?(?:低于|小于|少于)|下限|>=|≥", clause)
+        upper = re.search(r"至多|最多|不(?:得|能|应|可)?(?:高于|大于|超过)|上限|<=|≤", clause)
+        if (lower and edit.lower is None) or (upper and edit.upper is None):
+            raise ValueError("约束方向与原话不符，请确认该指标的上限或下限")
+    if edit.field in _LOADS and not edit.implicit_zero:
+        own, other = ("径向", "轴向") if edit.field == "radial_load_n" else ("轴向", "径向")
+        if own in quote and other not in quote:
+            clause = quote
+        parts = re.split(r"[，,、。；;\n]|(?<=\d)(?=径向|轴向)", clause)
+        relevant = [p for p in parts if own in p and "纯" + other not in p]
+        if other in clause:
+            if len(relevant) != 1 or other in relevant[0]:
+                raise ValueError("请分别引用径向和轴向载荷及其数值")
+            if len(parts) > 1:
+                quote = relevant[0]
+    if edit.implicit_zero:
+        basis = edit.context_quote or quote
+        if edit.field in _SPEEDS:
+            ring = "内圈" if edit.field == "inner_speed_rpm" else "外圈"
+            opposite = "外圈" if ring == "内圈" else "内圈"
+            if opposite in basis:
+                basis = next((p for p in re.split(r"[，,、。；;\n]", basis) if ring in p and opposite not in p), "")
+            valid = re.search(r"固定|静止|不动|不转|不旋转|stationary|fixed", basis, re.I)
+            if re.search(r"不(?:是)?固定|未固定|非固定", basis):
+                valid = False
+        else:
+            own, other = ("径向", "轴向") if edit.field == "radial_load_n" else ("轴向", "径向")
+            valid = ("纯" + other in basis or "只有" + other in basis
+                     or re.search(rf"(?:无|没有|不受|不承受).{{0,5}}{own}|{own}.{{0,6}}(?:为零|没有|为0)", basis))
+        if not valid:
+            raise ValueError("请确认该工况下的零载荷或固定转速")
+    return quote
 
 
 def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | None,
@@ -358,9 +448,8 @@ def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | Non
     if expected and reported is None:
         raise ValueError("需要明确单位")
 
-    spec = FieldSpec("number", expected)
     signed = edit.field in ("free_clearance_mm", "working_clearance_mm")
-    tokens = _numbers(edit.quote, signed=signed)
+    tokens = _numbers(_numeric_citation(edit, source), signed=signed)
     if not tokens and question and question.permission_range is None and edit.context_quote and not edit.implicit_zero:
         tokens = _numbers(edit.context_quote, signed=signed)
     supported_units = UNIT_FACTORS.get(expected, {})
@@ -372,14 +461,14 @@ def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | Non
             unit = shared_unit or (inherited_unit if not shared_units else None)
         if (unit in supported_units or expected == "degC" and unit == "K"
                 or expected is None and unit is None):
-            evidence.append(_normalize_number(raw, unit, spec))
+            evidence.append(_normalize_number(raw, unit, expected))
 
     new = {}
     for key in ("value", "lower", "upper"):
         value = getattr(edit, key)
         if value is None:
             continue
-        number = _normalize_number(value, reported, spec)
+        number = _normalize_number(value, reported, expected)
         if not edit.implicit_zero and not any(
             math.isclose(number, known, rel_tol=1e-12, abs_tol=1e-9) for known in evidence
         ):
@@ -449,16 +538,25 @@ class _MaterialFormatError(ValueError):
 
 
 _RINGS = ("inner_ring_material", "outer_ring_material")
+_CATEGORY = re.compile("|".join(map(re.escape, sorted(MATERIAL_CATEGORIES, key=len, reverse=True))))
 
 
 def _ring_only(edit: ProposedEdit) -> bool:
     # Only split a collective field when its own evidence explicitly scopes it.
     return (edit.field == "materials" and any(term in edit.quote for term in ("套圈", "内外圈"))
-            and not any(term in edit.quote for term in ("滚动体", "球", "保持架")))
+            and not any(term in edit.quote for term in ("滚动体", "钢球", "陶瓷球", "球材")))
 
 
-def _check_material(edit: ProposedEdit, cited: str, selected: tuple[str, ...]) -> str | None:
+def _check_material(edit: ProposedEdit, cited: str, selected: tuple[str, ...], withdrawal: bool) -> str | None:
     """Validate each option and keep an explicitly cited grade (including nominal proxies)."""
+    if edit.operation == "set":
+        parts = re.split(r"[，,。；;\n]", cited)
+        marker = {"inner_ring_material": "内圈", "outer_ring_material": "外圈",
+                  "ball_material": "滚动体", "cage_material": "保持架"}.get(edit.field)
+        if marker and any(marker in part for part in parts):
+            # Keep unlabelled continuations (e.g. a second grade after a comma).
+            cited = "，".join(part for part in parts if marker in part or not re.search(
+                r"内圈|外圈|滚动体|保持架|润滑油|油品", part))
     codes = explicit_material_codes(cited)
     if edit.operation == "set" and selected and any(
         token[0].isalpha() and token[-1].isdigit() and token not in codes for token in material_tokens(cited)
@@ -468,9 +566,15 @@ def _check_material(edit: ProposedEdit, cited: str, selected: tuple[str, ...]) -
     stated_grades = set(codes.values())
     stated_grades.update(record[0] for alias, record in MATERIAL_ALIASES.items()
                          if not alias.isascii() and alias in evidence)
-    # A narrower catalog family needs evidence of its own. Equal aliases are interchangeable.
-    categories = {key: material_ids(key) for key in MATERIAL_CATEGORIES}
-    stated_categories = [values for key, values in categories.items() if key in evidence]
+    # Match the most specific catalog expression once. M50轴承钢 describes one grade.
+    for code in codes:
+        evidence = evidence.replace(label_key(code) + "轴承钢", label_key(code))
+    stated_categories = [material_ids(match[0]) for match in _CATEGORY.finditer(evidence)]
+    if "全钢" in cited:
+        stated_categories.append(material_ids("轴承钢"))
+    if (edit.authority == Authority.AGENT_DECIDED and edit.operation == "set"
+            and (material_ids(edit.text or "") or edit.options or (stated_grades or stated_categories) and not withdrawal)):
+        raise ValueError("材料范围与完全委托冲突，请确认允许的材料")
     ids = set()
     needs_format = False
     for label in selected:
@@ -485,11 +589,13 @@ def _check_material(edit: ProposedEdit, cited: str, selected: tuple[str, ...]) -
             continue
         if edit.field in MATERIAL_PARTS and not matches & applicable_materials(edit.field):
             raise ValueError("该部件没有适用的材料记录")
-        if (edit.operation == "set" and label_key(label) in categories and matches not in stated_categories
-                and any(matches < other for other in categories.values())):
-            raise ValueError("不能未经确认缩小材料类别")
+        if edit.operation == "set" and label_key(label) in MATERIAL_CATEGORIES and matches not in stated_categories:
+            if any(matches > group for group in stated_categories):
+                raise _MaterialFormatError("保留用户给出的具体材料类别")
+            if any(matches < group for group in stated_categories):
+                raise ValueError("不能未经确认缩小材料类别")
         if edit.operation == "set" and explicit_material_codes(label) and not matches <= stated_grades:
-            raise _MaterialFormatError("请保留原有类别，不能自行指定具体牌号或供应商")
+            raise ValueError("请保留原有类别，不能自行指定具体牌号或供应商")
         ids.update(matches)
     if needs_format:
         raise _MaterialFormatError("请用目录中的标准牌号或类别表达材料选项")
@@ -499,13 +605,8 @@ def _check_material(edit: ProposedEdit, cited: str, selected: tuple[str, ...]) -
         raise ValueError("结构化材料与引文中的已知材料牌号不一致")
     # Replacement and exclusion quotes may also mention the previous grade.
     if edit.operation == "set" and ids:
-        stated = stated_grades.copy()
-        for subset in stated_categories:
-            if len(subset) == 1:
-                stated.update(subset)
-                if any(material_ids(item) > subset for item in selected):
-                    raise _MaterialFormatError("保留用户给出的具体材料类别")
-        if codes and stated != ids:
+        stated = stated_grades.union(*stated_categories)
+        if stated and stated != ids:
             raise ValueError("材料选项与引文中的牌号或类别不一致")
         if edit.authority == Authority.USER_BOUNDED and edit.text and edit.options:
             raise _MaterialFormatError("限定材料只填写备选列表，不同时填写单一选择")
@@ -513,7 +614,7 @@ def _check_material(edit: ProposedEdit, cited: str, selected: tuple[str, ...]) -
 
 
 def _apply(brief: RequirementBrief, edit: ProposedEdit, source: UserSource,
-           question: RequirementQuestion | None = None):
+           question: RequirementQuestion | None = None, *, withdrawal=False):
     name = edit.field
     case = edit.case or "default"
     removing = edit.operation == "remove"
@@ -584,7 +685,7 @@ def _apply(brief: RequirementBrief, edit: ProposedEdit, source: UserSource,
             options = tuple(dict.fromkeys(_choice_value(name, item, cited) for item in edit.options))
             selected = options or ((selection,) if selection else ())
             if name in _MATERIAL_FIELDS:
-                grade = _check_material(edit, cited, selected)
+                grade = _check_material(edit, cited, selected, withdrawal)
                 if selection and grade:
                     selection = grade
             if edit.operation == "exclude":
@@ -681,6 +782,9 @@ def _blockers(brief: RequirementBrief, conflict: tuple[str, ...]) -> tuple[str, 
                                  or fact.has_number and fact.authority != Authority.USER_APPROXIMATE)))
         ):
             needed.append(_LABELS[key])
+    for key, fact in brief.design_values.items():
+        if not fact.resolved_internal():
+            needed.append(f"{_LABELS.get(key, key)}的固定值或完整上下限")
     common = brief.operating.get("default", OperatingConditions()).facts
     cases = {name: cond for name, cond in brief.operating.items() if name != "default" and cond.facts}
     for case, conditions in (cases or {"default": OperatingConditions()}).items():
@@ -697,6 +801,34 @@ def _blockers(brief: RequirementBrief, conflict: tuple[str, ...]) -> tuple[str, 
                         for key, fact in case.facts.items() if key in _THERMAL)):
         needed.append("与温度上限相关的实际环境或供油温度")
     return tuple(needed)
+
+
+def _requires_confirmation(proposal: dict, message: str, was_ready: bool) -> bool:
+    """A grounded failed restriction must be resolved before handoff."""
+    name = proposal.get("field")
+    if name not in _KEY_FIELDS:
+        return False
+    quote = proposal.get("quote")
+    if not isinstance(quote, str) or not quote.strip() or quote not in message:
+        # A paraphrase may be invalid as evidence but still point to a real user limit.
+        if name not in _METRICS:
+            return False
+        values = (proposal.get("upper"), proposal.get("lower"), proposal.get("value"))
+        units = UNIT_FACTORS.get(_expected_unit(name), {})
+        return any(value in values and unit in units for value, unit in _numbers(message))
+    if name in _METRICS or proposal.get("operation") in ("replace", "remove", "exclude"):
+        return True
+    authority = proposal.get("authority")
+    if authority in (Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.USER_SOFT_BOUND, "USER_EXCLUDED"):
+        return True
+    if name not in _CHOICES:
+        return was_ready
+    if name in _MATERIAL_FIELDS and (authority == Authority.AGENT_DECIDED or proposal.get("options")):
+        return True
+    if proposal.get("context_quote") and proposal.get("text"):
+        return True
+    return authority is None and bool(proposal.get("text") or proposal.get("options")
+                                      or proposal.get("value") is not None)
 
 
 def _failed_change(targets: tuple[EditRef, ...], quote: str) -> Clarification:
@@ -742,6 +874,12 @@ class RequirementAgent:
         self._questions = (question,)
         self._history = [*self._history[-7:], {"role": "assistant", "content": question.text}]
 
+    def _draft(self, messages, usage) -> TurnDraft:
+        response = self.model.invoke(messages)
+        for key in ("input_tokens", "output_tokens", "total_tokens"):
+            usage[key] = usage.get(key, 0) + int((response.usage_metadata or {}).get(key, 0))
+        return TurnDraft.model_validate_json(response.content)
+
     def _repair_materials(self, message: str, brief: RequirementBrief,
                           errors: list[tuple[ProposedEdit, _MaterialFormatError]],
                           usage: dict[str, int]) -> tuple[RequirementBrief, list[str]] | None:
@@ -767,12 +905,9 @@ class RequirementAgent:
                 "failed": [{"edit": e.model_dump(mode="json", exclude_defaults=True), "reason": str(reason)}
                            for e, reason in errors]}
         try:
-            response = self.model.invoke([{"role": "system", "content": prompt},
-                                          {"role": "user", "content": json.dumps(data, ensure_ascii=False)}])
-            for key in usage:
-                usage[key] += int((response.usage_metadata or {}).get(key, 0))
-            draft = TurnDraft.model_validate_json(response.content)
-        except Exception:
+            draft = self._draft([{"role": "system", "content": prompt},
+                                 {"role": "user", "content": json.dumps(data, ensure_ascii=False)}], usage)
+        except (OpenAIError, OSError, ValidationError):
             # A second call must never discard the first call's accepted facts.
             return None
         if draft.model_dump(exclude_defaults=True).keys() - {"edits"}:
@@ -830,13 +965,12 @@ class RequirementAgent:
         )}, *self._history[-8:], {"role": "user", "content": message}]
         usage = {}
         try:
-            response = self.model.invoke(messages)
-            usage = {key: int((response.usage_metadata or {}).get(key, 0))
-                     for key in ("input_tokens", "output_tokens", "total_tokens")}
-            draft = TurnDraft.model_validate_json(response.content)
-        except Exception as exc:
+            draft = self._draft(messages, usage)
+        except (OpenAIError, OSError, ValidationError) as exc:
+            reply = ("模型返回的需求格式无效，请重试。" if isinstance(exc, ValidationError)
+                     else "需求模型服务暂时不可用，原有参数已保留，请重试。")
             return RequirementTurn(brief=self.brief, ready_for_design=False, blockers=self.status(),
-                                   reply="本轮未能整理出有效的需求更新，请重试。",
+                                   reply=reply,
                                    usage=usage, error_type=type(exc).__name__,
                                    external_resolution="PENDING" if external_question else None)
 
@@ -863,21 +997,7 @@ class RequirementAgent:
         def reject(proposal, exc, *, rings=False):
             name = proposal.get("field")
             rejected.append(RejectedEdit(field=str(name or "unknown"), reason=str(exc).splitlines()[0]))
-            quote = proposal.get("quote")
-            if not (name in _KEY_FIELDS and isinstance(quote, str) and quote.strip() and quote in message):
-                return
-            # Whether a restriction was asserted is independent of whether we can store its value.
-            restriction = proposal.get("authority") in (
-                Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.USER_SOFT_BOUND, "USER_EXCLUDED",
-            )
-            unresolved_choice = name in _CHOICES and (
-                proposal.get("context_quote") and proposal.get("text")
-                or name in _MATERIAL_FIELDS and proposal.get("options")
-                or proposal.get("authority") is None
-                and (proposal.get("text") or proposal.get("options") or proposal.get("value") is not None)
-            )
-            if (restriction or proposal.get("operation") in ("replace", "remove", "exclude")
-                    or unresolved_choice or (was_ready and name not in _CHOICES)):
+            if _requires_confirmation(proposal, message, was_ready):
                 case = proposal.get("case")
                 target = _ref(name, case if isinstance(case, str) and case.strip() else None,
                               "absolute" if proposal.get("scope") == "absolute" else "active")
@@ -889,6 +1009,9 @@ class RequirementAgent:
         for proposed in draft.edits:
             name = proposed.get("field")
             quote = proposed.get("quote")
+            if isinstance(quote, str) and name in (*_METRICS, *_OPERATING, *_INTERNAL, *_DIMS):
+                quote = _original_quote(message, quote)
+                proposed = proposed | {"quote": quote}
             fixed_reference = (_reference_readings(quote) if name == "reference_temperature"
                                and proposed.get("authority") == Authority.USER_FIXED
                                and proposed.get("operation") != "remove"
@@ -948,7 +1071,9 @@ class RequirementAgent:
                 reject(proposed, exc)
                 continue
             try:
-                next_brief = _apply(updated, edit, source, question)
+                withdrawing_choice = bool(choice_withdrawal and self._clarification
+                                          and target in self._clarification.targets)
+                next_brief = _apply(updated, edit, source, question, withdrawal=withdrawing_choice)
                 if next_brief != updated:
                     changed_fields.append(edit.field)
                 if next_brief != updated or edit.operation == "replace":

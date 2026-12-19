@@ -1,4 +1,4 @@
-"""Typed, versioned user-layer deep-groove ball bearing design brief."""
+"""DGBDesignBrief/v2 input for the standalone RoBAS tools."""
 
 from __future__ import annotations
 
@@ -156,57 +156,3 @@ class DesignBrief(StrictModel):
     requirements: Requirements = Field(default_factory=Requirements)
     optimization_slots: OptimizationSlots = Field(default_factory=OptimizationSlots)
     solver_context: SolverContext = Field(default_factory=SolverContext)
-
-
-class UpdateChange(StrictModel):
-    path: str
-    target_id: str | None = None  # Requirement edits only; never for scalar fields.
-    value: Any
-    unit: str | None = None
-    precision: Literal["exact", "approximate", "range"] = "exact"
-    evidence_span: str = Field(min_length=1)
-    note: str | None = None
-
-
-class UpdateBatch(StrictModel):
-    operation: Literal["set", "replace"]
-    changes: list[UpdateChange] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def unique_paths(self) -> UpdateBatch:
-        # Requirement lists can receive multiple distinct items in one turn.
-        # Scalar paths remain unique; replacements need distinct target IDs.
-        lists = {
-            "requirements.constraints[]",
-            "requirements.preferences[]",
-            "requirements.geometric_bounds[]",
-        }
-        seen: set[tuple[str, str | None]] = set()
-        for change in self.changes:
-            if self.operation == "set" and change.path in lists:
-                continue
-            key = (change.path, change.target_id if change.path in lists else None)
-            if key in seen:
-                raise ValueError("Duplicate paths in one update batch")
-            seen.add(key)
-        return self
-
-
-class TrustedContext(StrictModel):
-    message_id: str = Field(min_length=1)
-    user_message: str = Field(min_length=1)
-    kind: Literal["user"] = "user"
-
-
-class DesignStatus(StrictModel):
-    known: dict[str, Any]
-    missing: list[str]
-    pending_confirmation: list[str]
-    conflicts: list[str]
-
-
-class UpdateResult(StrictModel):
-    revision: int
-    applied_changes: list[str] = Field(default_factory=list)
-    rejected_changes: list[dict[str, str]] = Field(default_factory=list)
-    design_status: DesignStatus

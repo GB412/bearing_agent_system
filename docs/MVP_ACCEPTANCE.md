@@ -1,3 +1,5 @@
+> 历史复验文档。请在提交 `c5cc237` 的独立工作区复验旧 MVP。现行入口见 [README](../README.md)。
+
 # MVP 使用与验收（2026-12-07）
 
 PR [15](https://github.com/GB412/bearing_agent_system/pull/15)、

@@ -3,7 +3,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from bearing_agent_system.models import DesignBrief, OptimizationSlot, UpdateBatch
+from bearing_agent_system.models import Cage, DesignBrief, Engineering, OptimizationSlot
 
 
 def test_empty_brief_has_five_unlocked_optimization_slots():
@@ -40,20 +40,14 @@ def test_unknown_model_field_forbidden():
         DesignBrief.model_validate({"bearing": {"type": "ACBB"}})
 
 
-def test_tool_payload_cannot_set_confirmed_or_origin():
+def test_v2_rejects_unknown_nested_keys_and_old_schema_version():
+    for key, value in (
+        ("clearance", {"group": None}),
+        ("fits", {"inner_ring": None}),
+    ):
+        with pytest.raises(ValidationError):
+            Engineering.model_validate({key: value})
     with pytest.raises(ValidationError):
-        UpdateBatch.model_validate({"operation": "set", "changes": [
-            {"path": "dimensions.d_mm", "value": 25, "unit": "mm", "confirmed": True, "evidence_span": "25"}
-        ]})
+        Cage.model_validate({"type": None})
     with pytest.raises(ValidationError):
-        UpdateBatch.model_validate({"operation": "set", "changes": [
-            {"path": "dimensions.d_mm", "value": 25, "unit": "mm", "source": {"kind": "user"}, "evidence_span": "25"}
-        ]})
-
-
-def test_duplicate_batch_paths_forbidden():
-    with pytest.raises(ValidationError):
-        UpdateBatch.model_validate({"operation": "set", "changes": [
-            {"path": "dimensions.d_mm", "value": 25, "unit": "mm", "evidence_span": "25"},
-            {"path": "dimensions.d_mm", "value": 26, "unit": "mm", "evidence_span": "26"},
-        ]})
+        DesignBrief.model_validate({"schema_version": "DGBDesignBrief/v1"})

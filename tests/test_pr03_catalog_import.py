@@ -6,7 +6,6 @@ import zipfile
 
 import pytest
 
-from bearing_agent_system.catalog_choices import CatalogChoices
 from scripts.extract_robas_catalog import extract
 
 
@@ -20,8 +19,6 @@ def archive(tmp_path, *, material=b"materialName,density(kg/m3)\nSteel,7800\n",
 
 
 def test_importer_preserves_raw_source_values_and_exact_ids(tmp_path):
-    import json
-
     catalog = extract(archive(tmp_path))
     assert catalog["schema_version"] == "RoBASCatalog/v1"
     assert catalog["materials"][0]["name"] == "Steel"
@@ -30,15 +27,6 @@ def test_importer_preserves_raw_source_values_and_exact_ids(tmp_path):
     assert catalog["lubricants"][0]["id"] == "lubricant:Oil A"
     assert catalog["bearing_models"] == []
     assert len(catalog["sources"][0]["sha256"]) == 64
-    location = tmp_path / "catalog.json"
-    location.write_text(json.dumps(catalog), encoding="utf-8")
-    resolver = CatalogChoices(location)
-    assert resolver.resolve("engineering.materials.inner_ring_id", "Steel") == (
-        "material:Steel"
-    )
-    assert resolver.resolve("engineering.lubrication.lubricant_id", "Oil A") == (
-        "lubricant:Oil A"
-    )
 
 
 def test_importer_rejects_duplicate_source_names(tmp_path):

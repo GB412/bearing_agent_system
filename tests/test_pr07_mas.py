@@ -188,7 +188,7 @@ def test_pause_resume_and_soft_bound_regrade(case, reply):
     workflow = make(model, requirement)
     paused = workflow.submit(start=True)
     old = workflow.session.routes["a"]
-    assert paused["pending"] and paused["replanning_iterations"] == 1
+    assert "用户绝对边界 ≤112 mm" in paused["pending"] and paused["replanning_iterations"] == 1
     assert workflow.submit()["replanning_iterations"] == 1 and len(model.contexts) == 1
     final = workflow.submit(reply)
     if reply == "113":
@@ -626,3 +626,12 @@ def test_search_reason_cannot_switch_route_or_change_problem(case):
     assert workflow.session.routes["a"].problem is old and workflow.session.routes["b"].optimizer_state is None
     assert report["active_route"] == "a"
     assert any(row["event"] == "blocked" and "Activate" in row["reason"] for row in report["trace"])
+
+
+def test_observer_failure_cannot_abort_numerical_work():
+    from bearing_agent_system.mas_workflow import emit_progress
+
+    def failed(event):
+        raise RuntimeError('display only')
+    with pytest.warns(RuntimeWarning, match='observer unavailable'):
+        emit_progress(failed, 'stage', stage='design')

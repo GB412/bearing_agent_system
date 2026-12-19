@@ -250,7 +250,8 @@ def verify_candidate_evidence(candidate: CandidateVerificationResult, problem: R
             or candidate.candidate_id != candidate_identity(problem.route, candidate.candidate)
             or candidate.evaluation_id != _signature({"candidate_id": candidate.candidate_id,
                                                        "task_signature": signature})):
-        raise ValueError("Candidate evidence does not match the task, route and effective configuration")
+        raise ValueError("Candidate evidence does not match the task, route and effective configuration "
+                         "(different task or route, candidate or evaluation ID)")
     if candidate.run_settings != settings:
         raise ValueError("Candidate evidence lacks matching in-process physical run settings")
 

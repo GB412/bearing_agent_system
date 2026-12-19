@@ -26,11 +26,11 @@ from .engineering_evaluation import (
     CandidateVerificationResult,
     PhysicalRunSettings,
     StageEvaluationSummary,
-    candidate_identity,
     evaluate_candidate,
     pareto_fronts,
     summarize_stage,
     task_signature,
+    verify_candidate_evidence,
 )
 
 State = TypeVar("State")
@@ -176,20 +176,38 @@ def _effective_key(problem: RouteOptimizationProblem, candidate: CandidateParame
     )
 
 
-def _violation(result: CandidateVerificationResult, constraints: dict) -> float | None:
-    """Anchor heuristic over observed failures, which can omit unchecked cases."""
+def _failure_deltas(result, constraints):
     if result.qualification != "INFEASIBLE" or any(case.state == "INVALID" for case in result.cases):
-        return None
-    violations = []
+        return
     for case in result.cases:
         for check in case.checks:
+            if check.state != "FAIL" or check.observed is None:
+                continue
             spec = constraints[check.constraint_id]
-            if check.state == "FAIL" and check.observed is not None and spec.threshold:
-                delta = (check.observed - spec.threshold if spec.operator == "<="
-                         else spec.threshold - check.observed)
-                relative = delta / abs(spec.threshold)
-                if isfinite(relative) and relative > 0:
-                    violations.append(relative)
+            delta = check.observed - spec.threshold if spec.operator == "<=" else spec.threshold - check.observed
+            if delta > 0 and isfinite(delta):
+                yield check.constraint_id, delta
+
+
+def _zero_scales(history, constraints):
+    """Scale each zero-limit violation by the largest observed miss of that constraint."""
+    scales = {key: 0.0 for key, spec in constraints.items() if spec.threshold == 0}
+    if scales:
+        for row in history:
+            for key, delta in _failure_deltas(row, constraints):
+                if key in scales:
+                    scales[key] = max(scales[key], delta)
+    return scales
+
+
+def _violation(result: CandidateVerificationResult, constraints: dict, zero_scales=None) -> float | None:
+    """Anchor heuristic over observed failures, which can omit unchecked cases."""
+    violations = []
+    for key, delta in _failure_deltas(result, constraints):
+        scale = abs(constraints[key].threshold) or (zero_scales or {}).get(key) or delta
+        relative = delta / scale
+        if isfinite(relative):
+            violations.append(relative)
     return max(violations, default=None)
 
 
@@ -221,6 +239,7 @@ def _objective_progress(terms, previous, current):
             delta = None if before is None else (before - value if term.direction == "MIN" else value - before)
             relative = delta / abs(before) if delta is not None and before else None
             rows.append({"metric": term.metric, "direction": term.direction, "previous": before, "current": value,
+                         "case_aggregation": term.case_aggregation, "target_case_id": term.target_case_id,
                          "delta": delta if delta is not None and isfinite(delta) else None,
                          "relative": relative if relative is not None and isfinite(relative) else None})
         progress[group] = tuple(rows)
@@ -238,13 +257,8 @@ class DGBBaselineEngine:
         if problem.route.route_status != "ACTIVE":
             raise DesignSpaceError("Search requires an active route")
         state = BaselineState(problem.model_copy(deep=True), self.settings, Random(seed))
-        signature = task_signature(problem.task)
         for result in coarse_results:
-            if (result.task_signature != signature or result.route_id != problem.route.route_id
-                    or result.candidate_id != candidate_identity(problem.route, result.candidate)):
-                raise ValueError("Coarse result belongs to a different task or route")
-            if result.run_settings != state._settings:
-                raise ValueError("Coarse result lacks matching in-process physical run settings")
+            verify_candidate_evidence(result, problem, state._settings)
             key = _effective_key(problem, result.candidate)
             state._history.setdefault(key, result)
         state._imported = len(state._history)
@@ -267,8 +281,9 @@ class DGBBaselineEngine:
         front_ids = {cid for ids in previous_fronts.values() for cid in ids}
         anchors = [r.candidate for r in history if r.candidate_id in front_ids]
         if not anchors:
+            zero_scales = _zero_scales(history, constraints)
             ranked = [(score, i, r.candidate) for i, r in enumerate(history)
-                      if (score := _violation(r, constraints)) is not None]
+                      if (score := _violation(r, constraints, zero_scales)) is not None]
             anchors = [candidate for _, _, candidate in sorted(ranked)[:3]]
 
         first_stage = state._counts.stages == 0

@@ -29,6 +29,7 @@ from bearing_agent_system.optimization_engine import (
     StageLimits,
     _propose,
     _violation,
+    _zero_scales,
 )
 from examples.pr02_engineering_acceptance import gearbox_task, route_problem
 from examples.pr03_engineering_acceptance import expansion_problem
@@ -122,8 +123,10 @@ def test_endpoints_are_selected_after_first_four_and_include_an_actual_compromis
 def test_objective_progress_accounts_for_max_negative_values_and_zero_baselines():
     from types import SimpleNamespace
 
-    terms = (SimpleNamespace(metric="loss", direction="MIN"), SimpleNamespace(metric="clearance", direction="MAX"))
+    terms = (SimpleNamespace(metric="loss", direction="MIN", case_aggregation="WORST_CASE", target_case_id=None),
+             SimpleNamespace(metric="clearance", direction="MAX", case_aggregation="TARGET_CASE", target_case_id="hot"))
     changes = optimization_engine._objective_progress(terms, {"same": (0.0, -5.0)}, {"same": (-2.0, -4.0)})["same"]
+    assert changes[1]["target_case_id"] == "hot" and changes[0]["case_aggregation"] == "WORST_CASE"
     assert changes[0]["delta"] == 2 and changes[0]["relative"] is None
     assert changes[1]["delta"] == 1 and changes[1]["relative"] == pytest.approx(.20)
 
@@ -158,6 +161,10 @@ def test_physical_settings_stay_bound_to_state_and_in_process_coarse_results(sam
     other = DGBBaselineEngine(replace(settings, timeout_s=settings.timeout_s + 1))
     with pytest.raises(ValueError, match="matching in-process physical run settings"):
         other.start(problem, 308, coarse_results=(original,))
+    with pytest.raises(ValueError, match="evaluation ID"):
+        DGBBaselineEngine(settings).start(problem, 308, coarse_results=(
+            original.model_copy(update={"evaluation_id": "wrong"}),
+        ))
     restored_report = CandidateVerificationResult.model_validate_json(original.model_dump_json())
     engine = DGBBaselineEngine(settings)
     with pytest.raises(ValueError, match="matching in-process physical run settings"):
@@ -217,6 +224,24 @@ def test_no_feasible_anchor_searches_on_and_keeps_normalized_failure(sample_solv
             update={"threshold": 0},
         )}) is None
     assert stages[0].candidates[0].candidate_id != stages[1].candidates[0].candidate_id
+
+
+def test_zero_limit_anchors_use_observed_misses_in_the_same_units(sample_solver):
+    settings, _ = sample_solver
+    problem = expansion_problem(minimum_life_h=10_000)
+    base = _run_two(DGBBaselineEngine(settings), problem)[0].failure_examples[0]
+    spec = problem.task.performance_requirements.constraints[0]
+    constraints = {spec.constraint_id: spec.model_copy(update={"threshold": 0, "operator": ">="})}
+
+    def failed_at(value):
+        case = base.cases[0]
+        check = case.checks[0].model_copy(update={"observed": value, "state": "FAIL"})
+        return base.model_copy(update={"cases": (case.model_copy(update={"checks": (check,)}),)})
+
+    history = [failed_at(-5e-6), failed_at(-10e-6)]
+    scales = _zero_scales(history, constraints)
+    assert [_violation(r, constraints, scales) for r in history] == [0.5, 1.0]
+    assert _violation(failed_at(0), constraints, scales) is None
 
 
 def test_invalid_result_is_diagnostic_and_stage_continues(sample_solver):

@@ -350,7 +350,7 @@ def _internal(brief: RequirementBrief):
         if fact.authority == Authority.AGENT_DECIDED:
             continue
         lo, hi = fact.bounds()
-        if lo is None or hi is None:
+        if not fact.resolved_internal():
             raise DesignInputError(f"{key} needs a resolved fixed value or closed authorized interval")
         unit = "mm" if key.endswith("_mm") else None
         if fact.unit != unit:

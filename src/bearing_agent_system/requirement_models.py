@@ -82,6 +82,9 @@ class NumericFact(Quantity):
     reported_unit: str | None
     source: UserSource
 
+    def resolved_internal(self) -> bool:
+        return self.authority == Authority.AGENT_DECIDED or None not in self.bounds()
+
 
 class SizeRequirement(TaskModel):
     requested: NumericFact | None = None

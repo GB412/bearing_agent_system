@@ -704,3 +704,39 @@ def test_corrected_pump_ring_choices_compile_without_restricting_ball():
     for name in ("inner_ring_material_id", "outer_ring_material_id"):
         assert choices[name].allowed_values == ("material:100Cr6-IBC", "material:M50-VIMVAR-NOMINAL")
     assert choices["ball_material_id"].authority == "AGENT_DECIDED"
+
+
+@pytest.mark.parametrize("recover", [True, False])
+def test_selection_retry_reuses_evaluated_screen_and_never_invents_lead(tmp_path, monkeypatch, recover):
+    directory = tmp_path / "Resource"
+    directory.mkdir()
+    (directory / "lubricantDB.csv").write_text("oilName\nVG32\n", encoding="utf-8")
+    calls = []
+
+    def dry_case(problem, candidate, case, specs, base_metrics, settings):
+        calls.append(candidate)
+        return CaseEvaluation(case_id=case.case_id, state="EVALUATED", checks=(), metrics=base_metrics)
+
+    monkeypatch.setattr("bearing_agent_system.engineering_evaluation._run_case", dry_case)
+
+    def select(request):
+        assert calls and request["routes"] == model.requests[1]["routes"]
+        if len(model.requests) == 3:
+            assert request["correction"]
+        row = request["routes"][0]
+        return {"lead_route_id": row["route"]["route_id"], "evidence_ids": [row["candidates"][0]["id"]]}
+
+    invalid = {"lead_route_id": "steel", "evidence_ids": []}
+    model = _ScriptedModel(proposal(loaded=True).model_dump(mode="json"), invalid, select if recover else invalid, select)
+    agent = BearingDesignAgent(model)
+    settings = PhysicalRunSettings(tmp_path, tmp_path / "reference", tmp_path / "runs")
+    brief = loaded_brief()
+    result = agent.design(brief, settings=settings, stage_control=_CONTROL)
+    assert len(model.requests) == 3
+    assert len(calls) == sum(len(row.cases) for screen in result.screens for row in screen.evidence.candidates)
+    if not recover:
+        assert result.blockers and not result.lead and result.screens
+        before = len(calls)
+        result = agent.design(brief, settings=settings, stage_control=_CONTROL, previous=result)
+        assert len(calls) == before and len(model.requests) == 4
+    assert result.lead and not result.blockers and result.recommendation.evidence_ids

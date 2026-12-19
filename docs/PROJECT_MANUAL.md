@@ -1,4 +1,4 @@
-> Current MVP decisions: [Master Plan section 22](00_MASTER_PLAN.md#22-mvp-multi-agent-workflow-2026-12-07-current-decisions). Historical single-agent scope below is superseded for PR-15 to PR-18.
+> 本文记录旧版实验。工作台与独立求解的现行入口见 [README](../README.md)。旧 MVP 命令仅适用于历史版本。
 
 # 项目事实说明书
 
@@ -183,7 +183,7 @@ UNKNOWN convergence, prescribed temperature and manufacturing/material availabil
 limitations. No shortlist is reported as NO_SUPPORTED_RECOMMENDATION or NO_FEASIBLE_RESULT;
 invalid selected metrics are INVALID_FINAL_EVIDENCE. No status grants engineering approval.
 
-## 2026-12-07 当前可用入口
+## 2026-12-07 历史入口
 
 多 Agent CLI、启动方法、三轮演示、PR15–18数据流、实际文件清单与独立真实API/EXE证据，
 统一见 [MVP使用与验收](MVP_ACCEPTANCE.md)。当前聊天入口已能完成完整设计流程。

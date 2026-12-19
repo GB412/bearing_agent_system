@@ -117,17 +117,17 @@ When analyzing oil choices, directory viscosity is only a screening input at ena
 the diagnostic kappa calculation. Never predict that changing this oil improves the fixed raceway film,
 contact stress or fatigue by itself. Mark geometry and physics reasoning as hypotheses until evaluated.
 Never make up material properties, unknown oils, solver results or user approvals."""
-_SELECT = """Return only a JSON object with lead_route_id, evidence_ids (candidate IDs) and rationale.
+_SELECT = """Return only a JSON object with lead_route_id and evidence_ids (candidate IDs).
 Recommend one legal proposed route for further search; all other legal routes stay available as backups.
 Use the computed route summaries, use comparable metrics under this same task, and cite only supplied
-evidence IDs for your chosen route. If its sample is empty evidence_ids can be empty. Say what the batch
-suggests and which uncertainties remain. Consider declared qualitative preferences without converting them
+candidate IDs for your chosen route. Copy at least one exact candidates[].id from that route.
+Only if its sample is empty use []. Consider declared qualitative preferences without converting them
 to fabricated values. Partial or failed results and unverified requirements are not
 engineering certification. For routes where all sampled points fail, recommend further investigation only;
 even a relatively better observation remains a failure. Geometry rejections are additional proposals that
 did not lead to the valid samples. Kappa is a directory-viscosity diagnostic only; it cannot establish
 actual raceway film thickness or verified oil selection. Never invent metrics or reject a legal route merely
-because a small coarse sample failed. Output exactly {"lead_route_id":"...","evidence_ids":[],"rationale":"..."}."""
+because a small coarse sample failed. Example: {"lead_route_id":"<route>","evidence_ids":["<candidate id>"]}."""
 
 
 class DesignFeedback(TaskModel):
@@ -138,11 +138,14 @@ class DesignFeedback(TaskModel):
     affected_fields: tuple[AdjustmentField, ...] = ()
 
 
-class RouteRecommendation(TaskModel):
+class _RouteSelection(TaskModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     lead_route_id: Text
     evidence_ids: tuple[Text, ...]
+
+
+class RouteRecommendation(_RouteSelection):
     rationale: Text
 
 
@@ -186,7 +189,8 @@ def _summary(screen: RouteScreen) -> dict:
         "calculation_issues": stage.calculation_issues, "pareto": stage.pareto,
         "pareto_representatives": pareto_representatives(stage.candidates, stage.pareto),
         "candidates": [{"id": item.candidate_id, "qualification": item.qualification,
-                        "objectives": {obj.objective.metric: obj.value for obj in item.objectives},
+                        "objectives": [obj.model_dump(mode="json", exclude={"objective": {"preference_source"}})
+                                       for obj in item.objectives],
                         "unverified": [key for key, state in item.check_states.items() if state == "UNVERIFIED"],
                         "cases": [{"id": case.case_id, "state": case.state, "exit": case.process_exit_code,
                                    "validity": case.output_validity, "convergence": case.convergence_status}
@@ -238,7 +242,7 @@ def _feedback_context(feedback: DesignFeedback, prior: RouteScreen, settings: Ph
     }
 
 
-def _verified_recommendation(recommendation: RouteRecommendation, screen: RouteScreen) -> RouteRecommendation:
+def _verified_recommendation(recommendation: _RouteSelection, screen: RouteScreen) -> RouteRecommendation:
     """Keep the model's selection while grounding the handoff explanation in evaluated rows."""
     stage = screen.evidence
     counts = ", ".join(f"{count} {status}" for status, count in stage.qualifications.items()) or "no evaluated samples"
@@ -255,7 +259,7 @@ def _verified_recommendation(recommendation: RouteRecommendation, screen: RouteS
         explanation += " Cited objective observations: " + "; ".join(observations) + "."
     if stage.failed_checks:
         explanation += " Observed violations: " + ", ".join(sorted(stage.failed_checks)) + "."
-    return recommendation.model_copy(update={"rationale": explanation})
+    return RouteRecommendation(**recommendation.model_dump(), rationale=explanation)
 
 
 def _kappa(problem, samples, oils) -> tuple[dict, ...]:
@@ -310,6 +314,11 @@ class BearingDesignAgent:
         source = brief.model_copy(deep=True)
         rejected = {}
         retained_task = previous.task if previous and previous.task and previous.task.task_id == brief_identity(source) else None
+        if (retained_task and not feedback and previous.blockers and previous.screens
+                and previous.recommendation is None and previous.brief == source
+                and all(row._settings == settings and row.problem.stage_control == stage_control
+                        for row in previous.screens)):
+            return self._select(previous)
         prior_by_id = {row.problem.route.route_id: row for row in previous.screens
                        if task_signature(row.problem.task) == task_signature(retained_task)} if retained_task else {}
         try:
@@ -398,34 +407,39 @@ class BearingDesignAgent:
         if not screens:
             return BearingDesignResult(brief=source, task=task, rejected_routes=rejected,
                                        blockers=("No proposed route passed input and permission checks.",))
-        try:
-            recommendation = self._decide(_SELECT, {
-                "routes": [_summary(row) for row in screens],
-                "user_preferences": task.performance_requirements.user_preferences,
-                "preference_treatments": [item.model_dump(mode="json") for item in treatments],
-                "limitations": _LIMITATIONS,
-            }, RouteRecommendation)
-            lead = next((row for row in screens if row.problem.route.route_id == recommendation.lead_route_id), None)
-            if lead is None:
-                raise DesignInputError("Recommended lead is not a verified route ID")
-            actual_ids = {c.candidate_id for c in lead.evidence.candidates}
-            if (actual_ids and not recommendation.evidence_ids) or not set(recommendation.evidence_ids) <= actual_ids:
-                raise DesignInputError("Lead recommendation does not cite its actual coarse evidence")
-        except ValidationError as exc:
-            return BearingDesignResult(brief=source, task=task, screens=tuple(screens), rejected_routes=rejected,
-                                       preference_treatments=treatments,
-                                       blockers=(f"Invalid structured route recommendation: {exc.error_count()} errors",))
-        except DesignInputError as exc:
-            return BearingDesignResult(brief=source, task=task, screens=tuple(screens), rejected_routes=rejected,
-                                       preference_treatments=treatments,
-                                       blockers=(str(exc),))
-        except OpenAIError as exc:
-            return BearingDesignResult(brief=source, task=task, screens=tuple(screens), rejected_routes=rejected,
-                                       preference_treatments=treatments,
-                                       blockers=(f"Route selection model call failed: {type(exc).__name__}",))
-        return BearingDesignResult(
-            brief=source, task=task, screens=tuple(screens), recommendation=_verified_recommendation(recommendation, lead),
-            backup_route_ids=tuple(row.problem.route.route_id for row in screens if row is not lead),
-            rejected_routes=rejected, preference_treatments=treatments,
-            feedback_decline=choice.feedback_decline,
-        )
+        return self._select(BearingDesignResult(
+            brief=source, task=task, screens=tuple(screens), rejected_routes=rejected,
+            preference_treatments=treatments, feedback_decline=choice.feedback_decline,
+        ))
+
+    def _select(self, screened: BearingDesignResult) -> BearingDesignResult:
+        """Retry only the citation step. Never rerun physics for a malformed selection."""
+        routes = {row.problem.route.route_id: row for row in screened.screens}
+        request = {
+            "routes": [_summary(row) for row in screened.screens],
+            "user_preferences": screened.task.performance_requirements.user_preferences,
+            "preference_treatments": [item.model_dump(mode="json") for item in screened.preference_treatments],
+            "limitations": _LIMITATIONS,
+        }
+        for attempt in range(2):
+            try:
+                choice = self._decide(_SELECT, request, _RouteSelection)
+                lead = routes.get(choice.lead_route_id)
+                if lead is None:
+                    raise DesignInputError("Recommended lead is not a verified route ID")
+                ids = {row.candidate_id for row in lead.evidence.candidates}
+                if (ids and not choice.evidence_ids) or not set(choice.evidence_ids) <= ids:
+                    raise DesignInputError("Lead recommendation does not cite its actual coarse evidence")
+                return screened.model_copy(update={
+                    "recommendation": _verified_recommendation(choice, lead), "blockers": (),
+                    "backup_route_ids": tuple(key for key in routes if key != choice.lead_route_id),
+                })
+            except (OpenAIError, OSError) as exc:
+                error = f"Route selection model call failed: {type(exc).__name__}"
+                break
+            except (ValidationError, DesignInputError) as exc:
+                error = ("Invalid structured route recommendation" if isinstance(exc, ValidationError) else str(exc))
+                if attempt or not any(row.evidence.candidates for row in screened.screens):
+                    break
+                request = request | {"correction": error + ". Copy exact IDs from the selected route's candidates."}
+        return screened.model_copy(update={"blockers": (error,)})

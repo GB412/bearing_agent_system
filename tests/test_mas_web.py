@@ -211,3 +211,35 @@ def test_loopback_origin_assets_and_read_only_mode(tmp_path):
         with pytest.raises(HTTPError, match="404"):
             urlopen(url + "/api/files?path=../../.env", timeout=5)
         assert not list(tmp_path.iterdir())
+
+
+def test_snapshot_preserves_same_metric_for_separate_operating_cases(case):
+    make, _, _ = case
+    workflow = make(_Decider({"action": "FINISH"}))
+    workflow.submit(start=True)
+    route = workflow.session.routes["a"]
+    old, = route.evaluations.values()
+    item = old.objectives[0]
+    pair = tuple(item.model_copy(update={"objective": item.objective.model_copy(update={
+        "case_aggregation": "TARGET_CASE", "target_case_id": key,
+    }), "value": value}) for key, value in (("low", 10), ("high", 20)))
+    route.evaluations[old.candidate_id] = old.model_copy(update={"objectives": pair})
+    point, = _presentation(workflow)["candidate_points"]
+    assert [(item["objective"]["target_case_id"], item["value"]) for item in point["objectives"]] == [
+        ("low", 10), ("high", 20),
+    ]
+
+
+def test_progress_reuses_frozen_report_until_the_next_result(case, tmp_path):
+    make, _, _ = case
+    task = WebTask(None, tmp_path, OPTIONS)
+    task._workflow = make(_Decider({"action": "FINISH"}))
+    task._workflow.submit(start=True)
+    task._update_report()
+    task._publish()
+    before = json.loads(task.published()[1])
+    task._progress({"event": "supervisor_started"})
+    after = json.loads(task.published()[1])
+    assert before["report_sequence"] == after["report_sequence"] < after["sequence"]
+    assert before["report"] == after["report"]
+    assert after["events"][-1]["event"] == "supervisor_started"

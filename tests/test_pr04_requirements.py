@@ -674,7 +674,7 @@ def test_historical_number_without_matching_question_cannot_be_reused_for_load()
 ])
 def test_incomplete_or_unknown_material_list_cannot_be_handed_off(quote, options):
     edit = {"field": "inner_ring_material", "authority": "USER_BOUNDED", "options": options, "quote": quote}
-    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + quote)
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit), _turn())).respond(_MESSAGE + quote)
     assert not turn.ready_for_design and turn.rejected
     assert not turn.brief.design_choices
 
@@ -683,7 +683,7 @@ def test_industrial_drive_failed_material_request_keeps_existing_evidence():
     quote = "允许全钢和混合陶瓷路线"
     edit = {"field": "materials", "text": quote, "options": ["全钢", "混合陶瓷"],
             "authority": "USER_BOUNDED", "quote": quote}
-    turn = RequirementAgent(_Model(_turn(*_EDITED[1:], edit))).respond("工业传动设备。" + _MESSAGE + quote)
+    turn = RequirementAgent(_Model(_turn(*_EDITED[1:], edit), _turn())).respond("工业传动设备。" + _MESSAGE + quote)
     assert not turn.ready_for_design and turn.rejected[0].field == "materials"
     assert turn.brief.envelope["d_mm"].requested.value == 50
     assert "轴承的使用场景" in turn.blockers
@@ -778,3 +778,104 @@ def test_existing_material_permission_cannot_be_modified_by_repair():
     assert turn.usage["total_tokens"] == 18 and not turn.ready_for_design
     assert turn.brief.design_choices["inner_ring_material"].selection == "M50"
     assert "outer_ring_material" not in turn.brief.design_choices
+
+
+def test_spacing_in_limit_citation_preserves_user_text_and_hard_limit():
+    edit = dict(field="power_loss_w", upper=80, unit="W", authority="USER_BOUNDED", quote="最多80W")
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + "总功耗最多80 W")
+    assert turn.ready_for_design and not turn.rejected
+    limit = turn.brief.quantitative_requirements[0].limit
+    assert limit.upper == 80 and limit.source.quote == "最多80 W"
+
+
+@pytest.mark.parametrize("quote", ["基本额定寿命不得低于2000 h", "2000 h", "寿命至少2000小时"])
+def test_conflicting_or_unconfirmed_limit_cannot_be_silently_lost(quote):
+    edit = dict(field="life_h", upper=2000, unit="h", authority="USER_BOUNDED", quote=quote)
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + "基本额定寿命不得低于2000 h")
+    assert not turn.ready_for_design and turn.questions and not turn.brief.quantitative_requirements
+
+
+@pytest.mark.parametrize("value, implicit", [(1500, False), (0, True)])
+def test_load_values_must_belong_to_the_specified_direction(value, implicit):
+    quote = "单轴承径向6000 N，轴向1500 N"
+    message = _MESSAGE.replace("单轴承径向5kN，无轴向载荷", quote)
+    base = [e for e in _EDITED if not e["field"].endswith("_load_n")]
+    edits = [_num("radial_load_n", value, "N", quote=quote, implicit_zero=implicit),
+             _num("axial_load_n", 6000, "N", quote=quote)]
+    turn = RequirementAgent(_Model(_turn(*base, *edits))).respond(message)
+    assert not turn.ready_for_design and len(turn.rejected) == 2
+    valid = [_num("radial_load_n", 6000, "N", quote=quote), _num("axial_load_n", 1500, "N", quote=quote)]
+    assert RequirementAgent(_Model(_turn(*base, *valid))).respond(message).ready_for_design
+
+
+@pytest.mark.parametrize("quote,edit", [
+    ("滚动体只允许陶瓷球", dict(field="ball_material", authority="USER_BOUNDED", options=["陶瓷球", "轴承钢"])),
+    ("只允许轴承钢或陶瓷球", dict(field="ball_material", authority="USER_BOUNDED", options=["陶瓷球"])),
+    ("内圈必须用M50", dict(field="inner_ring_material", authority="AGENT_DECIDED", text="M50")),
+    ("内圈必须用M50", dict(field="inner_ring_material", authority="AGENT_DECIDED")),
+])
+def test_material_authority_and_category_are_not_lost(quote, edit):
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit | {"quote": quote}))).respond(_MESSAGE + quote)
+    assert not turn.ready_for_design and not turn.brief.design_choices
+
+
+@pytest.mark.parametrize("suffix", ["油品用VG46", "外圈用100Cr6"])
+def test_material_evidence_is_scoped_to_component(suffix):
+    quote = "内圈用M50，" + suffix
+    edits = [dict(field="inner_ring_material", authority="USER_FIXED", text="M50", quote=quote)]
+    if "外圈" in suffix:
+        edits.append(dict(field="outer_ring_material", authority="USER_FIXED", text="100Cr6", quote=quote))
+    turn = RequirementAgent(_Model(_turn(*_EDITED, *edits))).respond(_MESSAGE + quote)
+    assert turn.ready_for_design and not turn.rejected
+    for edit in edits:
+        assert turn.brief.design_choices[edit["field"]].selection == edit["text"]
+
+
+def test_cage_delegation_does_not_extend_ring_lock_to_balls():
+    quote = "套圈材料用M50，保持架交系统选择"
+    edit = dict(field="materials", authority="USER_FIXED", text="M50", quote=quote)
+    rings = [edit | {"field": k} for k in ("inner_ring_material", "outer_ring_material")]
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit), _turn(*rings))).respond(_MESSAGE + quote)
+    assert turn.ready_for_design and set(turn.brief.design_choices) == {e["field"] for e in rings}
+
+
+def test_open_internal_bound_prompts_before_design():
+    edit = _bound("Dw_mm", 12, quote="钢球直径不超过12毫米")
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + edit["quote"])
+    assert not turn.ready_for_design and turn.questions and turn.brief.design_values["Dw_mm"].upper == 12
+
+
+def test_separate_load_spans_in_one_clause_and_stationary_ring():
+    message = _MESSAGE.replace("单轴承径向5kN，无轴向载荷", "每只轴承承受径向3200牛、轴向600牛").replace("外圈固定", "外圈不动")
+    base = [e for e in _EDITED if e["field"] not in ("radial_load_n", "axial_load_n", "outer_speed_rpm")]
+    turn = RequirementAgent(_Model(_turn(
+        *base, _num("outer_speed_rpm", 0, "rpm", implicit_zero=True, quote="外圈不动"),
+        _num("radial_load_n", 3200, "N", quote="每只轴承承受径向3200牛"),
+        _num("axial_load_n", 600, "N", quote="轴向600牛"),
+    ))).respond(message)
+    assert turn.ready_for_design and not turn.rejected
+
+
+def test_model_service_failure_is_distinct_from_invalid_json_and_internal_errors():
+    agent = RequirementAgent(_Model(TimeoutError(), "invalid", IndexError()))
+    assert "模型服务" in agent.respond("需求").reply
+    assert "格式无效" in agent.respond("需求").reply
+    with pytest.raises(IndexError):
+        agent.respond("需求")
+
+
+def test_mixed_directions_in_one_quote_and_fabricated_update():
+    quote = "基本寿命不低于2000 h，功耗不超过80 W"
+    life = dict(field="life_h", lower=2000, authority="USER_BOUNDED", unit="h", quote=quote)
+    power = dict(field="power_loss_w", upper=80, authority="USER_BOUNDED", unit="W", quote=quote)
+    agent = RequirementAgent(_Model(_turn(*_EDITED, life, power), _turn(power | {"upper": 40, "quote": "最多40W"})))
+    turn = agent.respond(_MESSAGE + quote)
+    assert turn.ready_for_design and len(turn.brief.quantitative_requirements) == 2
+    fabricated = agent.respond("保留现有条件。")
+    assert fabricated.rejected and fabricated.ready_for_design and fabricated.brief == turn.brief
+
+
+def test_partial_number_is_not_valid_evidence():
+    edit = dict(field="power_loss_w", upper=80, authority="USER_BOUNDED", unit="W", quote="80 W")
+    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + "功耗不超过180 W")
+    assert not turn.ready_for_design and not turn.brief.quantitative_requirements

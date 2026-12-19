@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import os
 from dataclasses import asdict, dataclass
 from getpass import getpass
@@ -47,7 +48,8 @@ class RunOptions:
 
 def _presentation(workflow, report=None):
     """Project only the active task's evidence, on the workflow's owning thread."""
-    report = dict(report if report is not None else workflow.report())
+    current = workflow._current_rows()
+    report = dict(report if report is not None else workflow._report(current))
     session = workflow.session
     report["pending_question"] = session.pending.model_dump(mode="json") if session.pending else None
     active_id = brief_identity(session.brief)
@@ -71,7 +73,6 @@ def _presentation(workflow, report=None):
                 ) | {"evaluations": len(screen.evidence.candidates)}
     report["route_recommendation"] = recommendation
     points = []
-    current = workflow._current_rows()
     for run in routes.values():
         task = run.problem.task
         for row in run.evaluations.values():
@@ -87,8 +88,7 @@ def _presentation(workflow, report=None):
                             for name, value in case.metrics.items()
                             if name in metrics},
             } for case in row.cases]
-            objectives = [{"objective": {"metric": item.objective.metric, "direction": item.objective.direction},
-                           "value": item.value, "unit": item.unit}
+            objectives = [item.model_dump(mode="json", exclude={"objective": {"preference_source"}})
                           for item in row.objectives]
             points.append(row.model_dump(mode="json", include={
                 "candidate_id", "evaluation_id", "route_id", "task_signature", "candidate", "qualification",
@@ -120,20 +120,31 @@ class WebTask:
         self.task_id = f"mas-{uuid4().hex[:12]}"
         self._workflow = None
         self._report = None
+        self._report_sequence = 0
+        self._report_json = b"null"
         self._events, self._messages = [], []
         self._totals = dict.fromkeys(_COUNTS, 0)
         self._elapsed, self._active_since, self._error = 0.0, None, None
         self._sequence = 0
 
+    def _update_report(self, report=None):
+        snapshot = _presentation(self._workflow, report)
+        self._report_json = _encode(snapshot)
+        self._report = snapshot
+        self._report_sequence = self._sequence + 1
+
     def _publish(self, release=False):
         sequence = self._sequence + 1
         task_id = self.task_id
-        snapshot = _encode({
-            "task_id": task_id, "sequence": sequence, "busy": self._active_since is not None,
+        metadata = _encode({
+            "report_sequence": self._report_sequence, "task_id": task_id, "sequence": sequence,
+            "busy": self._active_since is not None,
             "options": asdict(self.options), "events": self._events, "messages": self._messages,
             "totals": self._totals, "elapsed_seconds": self._elapsed, "active_since": self._active_since,
-            "error": self._error, "report": self._report, "live": self.factory is not None,
+            "error": self._error, "live": self.factory is not None,
         })
+        # Both values are encoded JSON. Progress-only updates reuse the frozen report.
+        snapshot = b'{"report":' + self._report_json + b',' + metadata[1:]
         with self._changed:
             self._sequence = sequence
             self._publication = (f"{task_id}:{sequence}", snapshot)
@@ -186,7 +197,7 @@ class WebTask:
             for key in _COUNTS:
                 self._totals[key] += event.get(key, 0)
         if event["event"] in _RESULT_EVENTS:
-            self._report = _presentation(self._workflow)
+            self._update_report()
             route = event.get("route")
             if event["event"] == "diagnosis_completed" and route in self._report["diagnoses"]:
                 diagnosis = self._report["diagnoses"][route]
@@ -211,7 +222,7 @@ class WebTask:
                 folder.mkdir(parents=True, exist_ok=True)
                 self._workflow = self.factory(folder, self.options, self._progress)
             report = self._workflow.submit(message, start=start)
-            self._report = _presentation(self._workflow, report)
+            self._update_report(report)
             if not report["terminal"] and not report["pending"]:
                 self._messages.extend({"role": "assistant", "text": text}
                                       for text in report["notices"] if text)
@@ -227,6 +238,7 @@ class WebTask:
             temp.write_bytes(_encode(saved))
             temp.replace(folder / "result.json")
         except Exception as exc:
+            logging.exception("Web task %s failed", self.task_id)
             self._error = f"本次操作未完成（{type(exc).__name__}）。已发布的证据仍可查阅。"
         finally:
             self._elapsed += perf_counter() - started
