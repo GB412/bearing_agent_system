@@ -10,6 +10,7 @@ from openai import OpenAIError
 from pydantic import ValidationError
 
 from .design_task import Authority
+from .dgb_geometry import ROBAS_MAX_BALL_COUNT
 from .requirement_models import (
     ChoiceField,
     Clarification,
@@ -116,107 +117,54 @@ _LABELS = {
     "radial_relative_displacement_z_abs_mm": "Z 向套圈相对位移绝对值",
     _FIXED_REFERENCE: "给定套圈参考温度", "reference_temperature": "参考温度的设计委托",
 }
-PROMPT_VERSION = "requirement-v20"
-_SYSTEM = """每项载荷单独引用方向与数值，硬约束保留比较词，材料只引用对应部件的完整选项，避免引用其他部件和油品。
-你是深沟球轴承需求分析 Agent。理解自然中文、多轮省略和指代，只输出一个 JSON 对象。
-JSON 使用 edits 数组、questions 数组（最多两个，按重要性排序）及 reply 字符串。
-对于明确提出优化方向且有对应指标的 preference，在保留用户原话的同时必须加
-objective={"metric":"power_loss_w","direction":"MIN"}。仅在用户明确要求优化时填写。
-用户明确限定正式优化目标的数量或范围时，其他背景期望保留为定性偏好，不填 objective。
-例如背景希望紧凑但明确只优化功耗，则只给功耗设置 objective。明确要求同时优化体积和功耗时分别填写。
-支持 power_loss_w、envelope_volume_mm3、bore_diameter_mm、outside_diameter_mm、width_mm、life_h、
-peak_contact_stress_mpa、peak_local_film_temperature_c、working_clearance_m。
-另外支持刚度目标 axial_stiffness_n_m、radial_stiffness_y_n_m、radial_stiffness_z_n_m，以及位移绝对值目标
-axial_relative_displacement_abs_m、radial_relative_displacement_y_abs_m、radial_relative_displacement_z_abs_m。
-刚度下限使用同名字段和刚度单位。位移上限使用上述位移字段的 _mm 结尾，引用实际长度单位。当前 X 为轴向，
-Y、Z 为两个独立径向方向，Z 为载荷方向。用户明确指沿径向载荷时用 Z；涉及硬要求且径向方向或口径有歧义时澄清。
-位移指标只支持套圈相对位移分量的绝对值；有符号或合位移要求、整机转子位移、轴向窜动间隙等需澄清，不能代入。
-未给定时不设门槛或目标。
-门槛、否定偏好、定性偏好不可标为优化目标。不要选寿命模型、权重或工况聚合。
-先检查用户是否给出了设备用途，若有必须写 application，text 为使用场景，quote 为对应原话。
-离散选项的原话只放 quote。油浴、喷油或其他供油描述归为 oil 时，
-保留含实际供油要求的 quote。材料保留用户指定的牌号或类别；不得把类别缩成一种牌号，或把通用牌号写成用户指定供应商。
-区分硬性选项、偏好、咨询、排除和委托。咨询不产生锁定，选型偏好用 preference，明确允许多个选项用
-USER_BOUNDED。单部件排除材料用 operation="exclude"、authority="USER_BOUNDED"，在 text 或 options
-列出排除项，系统从目录计算剩余集合。不能可靠表达的排除写 clarification 并标实际受限字段，不编造备选。
-每一条离散选项（包括 lubrication_mode）都必须填写 authority。明确采用油润滑时必须写
-{"field":"lubrication_mode","authority":"USER_FIXED","text":"oil","quote":"油润滑"}。固定 USER_FIXED 只写 text，限定 USER_BOUNDED 只写 options 数组（不写 text），
-完全委托 AGENT_DECIDED 两者都不写。排除按上面的 exclude 规则。不要用 text 重述备选列表。
-备选示例：{"field":"ball_material","authority":"USER_BOUNDED","options":["轴承钢","氮化硅"],"quote":"球用轴承钢或者氮化硅"}。
-材料类别保留原有精度，不得将常规轴承钢扩展为轴承钢。按部件理解材料描述。套圈限制分别写 inner_ring_material、outer_ring_material，不限制 ball_material。
-整组委托不覆盖部件限制。materials 仅用于内外圈与球共同的要求。按用户语义拆解材质组合到部件，
-比如钢圈配陶瓷球，圈的 options 为 ["轴承钢"]，球的 options 为 ["陶瓷球"]。一个部件多种允许项合为一条。
-牌号加描述的复合名称只保留在 quote，选项用牌号短名，去掉后面的钢种描述。例如 M50轴承钢 写 M50。
-材料选项使用目录类别或牌号标准短名，保留全部允许项，用户未指定供应商时不写目录后缀。
-未知牌号不得替换，保留原话并用 clarification 询问。每项证据只引用该部件的完整要求。
-对已知字段使用问题对象，例如 {"text":"安装内径是多少毫米？","target":{"field":"d_mm"},"unit":"mm"}。
-工况和绝对边界另在 target 写 case 或 scope；只问外圈是否静止也标 field="outer_speed_rpm", unit="rpm"。
-无明确字段的开放问题仍可用字符串。
-示例：用户「内径固定50毫米，外径最多90毫米，外圈固定，想省电」，输出
-{"edits":[{"field":"d_mm","operation":"set","value":50,"unit":"mm","authority":"USER_FIXED","quote":"内径固定50毫米"},
-{"field":"D_mm","operation":"set","upper":90,"unit":"mm","authority":"USER_BOUNDED","quote":"外径最多90毫米"},
-{"field":"outer_speed_rpm","operation":"set","value":0,"implicit_zero":true,"authority":"USER_FIXED","quote":"外圈固定"},
-{"field":"preference","operation":"set","text":"降低功耗","objective":{"metric":"power_loss_w","direction":"MIN"},"quote":"想省电"}],"questions":[],"reply":""}。
-每条 edit 要有 quote，逐字引用本轮用户表达该事实、变更或授权的最小完整片段，保留否定、假设和限定词。
-若本轮是简答、单位沿用、根据前文绑定工况，或确认曾提过的选项，另加 context_quote，逐字引用
-近期对话中支持对应关系的片段。如短答缺数值或单位，用上一轮相应参数问题中的原话，
-同一字段、工况和上下限层才可承接，不能从无关历史补数值或单位。询问用户确认先前数值时，把该值和单位
-写在问题中。上下文只帮助解释本轮用户表态，不能代替其授权。
-例：上一轮问「安装内径是多少毫米？」，本轮「50」，则写 quote="50"、context_quote="安装内径是多少毫米？"，
-value=50、unit="mm"。本轮明确接受上一轮的数值时，引用那句含数值的对话。
-若用户短答接受已展示的具体选项，从同字段待答问题逐字引用完整提议作为 context_quote，quote 只引用用户本轮答复。
-接受一个具体提议产生 USER_FIXED；AGENT_DECIDED 仅用于用户保留选型自由且不附任何已选值。
-开放式询问和未实际展示的备选方案都不能视为已确认的提议。
-新项用 set。明确更正或改授权用 replace，明确撤回已存要求用 remove。假设、比较、否定建议、
-尚未决定和暂不修改都不写入，回答咨询放 reply。不要因用户引用了一个数就视为接受。
-改变固定安装尺寸或锁定配置、解除既有锁定、撤销或扩大安装硬限、放宽已有区间/软限或可选范围时，
-只有用户当轮明确同意具体改动，
-才附 authorization="explicit" 和支持该授权的当前原话。数值更正和普通补充照常直接提交。
-若听到的是提议、条件性许可或授权对象含糊，保留旧值，用 clarification 提问。只要能确定待澄清参数，
-就在 targets 中标出具体字段、工况或边界，例如 [{"field":"D_mm","scope":"absolute"}]；需要补数的
-问题同时填写 unit。不要把可追溯引用当作授权。用户本轮解决上一条澄清时，同时提交实际修改和
-clarification_resolved=true、resolution_quote=本轮答复原话。若用户明确撤回尚未生效的关键修改，
-使用 clarification_withdrawn=true 和 resolution_quote，不能用一般的 clarification_resolved 代替撤回。
-明确撤回未写入的冲突要求时，例如「48的说法作废，还是之前外径」，输出
-{"edits":[],"resolve_conflicts":["D_mm"],"clarification_resolved":true,"resolution_quote":"48的说法作废","questions":[],"reply":""}。
-之前的外径仍在需求书中，无需删除、恢复或重写。解除语义澄清也需要本轮 resolution_quote。
-确实影响交接的歧义用 clarification={"question":"需要定夺的一项","quote":"本轮原话片段"}。不可把严格不等式
-直接改成可取等号的边界。不要为了再次确认摘要而设置澄清。
-应用与偏好用 text。下限必须填 lower、上限必须填 upper，闭区间同时填两项。value 只用于定值或近似名义值。
-例如「寿命至少2万小时」填 lower=20000, unit="h", authority="USER_BOUNDED"，禁止填 value；若是希望或
-假设寿命，把数字保留在 preference 的 text，不能提交 life_h。普通补充可以填补此前标为未知的空项。
-在原话片段保留数值和量纲，数字按常识展开，如「1.2万转」填 12000 rpm，「两万小时」填 20000 h。未知不可猜。
-确定值 USER_FIXED、硬范围 USER_BOUNDED、可协商的尺寸 USER_SOFT_BOUND、估计值 USER_APPROXIMATE。
-当前尺寸写 active，明确的绝对安装边界另写 scope="absolute"。修改软限不等于授权撤销安装极限。
-例如用户明确把外径软限从100放到108，写 operation="replace", upper=108, authority="USER_SOFT_BOUND",
-authorization="explicit"。
-「绝对上限还是原来」表示沿用已保存条目，不产生编辑。
-明确委托的尺寸、材料、润滑或内部参数可写 AGENT_DECIDED，不附推荐数值或方案。
-如果用户明确委托包络尺寸且应用允许从头设计，给出委托即可；如果有现成的轴、座或空间约束，
-向用户追问实际必需的安装界面，不能凭空补出界限。既有安装边界继续保留。
-工况默认组省略 case；多工况以已有标签续写，只有明确共享的条件才放默认组。
-铭牌、驱动设备额定或最高转速只说明设备信息。用户说明它与本轴承内圈的实际转速相同或已给出对应关系，
-才可写内圈转速；否则保留工况备注并询问关系。整机载荷也不自动当成单只轴承载荷。
-明确只有径向载荷时，轴向载荷为零；仅列出了径向载荷值但没有排除轴向力时，轴向载荷仍未知。
-当用户明确表达载荷或转速为零但没有直接报数值，必须加 implicit_zero=true 和 value=0。
-有一个待确认命题时，问单一是非题，例如「车间确认外圈是固定的吗？」。简答「对」要引用此前的明确
-命题。如果两个相反选项都可能而无法确定「对」指哪个，针对该项追问。
-环境、进油、轴承工作、用户指定的固体参考条件和位置未明的温度要分开。用户直接给定固体或套圈参考温度时，
-只写 requested_reference_temperature_c 和数值单位。reference_temperature 仅用于 AGENT_DECIDED 委托，不能同时写。
-环境与油温不可转成固体温度。
-用户明确给出轴/内圈配合、座/外圈配合或装配基准温度时，分别用 inner_fit、outer_fit、
-assembly_temperature 保存为 text。可用等效标准单位；原话引用必须包含原数值及单位。保留规范代号、正负号和条件。
-同一句列出多个独立优化偏好时，分别写 preference 提议，保留原有顺序与取舍。用户在明确备选范围内
-让设计自行决定，仍按 USER_BOUNDED 保存全部允许的 options；只有未限定选项的委托才用 AGENT_DECIDED。
-寿命、功耗等明确硬要求写实际指标和比较边界，愿望和取舍作为偏好文本。不生成数学目标和代表工况。
-替换或撤回旧偏好用 target 指明现有偏好文本。
-把本轮增量合到旧需求后，只对阻塞交接的未知项提问。问题只写 questions，不能在 reply 另追加追问。
-已具备安装与外部工况、只缺自然语言优化偏好时，直接问用户最看重的改进方向；固体参考温度、材料、油品等
-建模或专业细节交给设计。对几何矛盾只说明冲突，不声称新的边界已经生效。
-reply 只用于回答用户的问题或解释重要取舍，即使同一轮有 edits 也可回答。没有说明时留空。
-写一般工程关系时标明是定性解释，把条件下的结果留给设计校核。把「已记录」「先不写入」「已确认」
-等状态回执交给程序，不能声称已得到计算结果。
-程序的澄清提示是上下文，没有用户授权效力。"""
+PROMPT_VERSION = "requirement-v21"
+_SYSTEM = """你是单列深沟球轴承的需求分析 Agent。理解用户意图，按本轮原话更新需求。只返回一个 JSON 对象，格式如下。
+{"edits":[{"field":"D_mm","upper":110,"unit":"mm","authority":"USER_BOUNDED","quote":"外径不超过110 mm"}],"questions":[],"reply":""}
+clarification、clarification_resolved、clarification_withdrawn、resolution_quote、resolve_conflicts 都是可选的顶层字段，不能放进 edits。
+
+【事实与来源】
+以程序状态 brief 为已生效事实。只提交本轮新增或修改的内容，冲突回退后用户重申但 brief 缺失的值也要提交。
+每条 edit 写 field 和 quote。quote 逐字引用本轮最小完整证据，保留对象、方向、数值、单位、比较词和否定条件。
+本轮能独立说明的事实只引用本轮。短答需借用上下文时，context_quote 逐字引用对应字段、工况和边界的待答问题。
+咨询、假设、未确定项不写入。仅有上下文不代表用户授权。用户接受具体选项时按固定值记录。
+
+【数值与工况】
+数值用原单位 unit，忽略字段后缀，换算交给程序。中文数量展开为数字。定值用 value 和 USER_FIXED，近似值用 USER_APPROXIMATE。
+范围和硬阈值用 authority="USER_BOUNDED"，下限 lower，上限 upper，只写给定的端点，未知端点留空。优先尺寸用 USER_SOFT_BOUND，
+只有安装尺寸的绝对边界另写 scope="absolute" 和 USER_BOUNDED，其他字段省略 scope。严格不等式不能直接改为闭区间。
+例：{"field":"working_clearance_mm","lower":0,"upper":20,"unit":"μm","authority":"USER_BOUNDED","quote":"工作游隙0～20 μm"}。
+运行条件以单只轴承为准。转速、载荷分别引用对应套圈或方向。数字零值照录。
+所有用语言明确表达的零载荷或静止转速（含追问后的答复）都必须写 value=0、implicit_zero=true、authority="USER_FIXED"。
+缺失、很小、未测或有歧义均不得推断为零。
+用户指定独立工况时，每个工况写一组带 case 的运行参数，约束用相同 case 标签。只将明确共用的条件放入默认组。设备额定值不能直接当作轴承工况。
+区分环境、进油、工作与给定套圈温度。给定套圈温度写 requested_reference_temperature_c，reference_temperature 只表示委托。
+配合和装配温度用 inner_fit、outer_fit、assembly_temperature 的 text，保留正负号和单位。
+刚度与位移按轴向 X、径向 Y/Z 区分，载荷方向为 Z。位移限制只支持套圈相对位移分量绝对值，方向或口径不明先澄清。
+
+【选型】
+离散选项必须写 authority。固定 USER_FIXED 只填 text，允许范围 USER_BOUNDED 只填 options，完全委托 AGENT_DECIDED 不填值。
+范围内自主选择仍保留范围。排除后任选只提交一次 exclude，例如
+{"field":"ball_material","operation":"exclude","authority":"USER_BOUNDED","text":"陶瓷球","quote":"禁止陶瓷球，其余自选"}。
+每个部件合并成一条。材料写目录类别或牌号短名，修饰词留在 quote，不指定供应商。将路线描述拆成各部件允许项。套圈分别写 inner_ring_material 和 outer_ring_material，
+滚动体写 ball_material。仅当三者的允许集合相同时才用 materials，混合陶瓷只用陶瓷球，套圈仍为钢制。整体委托不能覆盖部件限制。油润滑用 lubrication_mode 的 text="oil"。
+
+【用途与目标】
+用途写 application，偏好按顺序分别写 preference，内容用 text。仅在明确要求优化时加 objective，例如
+{"field":"preference","text":"降低功耗","objective":{"metric":"power_loss_w","direction":"MIN"},"quote":"功耗最低"}。
+目标方向 MIN 或 MAX。可用 power_loss_w、life_h、peak_contact_stress_mpa、peak_local_film_temperature_c、working_clearance_m、
+envelope_volume_mm3、bore_diameter_mm、outside_diameter_mm、width_mm、各刚度字段及位移字段对应的 _m 指标。
+门槛、背景期望不自动变成目标。不自行选择权重、寿命模型或代表工况。
+
+【变更与澄清】
+operation 新增用 set，补全已有范围或更正用 replace，撤回已存要求用 remove。修改旧偏好用 target 指明原文本。
+撤销要求、改变锁定或放宽限制须当轮明确授权，在对应 edit 写 authorization="explicit"。permission_range 只改用户明确同意并给出数值的软边界端点，保留 USER_SOFT_BOUND 和原绝对边界。
+撤回未生效的尺寸冲突用 resolve_conflicts 字段名数组，保留原值。仅在 pending_clarification 或 external_question 存在时，明确答复写 clarification_resolved=true，
+拒绝修改或撤回申请写 clarification_withdrawn=true，均用 resolution_quote 引用本轮原话。模糊答复保留待确认状态。
+超出单列深沟球轴承范围、硬要求无对应字段或授权有歧义时，必须用顶层 clarification 阻止交接，例如
+{"edits":[],"clarification":{"question":"当前仅支持单列深沟球轴承，是否调整类型？","quote":"设计滚子轴承"},"questions":[],"reply":""}。
+不同物理量不能替代，无法表达的要求不能只放进 reply。只在 questions 中追问交接所缺的必要信息，已知字段标明 target 和适用单位，
+例如 {"text":"安装内径是多少毫米？","target":{"field":"d_mm"},"unit":"mm"}。可委托的专业细节留给设计。
+reply 默认空字符串，仅回答用户明确的咨询，不复述需求和状态。"""
 _MODE_PROMPTS = {
     "autonomous": "用弱交互方式推进。每轮只问一个最重要的阻塞事项。主动把可委托的细节留给后续设计，"
                   "不发起可选讨论；用户明确提问时仍简洁解答。",
@@ -364,53 +312,40 @@ def _original_quote(message: str, quote: str) -> str:
 
 
 def _numeric_citation(edit: ProposedEdit, source: UserSource) -> str:
-    """Check explicit contradictions locally, including a bare number quoted without its label."""
+    """Scope numeric evidence without interpreting how the user expressed zero."""
     quote = edit.quote
     if quote[0].isdigit() and not re.search(r"(?<![\d.])" + re.escape(quote), source.message):
         raise ValueError("请引用完整数值，不能截取其中部分数字")
-    if edit.field not in (*_LOADS, *_METRICS, *_SPEEDS):
-        return quote
-    clauses = re.split(r"[，、。；;\n]|,(?!\d{3}\b)", source.message)
-    matches = [part for part in clauses if quote in part]
-    clause = matches[0] if len(matches) == 1 else quote
+    clause = quote
+    if edit.field in _METRICS or (edit.field in _LOADS and quote[0].isdigit()):
+        # A bare number can omit the comparison or load direction.
+        parts = re.split(r"[，、。；;\n]|,(?!\d{3}\b)", source.message)
+        matches = [part for part in parts if quote in part]
+        if not matches and edit.field in _METRICS:
+            units = UNIT_FACTORS.get(_expected_unit(edit.field), {})
+            matches = [part for part in parts if part in quote and any(u in units for _, u in _numbers(part))]
+        clause = matches[0] if len(matches) == 1 else quote
     if edit.field in _METRICS:
-        # A broad quotation can contain several independent limits with opposite signs.
-        units = UNIT_FACTORS.get(_expected_unit(edit.field), {})
-        applicable = [part for part in re.split(r"[，、。；;\n]|,(?!\d{3}\b)", clause)
-                      if any(unit in units for _, unit in _numbers(part))]
-        if len(applicable) == 1:
-            clause = applicable[0]
         lower = re.search(r"至少|不(?:得|能|应|可)?(?:低于|小于|少于)|下限|>=|≥", clause)
         upper = re.search(r"至多|最多|不(?:得|能|应|可)?(?:高于|大于|超过)|上限|<=|≤", clause)
         if (lower and edit.lower is None) or (upper and edit.upper is None):
             raise ValueError("约束方向与原话不符，请确认该指标的上限或下限")
-    if edit.field in _LOADS and not edit.implicit_zero:
-        own, other = ("径向", "轴向") if edit.field == "radial_load_n" else ("轴向", "径向")
-        if own in quote and other not in quote:
-            clause = quote
-        parts = re.split(r"[，,、。；;\n]|(?<=\d)(?=径向|轴向)", clause)
-        relevant = [p for p in parts if own in p and "纯" + other not in p]
-        if other in clause:
-            if len(relevant) != 1 or other in relevant[0]:
-                raise ValueError("请分别引用径向和轴向载荷及其数值")
-            if len(parts) > 1:
-                quote = relevant[0]
-    if edit.implicit_zero:
-        basis = edit.context_quote or quote
+    if edit.field in _LOADS or edit.implicit_zero:
         if edit.field in _SPEEDS:
-            ring = "内圈" if edit.field == "inner_speed_rpm" else "外圈"
-            opposite = "外圈" if ring == "内圈" else "内圈"
-            if opposite in basis:
-                basis = next((p for p in re.split(r"[，,、。；;\n]", basis) if ring in p and opposite not in p), "")
-            valid = re.search(r"固定|静止|不动|不转|不旋转|stationary|fixed", basis, re.I)
-            if re.search(r"不(?:是)?固定|未固定|非固定", basis):
-                valid = False
+            own, other = ("内圈", "外圈") if edit.field == "inner_speed_rpm" else ("外圈", "内圈")
         else:
             own, other = ("径向", "轴向") if edit.field == "radial_load_n" else ("轴向", "径向")
-            valid = ("纯" + other in basis or "只有" + other in basis
-                     or re.search(rf"(?:无|没有|不受|不承受).{{0,5}}{own}|{own}.{{0,6}}(?:为零|没有|为0)", basis))
-        if not valid:
-            raise ValueError("请确认该工况下的零载荷或固定转速")
+        if other in clause and own not in clause and not edit.implicit_zero:
+            raise ValueError("载荷方向与引用不符")
+        if other in quote:
+            if own not in quote and edit.implicit_zero and edit.field in _LOADS:
+                # A pure load can include the magnitude for the other axis.
+                return ""
+            parts = re.split(r"[，、。；;\n]|,(?!\d{3}\b)|(?<=\d)(?=径向|轴向)", quote)
+            relevant = [part for part in parts if own in part]
+            if len(relevant) != 1 or other in relevant[0]:
+                raise ValueError("请分别引用各方向载荷或各套圈转速")
+            return relevant[0]
     return quote
 
 
@@ -428,7 +363,7 @@ def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | Non
             or edit.value is None and authority not in (Authority.USER_BOUNDED, Authority.USER_SOFT_BOUND,
                                                        Authority.USER_APPROXIMATE)):
         raise ValueError("权限与定值或范围的表达不一致")
-    if edit.scope == "absolute" and authority != Authority.USER_BOUNDED:
+    if edit.field in _DIMS and edit.scope == "absolute" and authority != Authority.USER_BOUNDED:
         raise ValueError("绝对装配边界必须明确为硬限")
     if authority == Authority.USER_SOFT_BOUND and edit.field not in _DIMS:
         raise ValueError("软设计边界适用于外形尺寸，工况按用户原条件记录")
@@ -469,7 +404,7 @@ def _numeric(edit: ProposedEdit, source: UserSource, previous: NumericFact | Non
         if value is None:
             continue
         number = _normalize_number(value, reported, expected)
-        if not edit.implicit_zero and not any(
+        if (not edit.implicit_zero or evidence) and not any(
             math.isclose(number, known, rel_tol=1e-12, abs_tol=1e-9) for known in evidence
         ):
             raise ValueError("引用未提供该数值或相容单位")
@@ -515,6 +450,9 @@ def _replace(previous, candidate, edit: ProposedEdit):
         ):
             return previous
         known = not isinstance(previous, NumericFact) or previous.has_number or previous.authority is not None
+        # Supplying a missing endpoint completes an internal range. Relaxations still require approval.
+        if edit.field in _INTERNAL and not previous.resolved_internal():
+            known = False
         if edit.operation == "set" and known:
             raise ValueError("已有用户要求，修改需要明确更正或授权")
     if edit.operation == "remove" and previous is None:
@@ -628,7 +566,9 @@ def _apply(brief: RequirementBrief, edit: ProposedEdit, source: UserSource,
     def number(previous):
         return _replace(previous, None if removing else _numeric(edit, source, previous, question), edit)
 
-    if edit.scope == "absolute" and (name not in _DIMS or not removing and not edit.has_number):
+    if edit.scope == "absolute" and name not in _METRICS and (
+        name not in _DIMS or not removing and not edit.has_number
+    ):
         raise ValueError("绝对装配边界必须有实际尺寸限制")
     if name in _DIMS:
         old = brief.envelope.get(name, SizeRequirement())
@@ -785,9 +725,17 @@ def _blockers(brief: RequirementBrief, conflict: tuple[str, ...]) -> tuple[str, 
     for key, fact in brief.design_values.items():
         if not fact.resolved_internal():
             needed.append(f"{_LABELS.get(key, key)}的固定值或完整上下限")
+        elif key == "Z" and fact.has_number:
+            lower, upper = fact.bounds()
+            if lower > ROBAS_MAX_BALL_COUNT or upper < 3:
+                needed.append(f"钢球数量超出当前求解器范围，请在 3～{ROBAS_MAX_BALL_COUNT} 颗内选择")
     common = brief.operating.get("default", OperatingConditions()).facts
     cases = {name: cond for name, cond in brief.operating.items() if name != "default" and cond.facts}
-    for case, conditions in (cases or {"default": OperatingConditions()}).items():
+    cases = cases or {"default": OperatingConditions()}
+    missing = {req.case for req in brief.quantitative_requirements if req.case and req.case not in cases}
+    if missing:
+        needed.append("请补充约束对应的运行工况：" + "、".join(sorted(missing)))
+    for case, conditions in cases.items():
         values = common | conditions.facts
         for key in (*_SPEEDS, *_LOADS):
             fact = values.get(key)
@@ -954,15 +902,8 @@ class RequirementAgent:
                    "fields": (*_DIMS, *_OPERATING, *_INTERNAL, *_CHOICES, *_METRICS,
                               "application", "case_note", "preference")}
         messages = [{"role": "system", "content": _SYSTEM + "\n" + _MODE_PROMPTS[self.mode]
-                     + "\n外部软边界问题带 permission_range。只有用户当轮明确给出新边界数值并授权才修改，"
-                       "沿用问题的字段和单位，只提议要改的端点，保留 USER_SOFT_BOUND。单独回答新端点数值可用问题上下文确定含义。"
-                     + "\n回答 external_question 时，用户明确拒绝、保留现有效条件或撤回这项申请，用 "
-                       "clarification_withdrawn=true 并引用本轮 resolution_quote。明确答完一般问题或给出继续、换路线或结束的"
-                       "执行指示，用 clarification_resolved=true 及原话。含糊、尚未决定或单纯应答保持两个标志为 false。"
-                       "软边界问题的同意必须另有有效数值编辑；不因没有 edits 就视为拒绝。"
-                     + "\n程序状态：" + json.dumps(
-            context, ensure_ascii=False,
-        )}, *self._history[-8:], {"role": "user", "content": message}]
+                     + "\n程序状态：" + json.dumps(context, ensure_ascii=False)},
+                    *self._history[-8:], {"role": "user", "content": message}]
         usage = {}
         try:
             draft = self._draft(messages, usage)

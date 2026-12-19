@@ -434,6 +434,48 @@ def test_zero_from_current_language_and_short_confirmation_needs_real_sources():
     assert explicit.brief.operating["default"].facts["outer_speed_rpm"].source.context_quote == question
 
 
+@pytest.mark.parametrize("answer", ["只承受径向载荷", "轴向不受力", "确认只受径向力，没有轴向载荷"])
+def test_zero_load_uses_current_evidence_even_with_a_prior_question(answer):
+    question = "单只轴承承受的轴向力是多少牛？"
+    base = [e for e in _EDITED if e["field"] != "axial_load_n"]
+    agent = RequirementAgent(_Model(
+        _turn(*base, questions=(_question(question, "axial_load_n", "N"),)),
+        _turn(_num("axial_load_n", 0, "N", implicit_zero=True, quote=answer, context_quote=question)),
+    ))
+    assert not agent.respond(_MESSAGE.replace("，无轴向载荷", "")).ready_for_design
+    turn = agent.respond(answer)
+    fact = turn.brief.operating["default"].facts["axial_load_n"]
+    assert turn.ready_for_design and fact.value == 0 and fact.source.quote == answer
+
+
+def test_bare_number_cannot_switch_load_direction():
+    edit = _num("radial_load_n", 500, "N", quote="500 N")
+    turn = RequirementAgent(_Model(_turn(edit))).respond("轴向载荷500 N")
+    assert turn.rejected and not turn.changed
+
+
+def test_implicit_zero_cannot_override_a_stated_value():
+    agent = RequirementAgent(_Model(_turn(
+        _num("outer_speed_rpm", 0, "rpm", implicit_zero=True, quote="外圈转速200 rpm"),
+        _num("axial_load_n", 0, "N", implicit_zero=True, quote="轴向载荷500 N"),
+    )))
+    turn = agent.respond("外圈转速200 rpm，轴向载荷500 N")
+    assert {edit.field for edit in turn.rejected} == {"outer_speed_rpm", "axial_load_n"}
+
+
+def test_mixed_speed_quote_and_clearances_in_original_units():
+    speed = "内圈900 rpm，外圈随座静置"
+    turn = RequirementAgent(_Model(_turn(
+        _num("outer_speed_rpm", 0, "rpm", implicit_zero=True, quote=speed),
+        _bound("working_clearance_mm", 20, lower=0, unit="μm", quote="工作游隙0～20 μm"),
+        _bound("free_clearance_mm", 5, lower=1, unit="μm", quote="初始游隙1～5 μm"),
+    ))).respond(speed + "。工作游隙0～20 μm，初始游隙1～5 μm。")
+    assert not turn.rejected
+    assert turn.brief.operating["default"].facts["outer_speed_rpm"].value == 0
+    assert turn.brief.quantitative_requirements[0].limit.bounds() == (0, 0.02)
+    assert turn.brief.design_values["free_clearance_mm"].bounds() == (0.001, 0.005)
+
+
 def test_grounded_semantic_clarification_blocks_until_resolved_without_new_confirmation():
     question = "低于100mm的限值能取100mm吗？"
     agent = RequirementAgent(_Model(
@@ -839,10 +881,40 @@ def test_cage_delegation_does_not_extend_ring_lock_to_balls():
     assert turn.ready_for_design and set(turn.brief.design_choices) == {e["field"] for e in rings}
 
 
+@pytest.mark.parametrize("count,ready", [(40, True), (41, False)])
+def test_solver_count_is_checked_before_handoff(count, ready):
+    quote = f"钢球数量固定为{count}颗"
+    turn = RequirementAgent(_Model(_turn(*_EDITED, _num("Z", count, None, quote=quote)))).respond(_MESSAGE + quote)
+    assert turn.ready_for_design is ready
+    assert turn.brief.design_values["Z"].value == count
+
+
+def test_performance_limit_waits_for_its_operating_case():
+    limit = dict(field="power_loss_w", upper=90, unit="W", authority="USER_BOUNDED",
+                 scope="absolute", case="高速", quote="高速工况功耗上限90 W")
+    agent = RequirementAgent(_Model(
+        _turn(*_EDITED, limit),
+        _turn(_num("inner_speed_rpm", 8000, "rpm", case="高速")),
+    ))
+    missing = agent.respond(_MESSAGE + limit["quote"])
+    assert not missing.ready_for_design and "高速" in missing.blockers[0]
+    assert missing.brief.quantitative_requirements[0].limit.upper == 90
+    assert agent.respond("高速工况内圈8000 rpm").ready_for_design
+
+
 def test_open_internal_bound_prompts_before_design():
     edit = _bound("Dw_mm", 12, quote="钢球直径不超过12毫米")
-    turn = RequirementAgent(_Model(_turn(*_EDITED, edit))).respond(_MESSAGE + edit["quote"])
+    agent = RequirementAgent(_Model(
+        _turn(*_EDITED, edit),
+        _turn(_bound("Dw_mm", 13, lower=10)),
+        _turn(_bound("Dw_mm", 12, lower=10)),
+    ))
+    turn = agent.respond(_MESSAGE + edit["quote"])
     assert not turn.ready_for_design and turn.questions and turn.brief.design_values["Dw_mm"].upper == 12
+    expanded = agent.respond("钢球直径10～13 mm")
+    assert expanded.rejected and expanded.brief.design_values["Dw_mm"].upper == 12
+    complete = agent.respond("钢球直径10～12 mm")
+    assert complete.ready_for_design and complete.brief.design_values["Dw_mm"].bounds() == (10, 12)
 
 
 def test_separate_load_spans_in_one_clause_and_stationary_ring():

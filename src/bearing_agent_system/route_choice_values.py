@@ -12,7 +12,7 @@ MATERIAL_ALIASES = {
     "vim-var m50": ("M50-VIMVAR-NOMINAL", "ALIAS"),
     "si3n4": ("Si3N4-JTEKT", "ALIAS"), "氮化硅": ("Si3N4-JTEKT", "ALIAS"),
     "氮化硅陶瓷": ("Si3N4-JTEKT", "ALIAS"), "轴承级氮化硅": ("Si3N4-JTEKT", "ALIAS"),
-    "氮化硅陶瓷球": ("Si3N4-JTEKT", "ALIAS"), "si3n4陶瓷": ("Si3N4-JTEKT", "ALIAS"),
+    "氮化硅球": ("Si3N4-JTEKT", "ALIAS"), "氮化硅陶瓷球": ("Si3N4-JTEKT", "ALIAS"), "si3n4陶瓷": ("Si3N4-JTEKT", "ALIAS"),
     "c45": ("C45-OVAKO", "ALIAS"), "45钢": ("C45-OVAKO", "NOMINAL_PROXY"),
 }
 MATERIAL_CATEGORIES = {
