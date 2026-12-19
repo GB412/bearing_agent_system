@@ -686,13 +686,12 @@ def test_revision_accepts_engine_stage_and_preserves_unchanged_route(tmp_path, m
     assert prompt["representative_candidates"][0]["cases"]
 
 
-def test_corrected_pump_ring_choices_compile_without_restricting_ball():
+def test_first_response_pump_ring_choices_compile_without_restricting_ball():
     quote = "套圈材料允许在常规轴承钢和M50高温轴承钢之间选择"
-    malformed = {"field": "materials", "authority": "USER_BOUNDED", "quote": quote,
-                 "options": ["常规轴承钢", "M50高温轴承钢"]}
-    edits = [malformed | {"field": k, "options": ["常规轴承钢", "M50"]}
+    edits = [{"field": k, "authority": "USER_BOUNDED", "quote": quote,
+              "options": ["常规轴承钢", "M50高温轴承钢"]}
              for k in ("outer_ring_material", "inner_ring_material")]
-    responses = iter([{"edits": [malformed]}, {"edits": edits}])
+    responses = iter([{"edits": edits}])
     model = SimpleNamespace(bind=lambda **kw: SimpleNamespace(invoke=lambda messages: SimpleNamespace(
         content=json.dumps(next(responses)), usage_metadata={},
     )))

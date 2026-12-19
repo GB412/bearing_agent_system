@@ -54,7 +54,23 @@ def material_record(label: str, *, allow_alias: bool) -> tuple[str, str] | None:
     return MATERIAL_ALIASES.get(key) if allow_alias else None
 
 
+def material_label(label: str) -> str:
+    """Keep a catalog grade when its description names the same material family."""
+    label = label.strip()
+    key = label_key(label)
+    if key in MATERIAL_CATEGORIES or material_record(key, allow_alias=True):
+        return label
+    for category, families in MATERIAL_CATEGORIES.items():
+        if key.endswith(category):
+            grade = label[:-len(category)].strip()
+            record = material_record(grade, allow_alias=True)
+            if record and MATERIAL_FAMILIES[record[0]] in families:
+                return grade
+    return label
+
+
 def material_ids(label: str) -> set[str]:
+    label = material_label(label)
     families = MATERIAL_CATEGORIES.get(label_key(label))
     if families:
         return {name for name, family in MATERIAL_FAMILIES.items() if family in families}
