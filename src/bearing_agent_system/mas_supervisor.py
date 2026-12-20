@@ -37,7 +37,7 @@ omega_init 是优先盒。在 omega_hard 内落于优先盒之外的点仍可能
 geometry_rejection_example 是单次拒绝示例，不代表每次拒绝的具体原因。
 stage.evaluated_sources.INITIAL 大于零说明当前优先域已有候选完成评价，不可断言整个优先域几何冲突。
 诊断对照点可参与全局 Pareto。PORTFOLIO_ONLY 表示交付证据，原优化状态没有导入该点。
-START_IMPORT_INPUT 表示提交初始化，可能经引擎按有效输入去重。STAGE_EVALUATED 表示阶段实际评价。
+SEARCH_IMPORTED 表示外部评价已导入优化器，参与去重和后续选点。STAGE_EVALUATED 表示阶段实际评价。
 remaining 是外层行动轮数，stage_limits 中的候选评价上限属于单阶段；EXE 启动另计，一个候选可有多个工况。
 constraint_summary 是当前路线累计去重候选，stage.constraint_summary 仅是最近阶段。
 nearest_failure 仅表示该约束已完整评价的违约点中最小超限量及最不利工况，不是整体最优。

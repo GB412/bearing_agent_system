@@ -118,20 +118,17 @@ def _eligible(row, problem, settings):
     return True
 
 
-def _remember(route, rows):
-    def coverage(result):
-        return (sum(case.state == "EVALUATED" for case in result.cases),
-                result.objectives_complete,
-                sum(check.state != "UNVERIFIED" for case in result.cases for check in case.checks),
-                sum(case.state != "SKIPPED" for case in result.cases))
-
+def _remember(route, rows, *, optimizer=None):
+    changed = []
     for row in rows:
         if not _eligible(row, route.problem, route.settings):
             continue
         previous = route.evaluations.get(row.candidate_id)
-
-        if previous is None or coverage(row) > coverage(previous):
+        if previous is None or row.evidence_coverage > previous.evidence_coverage:
             route.evaluations[row.candidate_id] = row
+            changed.append(row)
+    if optimizer is not None and route.optimizer_state is not None and changed:
+        route.search_imports.update(optimizer.import_results(route.problem, route.optimizer_state, tuple(changed)))
 
 
 def _changed_fields(old, new):
@@ -336,7 +333,7 @@ class MASWorkflow:
             old = s.routes.get(key) or s.previous_task_routes.get(key)
             if old and old.settings == s.settings and _same_problem(old.problem, problem):
                 routes[key] = old
-                _remember(old, coarse.get(key, ()))
+                _remember(old, coarse.get(key, ()), optimizer=self.optimizer)
                 self._event(event="route_retained", route=key)
                 continue
             route = RouteRun(problem, s.settings)
@@ -533,9 +530,11 @@ class MASWorkflow:
         problem_ref = _problem_ref(route.problem)
         self._event(event="search_started", route=key, problem_ref=problem_ref)
         if route.optimizer_state is None:
-            route.optimizer_state = self.optimizer.start(route.problem, self.control.seed + 10007,
-                                                          coarse_results=tuple(route.evaluations.values()))
-            route.search_imports = set(route.evaluations)
+            route.optimizer_state = self.optimizer.start(route.problem, self.control.seed + 10007)
+            if route.evaluations:
+                route.search_imports = self.optimizer.import_results(
+                    route.problem, route.optimizer_state, tuple(route.evaluations.values())
+                )
         stage, route.optimizer_state = self.optimizer.run_stage(route.problem, route.optimizer_state, self.limits)
         route.stage = stage
         route.search_evaluated.update(row.candidate_id for row in stage.candidates)
@@ -567,7 +566,8 @@ class MASWorkflow:
                                          focus=decision.reason, history=history, max_probes=self.max_probes)
         route.diagnosis = report
         route.diagnosis_id = diag_id
-        _remember(route, (item.candidate for item in report.probes if item.candidate is not None))
+        _remember(route, (item.candidate for item in report.probes if item.candidate is not None),
+                  optimizer=self.optimizer)
         probes = []
         for item in report.probes:
             cid = item.candidate.candidate_id if item.candidate else None
@@ -676,7 +676,7 @@ class MASWorkflow:
                 if probe.candidate is not None:
                     cid = probe.candidate.candidate_id
                     membership = ("STAGE_EVALUATED" if cid in route.search_evaluated else
-                                  "START_IMPORT_INPUT" if cid in route.search_imports else "PORTFOLIO_ONLY")
+                                  "SEARCH_IMPORTED" if cid in route.search_imports else "PORTFOLIO_ONLY")
                     trials.append({"candidate_id": cid, "search_membership": membership, "changes": probe.changes,
                                    "qualification": probe.candidate.qualification,
                                    "comparisons": list(probe.comparisons),

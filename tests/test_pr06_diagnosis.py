@@ -187,6 +187,19 @@ def test_full_evidence_counts_one_call_and_already_complete_point_is_reused(setu
         evaluate_candidate(problem, other, settings, full_evidence=True, prior=incomplete)
 
 
+def test_normal_probe_reuses_a_known_short_circuited_failure(setup):
+    problem, settings, stage = setup
+    base = stage.candidates[0]
+    other = evaluate_candidate(problem, base.candidate.model_copy(update={"D_mm": 107.29}), settings)
+    skipped = other.cases[1].model_copy(update={"state": "SKIPPED"})
+    known = other.model_copy(update={"qualification": "INFEASIBLE", "cases": (other.cases[0], skipped)})
+    probes = [{"baseline_id": "case-1", "changes": {"D_mm": 107.29}, "purpose": "Check smaller diameter"}]
+    model = _Model(lambda data: _analysis("case-1", probes=probes))
+    report = DiagnosisAgent(model).diagnose(problem, (base, known), settings=settings, max_probes=1)
+    assert report.probes[0].status == "REUSED" and report.probes[0].candidate is known
+    assert report.probe_evaluations == report.solver_launches == report.cache_hits == 0
+
+
 def test_only_rejected_probe_needs_no_second_model_call(setup):
     problem, settings, stage = setup
     plan = [{"baseline_id": "case-2", "changes": {"D_mm": 150}, "purpose": "Outside authorization"}]

@@ -352,7 +352,9 @@ def _run_probe(request, problem, settings, sources, known):
     for other in known:
         if other.geometry_error or _effective_values(problem, other.candidate) != after:
             continue
-        if {c.case_id for c in other.cases if c.state == "EVALUATED"} == required:
+        complete = {c.case_id for c in other.cases if c.state == "EVALUATED"} == required
+        if complete or (not request.full_evidence and other.qualification == "INFEASIBLE"
+                        and all(c.state != "INVALID" for c in other.cases)):
             status, result = "REUSED", other
             break
         if request.full_evidence and other.candidate == candidate:

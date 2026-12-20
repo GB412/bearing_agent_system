@@ -216,18 +216,26 @@ def test_trial_joins_final_pareto_without_restarting_engine(case):
         candidate = evaluate_candidate(problem, CandidateParameters.model_validate(draft), settings)
         states.append(workflow.session.routes["a"].optimizer_state)
         return DiagnosisReport(task_signature=candidate.task_signature, route_id=candidate.route_id,
-                               route_configuration={}, facts={}, probes=(
+                               route_configuration={}, facts={}, probe_evaluations=1, cache_hits=2, probes=(
                                    ProbeResult(baseline_id="a", purpose="contrast", status="EVALUATED",
                                                candidate=candidate),
                                ))
 
     states = []
-    model = _Decider({"action": "DIAGNOSE"}, {"action": "FINISH"})
+    model = _Decider({"action": "DIAGNOSE"}, {"action": "RUN_OR_CONTINUE_SEARCH"}, {"action": "FINISH"})
     workflow = make(model, diagnosis=SimpleNamespace(diagnose=diagnose))
     report = workflow.submit(start=True)
-    assert workflow.session.routes["a"].optimizer_state is states[0]
+    route = workflow.session.routes["a"]
+    assert route.optimizer_state is states[0]
     assert report["solutions"][0]["candidate"]["D_mm"] == 107.30
-    assert report["replanning_iterations"] == 1
+    assert report["replanning_iterations"] == 2
+    assert route.stage.imported == 1 and route.stage.cumulative.evaluations == 2
+    assert route.stage.global_pareto["FULLY_VERIFIED_FEASIBLE"] == (report["solutions"][0]["candidate_id"],)
+    assert model.contexts[1]["routes"]["a"]["diagnostic_trials"][0]["search_membership"] == "SEARCH_IMPORTED"
+    event = next(row for row in report["trace"] if row["event"] == "diagnosis_completed")
+    assert not event["trials"][0]["portfolio_only"]
+    assert sum(row.get("evaluations", 0) for row in report["trace"]) == 3
+    assert sum(row.get("cache_hits", 0) for row in report["trace"]) == 6
 
 
 def test_numerical_setting_change_starts_without_old_evaluation(case):

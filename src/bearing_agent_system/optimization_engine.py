@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass, field
+from itertools import cycle
 from math import asin, floor, isfinite, nextafter, pi
 from random import Random
 from typing import Protocol, TypeVar
@@ -94,6 +95,9 @@ class OptimizationEngine(Protocol[State]):
     def start(self, problem: RouteOptimizationProblem, seed: int, *,
               coarse_results: tuple[CandidateVerificationResult, ...] = ()) -> State: ...
 
+    def import_results(self, problem: RouteOptimizationProblem, state: State,
+                       results: tuple[CandidateVerificationResult, ...]) -> set[str]: ...
+
     def run_stage(self, problem: RouteOptimizationProblem, state: State,
                   limits: StageLimits) -> tuple[OptimizationStage, State]: ...
 
@@ -105,7 +109,6 @@ class BaselineState:
     _rng: Random
     _history: dict[tuple, CandidateVerificationResult] = field(default_factory=dict)
     _counts: SearchCounts = field(default_factory=SearchCounts)
-    _imported: int = 0
 
 
 def _pick(space: GeometrySpace, key: GeometryField, rng: Random, center: dict,
@@ -253,26 +256,39 @@ class DGBBaselineEngine:
     def start(self, problem: RouteOptimizationProblem, seed: int, *,
               coarse_results: tuple[CandidateVerificationResult, ...] = ()) -> BaselineState:
         """Import coarse evaluations from the same task, route and run settings."""
-        problem.check_consistency()
         if problem.route.route_status != "ACTIVE":
             raise DesignSpaceError("Search requires an active route")
         state = BaselineState(problem.model_copy(deep=True), self.settings, Random(seed))
-        for result in coarse_results:
-            verify_candidate_evidence(result, problem, state._settings)
-            key = _effective_key(problem, result.candidate)
-            state._history.setdefault(key, result)
-        state._imported = len(state._history)
+        self.import_results(problem, state, coarse_results)
         return state
 
-    def run_stage(self, problem: RouteOptimizationProblem, state: BaselineState,
-                  limits: StageLimits) -> tuple[OptimizationStage, BaselineState]:
-        """Advance the supplied in-process state and return one bounded stage."""
+    def _check_state(self, problem, state):
         problem.check_consistency()
         if problem != state._problem:
             raise ValueError("Optimization problem changed; start a new search")
         if self.settings != state._settings:
             raise ValueError("Physical run settings changed; start a new search")
 
+    def import_results(self, problem: RouteOptimizationProblem, state: BaselineState,
+                       results: tuple[CandidateVerificationResult, ...]) -> set[str]:
+        """Merge external evidence without advancing the search or charging it twice."""
+        self._check_state(problem, state)
+        updates = {}
+        for row in results:
+            verify_candidate_evidence(row, problem, state._settings)
+            key = _effective_key(problem, row.candidate)
+            if row.geometry_error or any(case.state == "INVALID" for case in row.cases):
+                continue
+            previous = updates.get(key) or state._history.get(key)
+            if previous is None or row.evidence_coverage > previous.evidence_coverage:
+                updates[key] = row
+        state._history.update(updates)
+        return {row.candidate_id for row in updates.values()}
+
+    def run_stage(self, problem: RouteOptimizationProblem, state: BaselineState,
+                  limits: StageLimits) -> tuple[OptimizationStage, BaselineState]:
+        """Advance the supplied in-process state and return one bounded stage."""
+        self._check_state(problem, state)
         history = tuple(state._history.values())
         previous_fronts = pareto_fronts(history)
         previous_best = _best(history, previous_fronts)
@@ -286,6 +302,7 @@ class DGBBaselineEngine:
                       if (score := _violation(r, constraints, zero_scales)) is not None]
             anchors = [candidate for _, _, candidate in sorted(ranked)[:3]]
 
+        neighbors = cycle(anchors)
         first_stage = state._counts.stages == 0
         initial_stall_limit = max(1, limits.max_proposals // 2)
         last_initial = -1
@@ -295,13 +312,18 @@ class DGBBaselineEngine:
         geometry_rejection_example = None
         for attempt in range(limits.max_proposals):
             anchor = None
-            if first_stage and attempt - last_initial <= initial_stall_limit:
+            # After warm-up, rotate one priority slot per nine proposals for short stages.
+            if first_stage:
+                priority = attempt - last_initial <= initial_stall_limit
+            else:
+                priority = (attempt + state._counts.stages) % 9 == 3
+            if priority:
                 source, space = "INITIAL", problem.omega_init
             else:
                 source, space = "GLOBAL", problem.omega_hard
                 if anchors and attempt % 2 == 1:
                     source = "NEIGHBORHOOD"
-                    anchor = anchors[(attempt // 2) % len(anchors)]
+                    anchor = next(neighbors)
             try:
                 candidate = _propose(space, state._rng, anchor)
                 key = _effective_key(problem, candidate)
@@ -343,7 +365,8 @@ class DGBBaselineEngine:
         outcome = OptimizationStage(
             **stage.model_dump(exclude={"candidates"}), candidates=stage.candidates,
             proposals=proposals, evaluations=len(results), rejected=dict(rejected),
-            evaluated_sources=dict(sources), imported=state._imported, cumulative=state._counts,
+            evaluated_sources=dict(sources), imported=len(history) - state._counts.evaluations,
+            cumulative=state._counts,
             global_pareto=fronts, best_objectives=best,
             objective_progress=_objective_progress(problem.task.performance_requirements.objectives, previous_best, best),
             first_fully_verified="FULLY_VERIFIED_FEASIBLE" in best and "FULLY_VERIFIED_FEASIBLE" not in previous_best,

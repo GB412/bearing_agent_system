@@ -102,6 +102,14 @@ class CandidateVerificationResult(TaskModel):
         """Settings of an in-process evaluation, separate from its report."""
         return self._run_settings
 
+    @property
+    def evidence_coverage(self) -> tuple[int, bool, int, int]:
+        """Prefer more complete case evidence for the same input."""
+        return (sum(case.state == "EVALUATED" for case in self.cases),
+                self.objectives_complete,
+                sum(check.state != "UNVERIFIED" for case in self.cases for check in case.checks),
+                sum(case.state != "SKIPPED" for case in self.cases))
+
 
 class StageEvaluationSummary(TaskModel):
     stage_id: str

@@ -66,6 +66,77 @@ def test_repeatable_resume_expansion_and_zero_improvement(sample_solver):
     assert empty.stop_reason == "PROPOSAL_LIMIT" and len(calls) == 8
 
 
+def test_priority_global_and_neighborhood_continue_after_warmup(sample_solver, monkeypatch):
+    settings, _ = sample_solver
+    problem = route_problem(gearbox_task(), "m50")
+    engine = DGBBaselineEngine(settings)
+    state = engine.start(problem, 308)
+    limits = StageLimits(max_proposals=48, max_evaluations=6)
+    engine.run_stage(problem, state, limits)
+    for _ in range(2):
+        stage, _ = engine.run_stage(problem, state, limits)
+        assert set(stage.evaluated_sources) == {"INITIAL", "GLOBAL", "NEIGHBORHOOD"}
+        assert stage.evaluations == sum(stage.evaluated_sources.values()) == 6
+        assert stage.proposals <= limits.max_proposals
+
+    def blocked(space, rng, anchor):
+        if space is problem.omega_init:
+            raise DesignSpaceError("Empty priority proposal")
+        return _propose(space, rng, anchor)
+
+    monkeypatch.setattr(optimization_engine, "_propose", blocked)
+    recovered, _ = engine.run_stage(problem, state, limits)
+    assert recovered.rejected["EMPTY_OR_INCOMPATIBLE_PROPOSAL"] >= 1
+    assert set(recovered.evaluated_sources) == {"GLOBAL", "NEIGHBORHOOD"}
+    assert recovered.evaluations == 6 and recovered.proposals <= limits.max_proposals
+
+
+def test_external_result_anchors_next_stage_without_resampling_or_recounting(sample_solver, monkeypatch):
+    settings, calls = sample_solver
+    problem = expansion_problem()
+    engine = DGBBaselineEngine(settings)
+    state = engine.start(problem, 308)
+    limits = StageLimits(max_proposals=6, max_evaluations=1)
+    first, _ = engine.run_stage(problem, state, limits)
+    trial = evaluate_candidate(problem, first.candidates[0].candidate.model_copy(update={"D_mm": 107.29}), settings)
+    before = state._rng.getstate()
+    assert engine.import_results(problem, state, (trial,)) == {trial.candidate_id}
+    assert engine.import_results(problem, state, (trial,)) == set()
+    assert state._rng.getstate() == before
+    anchors = []
+
+    def propose(space, rng, anchor):
+        anchors.append(anchor)
+        return trial.candidate
+
+    monkeypatch.setattr(optimization_engine, "_propose", propose)
+    second, _ = engine.run_stage(problem, state, limits)
+    assert anchors[1] == trial.candidate
+    assert second.global_pareto[trial.qualification] == (trial.candidate_id,)
+    assert second.imported == 1 and second.rejected == {"DUPLICATE": 6}
+    assert second.evaluations == second.solver_launches == second.cache_hits == 0
+    assert second.cumulative.evaluations == 1 and second.cumulative.solver_launches == 2
+    assert not second.improved and len(calls) == 4
+
+
+def test_external_import_is_atomic_and_keeps_most_complete_evidence(sample_solver):
+    settings, calls = sample_solver
+    problem = expansion_problem(minimum_life_h=10_000)
+    engine = DGBBaselineEngine(settings)
+    state = engine.start(problem, 308)
+    partial = evaluate_candidate(problem, coarse_sample(problem).candidates[0], settings)
+    complete = evaluate_candidate(problem, partial.candidate, settings, full_evidence=True, prior=partial)
+    with pytest.raises(ValueError, match="different task or route"):
+        engine.import_results(problem, state, (partial, complete.model_copy(update={"task_signature": "wrong"})))
+    with pytest.raises(ValueError, match="physical run settings"):
+        restored = CandidateVerificationResult.model_validate_json(partial.model_dump_json())
+        engine.import_results(problem, state, (restored,))
+    assert not state._history
+    engine.import_results(problem, state, (partial,))
+    engine.import_results(problem, state, (complete, partial))
+    assert list(state._history.values()) == [complete] and len(calls) == 2
+
+
 def test_first_stage_recovers_after_initial_candidate_and_subsequent_duplicates(sample_solver):
     settings, calls = sample_solver
     problem = expansion_problem()
@@ -254,8 +325,11 @@ def test_invalid_result_is_diagnostic_and_stage_continues(sample_solver):
         recommendation_source="Synthetic failure coverage", stage_control=problem.stage_control,
     )
     stages = _run_two(DGBBaselineEngine(settings), problem)
+    engine = DGBBaselineEngine(settings)
+    state = engine.start(problem, 308)
     for stage in stages:
         failed = stage.failure_examples[0]
+        assert not engine.import_results(problem, state, (failed,))
         assert failed.qualification == "CALCULATION_INVALID" and not any(stage.global_pareto.values())
         assert failed.cases[0].process_exit_code == 408
         assert failed.cases[0].run_directory and _violation(failed, {}) is None
@@ -290,17 +364,21 @@ class _SequenceEngine:
         self.evaluate = evaluate
 
     def start(self, problem, seed, *, coarse_results=()):
-        return coarse_results
+        return list(coarse_results)
+
+    def import_results(self, problem, state, results):
+        state.extend(results)
+        return {row.candidate_id for row in results}
 
     def run_stage(self, problem, state, limits):
         result = self.evaluate(problem, self.candidates[len(state)])
-        history = (*state, result)
+        history = [*state, result]
         batch = summarize_stage((result,), stage_id=f"stage-{len(history)}")
         summary = OptimizationStage(
             **batch.model_dump(), proposals=1, evaluations=1, rejected={}, evaluated_sources={"TEST": 1},
             imported=0, cumulative=SearchCounts(stages=len(history), proposals=len(history),
                                                evaluations=len(history), solver_launches=2 * len(history)),
-            global_pareto=pareto_fronts(history), best_objectives={}, improved=False,
+            global_pareto=pareto_fronts(tuple(history)), best_objectives={}, improved=False,
             failure_examples=(), stop_reason="EVALUATION_LIMIT",
         )
         return summary, history
