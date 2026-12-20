@@ -9,7 +9,12 @@ from openai import OpenAIError
 from pydantic import Field, PrivateAttr, StrictInt, ValidationError
 
 from .bearing_design_agent import DesignFeedback
-from .design_space import GeometrySpace, RouteOptimizationProblem, checked_geometry
+from .design_space import (
+    GeometrySpace,
+    RouteOptimizationProblem,
+    checked_geometry,
+    effective_candidate,
+)
 from .design_task import (
     AdjustmentField,
     CandidateParameters,
@@ -216,13 +221,6 @@ def _number(item) -> bool:
             and type(item.get("value")) in (int, float) and isfinite(item["value"]))
 
 
-def _effective_values(problem, candidate) -> dict:
-    shape = checked_geometry(candidate, problem.omega_hard)
-    return dict(d_mm=shape.bore_d_mm, D_mm=shape.outside_d_mm, B_mm=shape.bearing_width_mm,
-                Dw_mm=shape.ball_diameter_mm, Z=shape.ball_count, Dpw_mm=shape.pitch_diameter_mm,
-                fi=shape.fi, fo=shape.fo, free_clearance_um=candidate.free_clearance_um)
-
-
 def _case_fact(candidate, case) -> dict:
     return {"candidate_id": candidate.candidate_id, "evaluation_id": candidate.evaluation_id,
             "geometry": candidate.candidate.model_dump(), "qualification": candidate.qualification,
@@ -341,27 +339,23 @@ def _run_probe(request, problem, settings, sources, known):
         return ProbeResult(**meta, status="REJECTED", reason="A verified baseline candidate is required.")
     try:
         candidate = CandidateParameters.model_validate(base.candidate.model_dump() | request.changes)
-        before, after = (_effective_values(problem, row) for row in (base.candidate, candidate))
+        before = effective_candidate(base.candidate, problem.omega_hard)
+        after = effective_candidate(candidate, problem.omega_hard)
     except ValueError as exc:
         return ProbeResult(**meta, status="REJECTED", reason=str(exc))
-    changes = {k: (before[k], v) for k, v in after.items() if before[k] != v}
+    changes = {key: (old, new) for key, old in before if old != (new := getattr(after, key))}
     if not changes and not request.full_evidence:
         return ProbeResult(**meta, status="REJECTED", reason="No changed effective input or request to complete cases.")
     required = {case.case_id for case in problem.task.operating_cases}
-    prior = None
-    for other in known:
-        if other.geometry_error or _effective_values(problem, other.candidate) != after:
-            continue
-        complete = {c.case_id for c in other.cases if c.state == "EVALUATED"} == required
-        if complete or (not request.full_evidence and other.qualification == "INFEASIBLE"
-                        and all(c.state != "INVALID" for c in other.cases)):
-            status, result = "REUSED", other
-            break
-        if request.full_evidence and other.candidate == candidate:
-            prior = other
+    matches = (row for row in known if not row.geometry_error
+               and effective_candidate(row.candidate, problem.omega_hard) == after)
+    prior = max(matches, key=lambda row: row.evidence_coverage, default=None)
+    if prior and (not request.full_evidence or {c.case_id for c in prior.cases if c.state == "EVALUATED"} == required):
+        status, result = "REUSED", prior
     else:
         status = "EVALUATED"
-        result = evaluate_candidate(problem, candidate, settings, full_evidence=request.full_evidence, prior=prior)
+        result = evaluate_candidate(problem, prior.candidate if prior else candidate, settings,
+                                    full_evidence=request.full_evidence, prior=prior)
     return ProbeResult(**meta, status=status, changes=changes, candidate=result,
                        comparisons=tuple(_comparisons(problem, base, result)))
 

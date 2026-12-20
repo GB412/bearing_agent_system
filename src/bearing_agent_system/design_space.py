@@ -84,6 +84,13 @@ class RouteOptimizationProblem(TaskModel):
         self._task_at_construction = task_json
         return self
 
+    def same_search(self, other: "RouteOptimizationProblem") -> bool:
+        """Route prose can change without changing the search."""
+        return (self.task == other.task and self.route.route_id == other.route.route_id
+                and self.route.discrete_config == other.route.discrete_config
+                and self.route.route_status == other.route.route_status
+                and self.omega_hard == other.omega_hard and self.omega_init == other.omega_init)
+
     def check_consistency(self) -> None:
         if self._task_at_construction is None:
             raise DesignSpaceError("Problem must be validated before use")
@@ -280,6 +287,16 @@ def checked_geometry(candidate: CandidateParameters, space: GeometrySpace) -> De
     return geometry
 
 
+def effective_candidate(candidate: CandidateParameters, space: GeometrySpace) -> CandidateParameters:
+    """Hashable solver input within one route. Keep the original candidate for provenance."""
+    shape = checked_geometry(candidate, space)
+    return CandidateParameters(
+        d_mm=shape.bore_d_mm, D_mm=shape.outside_d_mm, B_mm=shape.bearing_width_mm,
+        Dw_mm=shape.ball_diameter_mm, Z=shape.ball_count, Dpw_mm=shape.pitch_diameter_mm,
+        fi=shape.fi, fo=shape.fo, free_clearance_um=candidate.free_clearance_um,
+    )
+
+
 def _check_bound(space: GeometrySpace, field: GeometryField, value: float) -> None:
     choices = space.discrete_values.get(field)
     if not space.bounds[field].contains(value) or (choices is not None and value not in choices):
@@ -332,17 +349,16 @@ def coarse_sample(problem: RouteOptimizationProblem, *,
         except DesignSpaceError:
             rejected["NO_CONDITIONAL_PROPOSAL"] += 1
             continue
-        identity = tuple(candidate.model_dump().values())
-        if identity in candidates:
-            rejected["DUPLICATE"] += 1
-            continue
         try:
-            checked_geometry(candidate, space)
+            identity = effective_candidate(candidate, space)
         except DGBGeometryError as exc:
             rejected[exc.code] += 1
         except DesignSpaceError:
             rejected["OUTSIDE_EFFECTIVE_DOMAIN"] += 1
         else:
+            if identity in candidates:
+                rejected["DUPLICATE"] += 1
+                continue
             candidates[identity] = candidate
             if len(candidates) == control.sample_count:
                 break

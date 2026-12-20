@@ -200,6 +200,24 @@ def test_normal_probe_reuses_a_known_short_circuited_failure(setup):
     assert report.probe_evaluations == report.solver_launches == report.cache_hits == 0
 
 
+def test_probe_completion_reuses_original_id_and_case_after_input_rounding(setup):
+    base, settings, stage = setup
+    data = base.task.model_dump()
+    data["internal_specs"]["Dpw_mm"].update(lower=74, upper=75, authority="USER_BOUNDED")
+    problem = build_route_problem(DesignTaskBrief.model_validate(data), base.route, omega_llm=base.omega_llm,
+                                  recommendation_source="test", stage_control=base.stage_control)
+    original = evaluate_candidate(problem, stage.candidates[0].candidate, settings)
+    incomplete = original.model_copy(update={"cases": original.cases[:1]})
+    probes = [{"baseline_id": "case-1", "changes": {"Dpw_mm": 74.221},
+               "purpose": "Complete missing case", "full_evidence": True}]
+    model = _Model(lambda data: _analysis("case-1", probes=probes), lambda data: _analysis("probe-1"))
+    report = DiagnosisAgent(model).diagnose(problem, incomplete, settings=settings, max_probes=1)
+    trial = report.probes[0]
+    assert trial.changes == {} and trial.candidate.candidate_id == original.candidate_id
+    assert [c.cache_status for c in trial.candidate.cases] == ["REUSED", "HIT"]
+    assert report.cache_hits == 1
+
+
 def test_only_rejected_probe_needs_no_second_model_call(setup):
     problem, settings, stage = setup
     plan = [{"baseline_id": "case-2", "changes": {"D_mm": 150}, "purpose": "Outside authorization"}]

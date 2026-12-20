@@ -100,8 +100,9 @@ def test_external_result_anchors_next_stage_without_resampling_or_recounting(sam
     first, _ = engine.run_stage(problem, state, limits)
     trial = evaluate_candidate(problem, first.candidates[0].candidate.model_copy(update={"D_mm": 107.29}), settings)
     before = state._rng.getstate()
-    assert engine.import_results(problem, state, (trial,)) == {trial.candidate_id}
-    assert engine.import_results(problem, state, (trial,)) == set()
+    merged = engine.import_results(problem, state, (trial,))
+    assert merged[trial.candidate_id] is trial
+    assert engine.import_results(problem, state, (trial,)) == merged
     assert state._rng.getstate() == before
     anchors = []
 
@@ -262,6 +263,9 @@ def test_import_deduplicates_source_rounded_geometry_and_checks_identity(sample_
     stages = _run_two(engine, problem, coarse=imports)
     assert stages[0].imported == 1 and stages[1].cumulative.evaluations == 2
     assert len(calls) == 8
+    proposals = iter((first, rounded_duplicate))
+    batch = coarse_sample(problem, proposal=lambda *_: next(proposals, rounded_duplicate))
+    assert batch.candidates == (first,) and batch.rejected["DUPLICATE"] == batch.proposals - 1
     ids = {r.candidate_id for s in stages for r in s.candidates}
     assert ids.isdisjoint(r.candidate_id for r in imports)
     changed = route_problem(gearbox_task(), "hybrid")
@@ -329,11 +333,16 @@ def test_invalid_result_is_diagnostic_and_stage_continues(sample_solver):
     state = engine.start(problem, 308)
     for stage in stages:
         failed = stage.failure_examples[0]
-        assert not engine.import_results(problem, state, (failed,))
+        engine.import_results(problem, state, (failed,))
         assert failed.qualification == "CALCULATION_INVALID" and not any(stage.global_pareto.values())
         assert failed.cases[0].process_exit_code == 408
         assert failed.cases[0].run_directory and _violation(failed, {}) is None
         assert stage.solver_launches == 2 and stage.cache_hits == 0
+    for search in (state, engine.start(problem, 308, coarse_results=tuple(s.candidates[0] for s in stages))):
+        repeat, _ = engine.run_stage(problem, search, StageLimits(max_proposals=12, max_evaluations=1))
+        assert repeat.imported == 2 and repeat.rejected == {"DUPLICATE": 12}
+        assert repeat.evaluations == repeat.solver_launches == repeat.cache_hits == 0
+        assert not any(repeat.global_pareto.values())
 
 
 def test_conditioned_proposals_when_internal_ranges_omitted():
@@ -368,7 +377,7 @@ class _SequenceEngine:
 
     def import_results(self, problem, state, results):
         state.extend(results)
-        return {row.candidate_id for row in results}
+        return {row.candidate_id: row for row in state}
 
     def run_stage(self, problem, state, limits):
         result = self.evaluate(problem, self.candidates[len(state)])

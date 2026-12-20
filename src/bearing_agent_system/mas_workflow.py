@@ -20,8 +20,9 @@ from .design_space import (
     approve_soft_bound,
     build_route_problem,
     checked_geometry,
+    effective_candidate,
 )
-from .design_task import Authority, DesignTaskBrief, Interval
+from .design_task import Authority, DesignTaskBrief, Interval, RouteConfig
 from .diagnosis_agent import DiagnosisReport
 from .engineering_evaluation import (
     CandidateVerificationResult,
@@ -29,6 +30,8 @@ from .engineering_evaluation import (
     calculation_issues,
     constraint_summary,
     evaluate_candidate,
+    merge_evaluations,
+    objective_extrema,
     pareto_fronts,
     pareto_representatives,
     summarize_stage,
@@ -51,7 +54,6 @@ class RouteRun:
     diagnosis: DiagnosisReport | None = None
     diagnosis_id: int | None = None
     revision_origin: dict | None = None
-    search_imports: set[str] = field(default_factory=set)
     search_evaluated: set[str] = field(default_factory=set)
 
 
@@ -81,12 +83,6 @@ class _GraphState(TypedDict):
     session: _Session
 
 
-def _same_problem(old, new):
-    return (old.task == new.task and old.route.route_id == new.route.route_id
-            and old.route.discrete_config == new.route.discrete_config and old.route.route_status == new.route.route_status
-            and old.omega_hard == new.omega_hard and old.omega_init == new.omega_init)
-
-
 def _physical_cases(task):
     return tuple(case.model_dump(exclude={"basis", "field_basis", "duty_weight"}) for case in task.operating_cases)
 
@@ -97,8 +93,6 @@ def _same_physical_problem(old, new):
 
 
 def _can_regrade(old, new):
-    if not _same_physical_problem(old, new):
-        return False
     a, b = old.task, new.task
     if a.internal_specs != b.internal_specs or a.route_choices != b.route_choices:
         return False
@@ -118,26 +112,9 @@ def _eligible(row, problem, settings):
     return True
 
 
-def _remember(route, rows, *, optimizer=None):
-    changed = []
-    for row in rows:
-        if not _eligible(row, route.problem, route.settings):
-            continue
-        previous = route.evaluations.get(row.candidate_id)
-        if previous is None or row.evidence_coverage > previous.evidence_coverage:
-            route.evaluations[row.candidate_id] = row
-            changed.append(row)
-    if optimizer is not None and route.optimizer_state is not None and changed:
-        route.search_imports.update(optimizer.import_results(route.problem, route.optimizer_state, tuple(changed)))
-
-
 def _changed_fields(old, new):
-    fields = {name for name in old.omega_init.bounds
-              if (old.omega_init.bounds[name], old.omega_init.discrete_values.get(name))
-              != (new.omega_init.bounds[name], new.omega_init.discrete_values.get(name))}
-    fields.update(name for name, value in old.route.discrete_config.model_dump().items()
-                  if getattr(new.route.discrete_config, name) != value)
-    return fields
+    fields = (*old.omega_init.bounds, *RouteConfig.model_fields)
+    return {name for name in fields if _setting(old, name) != _setting(new, name)}
 
 
 def _setting(problem, name):
@@ -152,12 +129,18 @@ def _problem_ref(problem):
 
 
 def _front_order(route):
-    rows = route.evaluations
+    rows = route.evaluations.copy()
     front = pareto_fronts(tuple(rows.values()))
-    yield from ((0, rows[key]) for ids in front.values() for key in ids)
-    yield from ((1, row) for row in rows.values() if row.qualification in front)
+    for ids in front.values():
+        for cid in ids:
+            yield 0, rows.pop(cid)
+    for cid in tuple(rows):
+        if rows[cid].qualification in front:
+            yield 1, rows.pop(cid)
     if route.stage:
-        yield from ((2, rows[row.candidate_id]) for row in route.stage.failure_examples if row.candidate_id in rows)
+        for row in route.stage.failure_examples:
+            if row.candidate_id in rows:
+                yield 2, rows.pop(row.candidate_id)
     yield from ((2, row) for row in rows.values())
 
 
@@ -321,37 +304,50 @@ class MASWorkflow:
             s.ready = False
             s.notices.append(f"新条件未通过校验，暂停求解。{exc}")
 
+    def _remember(self, route, rows):
+        if not rows:
+            return
+        if route.optimizer_state is not None:
+            route.evaluations = self.optimizer.import_results(route.problem, route.optimizer_state, rows)
+        else:
+            unique = {}
+            merge_evaluations(route.problem, route.settings, unique, (*route.evaluations.values(), *rows))
+            route.evaluations = {row.candidate_id: row for row in unique.values()}
+
     def _install(self, problems, coarse, lead):
         s = self.session
+        task_id = brief_identity(s.brief)
         for problem in problems.values():
             problem.check_consistency()
-            if problem.task.task_id != brief_identity(s.brief):
+            if problem.task.task_id != task_id:
                 raise ValueError("The route problem does not belong to the active requirement")
         routes, regraded, waiting = {}, [], {}
         original_count = 0
         for key, problem in problems.items():
             old = s.routes.get(key) or s.previous_task_routes.get(key)
-            if old and old.settings == s.settings and _same_problem(old.problem, problem):
+            if old and old.settings == s.settings and old.problem.same_search(problem):
                 routes[key] = old
-                _remember(old, coarse.get(key, ()), optimizer=self.optimizer)
+                self._remember(old, coarse.get(key, ()))
                 self._event(event="route_retained", route=key)
                 continue
             route = RouteRun(problem, s.settings)
-            _remember(route, coarse.get(key, ()))
-            if old and old.settings == s.settings:
-                if _same_physical_problem(old.problem, problem) and old.problem.task == problem.task:
-                    _remember(route, old.evaluations.values())
+            self._remember(route, coarse.get(key, ()))
+            if old and old.settings == s.settings and _same_physical_problem(old.problem, problem):
+                if old.problem.task == problem.task:
+                    self._remember(route, old.evaluations.values())
                 elif _can_regrade(old.problem, problem):
                     original_count += len(old.evaluations)
-                    geometries = {row.candidate.model_dump_json() for row in route.evaluations.values()}
+                    geometries = {effective_candidate(row.candidate, problem.omega_hard)
+                                  for row in route.evaluations.values()}
                     candidates = []
                     for rank, row in _front_order(old):
-                        geometry = row.candidate.model_dump_json()
-                        if geometry in geometries or not _eligible(row, old.problem, old.settings):
+                        if not _eligible(row, old.problem, old.settings):
                             continue
                         try:
-                            checked_geometry(row.candidate, problem.omega_hard)
+                            geometry = effective_candidate(row.candidate, problem.omega_hard)
                         except ValueError:
+                            continue
+                        if geometry in geometries:
                             continue
                         candidates.append((rank, route, row.candidate))
                         geometries.add(geometry)
@@ -364,7 +360,7 @@ class MASWorkflow:
         for _, route, candidate in islice(ordered, self.limits.max_evaluations):
             result = evaluate_candidate(route.problem, candidate, s.settings)
             regraded.append(result)
-            _remember(route, (result,))
+            route.evaluations[result.candidate_id] = result
         for key, route in routes.items():
             if route is not s.routes.get(key):
                 self._event(event="route_prepared", route=key, reusable=len(route.evaluations),
@@ -530,15 +526,13 @@ class MASWorkflow:
         problem_ref = _problem_ref(route.problem)
         self._event(event="search_started", route=key, problem_ref=problem_ref)
         if route.optimizer_state is None:
-            route.optimizer_state = self.optimizer.start(route.problem, self.control.seed + 10007)
-            if route.evaluations:
-                route.search_imports = self.optimizer.import_results(
-                    route.problem, route.optimizer_state, tuple(route.evaluations.values())
-                )
+            route.optimizer_state = self.optimizer.start(
+                route.problem, self.control.seed + 10007, coarse_results=tuple(route.evaluations.values())
+            )
         stage, route.optimizer_state = self.optimizer.run_stage(route.problem, route.optimizer_state, self.limits)
         route.stage = stage
         route.search_evaluated.update(row.candidate_id for row in stage.candidates)
-        _remember(route, stage.candidates)
+        route.evaluations.update((row.candidate_id, row) for row in stage.candidates)
         self._event(event="search_completed", route=key, stage_id=stage.stage_id, proposals=stage.proposals,
                     evaluations=stage.evaluations, solver_launches=stage.solver_launches,
                     cache_hits=stage.cache_hits, improved=stage.improved, rejected=stage.rejected,
@@ -566,16 +560,14 @@ class MASWorkflow:
                                          focus=decision.reason, history=history, max_probes=self.max_probes)
         route.diagnosis = report
         route.diagnosis_id = diag_id
-        _remember(route, (item.candidate for item in report.probes if item.candidate is not None),
-                  optimizer=self.optimizer)
+        self._remember(route, tuple(p.candidate for p in report.probes if p.status == "EVALUATED" and p.candidate))
         probes = []
         for item in report.probes:
             cid = item.candidate.candidate_id if item.candidate else None
             probes.append(dict(item.model_dump(mode="json", exclude={"candidate"}), candidate_id=cid,
                                baseline_candidate_id=report.facts.get(item.baseline_id, {}).get("candidate_id"),
                                qualification=item.candidate.qualification if item.candidate else None,
-                               portfolio_only=bool(cid and cid in route.evaluations and
-                                                   cid not in route.search_imports | route.search_evaluated)))
+                               portfolio_only=cid in route.evaluations and route.optimizer_state is None))
         self._event(event="diagnosis_completed", route=route.problem.route.route_id, status=report.status,
                     diagnosis_id=diag_id, focus=decision.reason, trials=probes,
                     suggestions=[item.model_dump(mode="json") for item in report.suggestions],
@@ -676,7 +668,8 @@ class MASWorkflow:
                 if probe.candidate is not None:
                     cid = probe.candidate.candidate_id
                     membership = ("STAGE_EVALUATED" if cid in route.search_evaluated else
-                                  "SEARCH_IMPORTED" if cid in route.search_imports else "PORTFOLIO_ONLY")
+                                  "SEARCH_IMPORTED" if route.optimizer_state is not None and cid in route.evaluations
+                                  else "PORTFOLIO_ONLY")
                     trials.append({"candidate_id": cid, "search_membership": membership, "changes": probe.changes,
                                    "qualification": probe.candidate.qualification,
                                    "comparisons": list(probe.comparisons),
@@ -758,13 +751,11 @@ class MASWorkflow:
             if cases:
                 invalid.append({"candidate_id": row.candidate_id, "route": row.route_id, "cases": cases})
         extrema = {}
-        for group, ids in front.items():
-            if ids:
-                terms = rows[ids[0]].objectives
-                extrema[group] = [{**term.objective.model_dump(mode="json", exclude={"preference_source"}),
-                                   "unit": term.unit, "value": (min if term.objective.direction == "MIN" else max)(
-                                       rows[cid].objectives[index].value for cid in ids)}
-                                  for index, term in enumerate(terms)]
+        for group, values in objective_extrema(rows, front).items():
+            terms = rows[front[group][0]].objectives
+            extrema[group] = [{**term.objective.model_dump(mode="json", exclude={"preference_source"}),
+                               "unit": term.unit, "value": value}
+                              for term, value in zip(terms, values, strict=True)]
         return {"brief": s.brief.model_dump(mode="json"), "ready": s.ready, "active_route": s.active_route,
                 "requirement_blockers": s.requirement_blockers,
                 "pending": s.pending.text if s.pending else None, "terminal": s.terminal,

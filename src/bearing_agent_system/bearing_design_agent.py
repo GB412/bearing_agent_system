@@ -293,14 +293,8 @@ class BearingDesignAgent:
         return schema.model_validate_json(response.content)
 
     def _screen(self, problem, settings, oils, previous=None):
-        if previous and previous._settings == settings and (
-            task_signature(previous.problem.task) == task_signature(problem.task)
-            and previous.problem.route.route_id == problem.route.route_id
-            and previous.problem.route.discrete_config == problem.route.discrete_config
-            and previous.problem.stage_control == problem.stage_control
-            and previous.problem.omega_hard == problem.omega_hard
-            and previous.problem.omega_init == problem.omega_init
-        ):
+        if (previous and previous._settings == settings and previous.problem.same_search(problem)
+                and previous.problem.stage_control == problem.stage_control):
             return previous.model_copy(update={"problem": problem})
         batch = coarse_sample(problem, proposal=propose_dgb_geometry)
         evidence = evaluate_samples(problem, batch, settings, stage_id=f"coarse-{problem.route.route_id}")
@@ -367,7 +361,7 @@ class BearingDesignAgent:
 
         screens = []
         treatments = previous.preference_treatments if retained_task else choice.preference_treatments
-        configs = {row.problem.route.discrete_config.model_dump_json(): id for id, row in prior_by_id.items()}
+        configs = {row.problem.route.discrete_config: key for key, row in prior_by_id.items()}
         seen_routes = set()
         for draft in choice.routes:
             try:
@@ -375,8 +369,7 @@ class BearingDesignAgent:
                     raise DesignInputError("Duplicate route identifier")
                 seen_routes.add(draft.route_id)
                 config = route_config(task, draft, oils)
-                signature = config.model_dump_json()
-                if signature in configs and configs[signature] != draft.route_id:
+                if config in configs and configs[config] != draft.route_id:
                     raise DesignInputError("Same effective route configuration already proposed")
                 basis = "; ".join(f"{field}: {reason}" for field, reason in draft.configuration_basis.items())
                 route = TechnicalRoute(route_id=draft.route_id, discrete_config=config,
@@ -387,7 +380,7 @@ class BearingDesignAgent:
                     stage_control=stage_control,
                 )
                 screened = self._screen(problem, settings, oils, prior_by_id.get(draft.route_id))
-                configs[signature] = draft.route_id
+                configs[config] = draft.route_id
                 screens.append(screened)
             except (OSError, ValueError) as exc:
                 rejected[draft.route_id] = str(exc)

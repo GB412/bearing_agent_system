@@ -16,6 +16,7 @@ from .design_space import (
     RouteOptimizationProblem,
     SampleBatch,
     checked_geometry,
+    effective_candidate,
 )
 from .design_task import (
     CANDIDATE_FIELDS,
@@ -264,6 +265,18 @@ def verify_candidate_evidence(candidate: CandidateVerificationResult, problem: R
         raise ValueError("Candidate evidence lacks matching in-process physical run settings")
 
 
+def merge_evaluations(problem, settings, history, rows):
+    """Validate before updating one route. Failed solves also count as tried inputs."""
+    updates = {}
+    for row in rows:
+        verify_candidate_evidence(row, problem, settings)
+        key = effective_candidate(row.candidate, problem.omega_hard)
+        previous = updates.get(key) or history.get(key)
+        if previous is None or row.evidence_coverage > previous.evidence_coverage:
+            updates[key] = row
+    history.update(updates)
+
+
 def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidateParameters,
                        settings: PhysicalRunSettings, *,
                        full_evidence: bool = False,
@@ -377,6 +390,14 @@ def pareto_fronts(results: tuple[CandidateVerificationResult, ...]) -> dict[str,
             )
         )
     return fronts
+
+
+def objective_extrema(rows, fronts) -> dict[str, tuple[float, ...]]:
+    """Best value on each axis, potentially from different candidates."""
+    return {group: tuple(
+        (min if term.objective.direction == "MIN" else max)(rows[cid].objectives[i].value for cid in ids)
+        for i, term in enumerate(rows[ids[0]].objectives)
+    ) for group, ids in fronts.items() if ids}
 
 
 def pareto_representatives(results, fronts):

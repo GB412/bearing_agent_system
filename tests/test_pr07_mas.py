@@ -238,6 +238,21 @@ def test_trial_joins_final_pareto_without_restarting_engine(case):
     assert sum(row.get("cache_hits", 0) for row in report["trace"]) == 6
 
 
+def test_route_keeps_only_the_best_record_for_each_effective_input(case):
+    make, _, settings = case
+    workflow = make(_Decider())
+    route = workflow.session.routes["a"]
+    workflow._search(route)
+    base = route.stage.candidates[0].candidate
+    first = evaluate_candidate(route.problem, base.model_copy(update={"D_mm": 108.0}), settings)
+    alias = evaluate_candidate(route.problem, base.model_copy(update={"D_mm": 108.001}), settings)
+    workflow._remember(route, (first.model_copy(update={"cases": first.cases[:1]}),))
+    workflow._remember(route, (alias,))
+    assert first.candidate_id not in route.evaluations
+    assert route.evaluations[alias.candidate_id] is alias
+    assert len(route.evaluations) == len(route.optimizer_state._history) == 2
+
+
 def test_numerical_setting_change_starts_without_old_evaluation(case):
     make, _, settings = case
     workflow = make(_Decider())

@@ -807,7 +807,7 @@ class RequirementAgent:
                               "application", "case_note", "preference")}
         messages = [{"role": "system", "content": _SYSTEM + "\n" + _MODE_PROMPTS[self.mode]
                      + "\n程序状态：" + json.dumps(context, ensure_ascii=False)},
-                    *self._history[-8:], {"role": "user", "content": message}]
+                    *self._history, {"role": "user", "content": message}]
         usage = {}
         try:
             response = self.model.invoke(messages)
@@ -837,7 +837,7 @@ class RequirementAgent:
         requested_resolutions = set(draft.resolve_conflicts) if resolution_supported else set()
         external_soft = external_question is not None and external_question.permission_range is not None
         external_target = external_question.target if external_soft else None
-        withdrawal = bool(external_question and resolution_supported and draft.clarification_withdrawn)
+        withdrawal = external_question is not None and choice_withdrawal
         if external_soft and withdrawal:
             requested_resolutions.clear()
 
@@ -922,9 +922,10 @@ class RequirementAgent:
                 withdrawing_choice = bool(choice_withdrawal and self._clarification
                                           and target in self._clarification.targets)
                 next_brief = _apply(updated, edit, source, question, withdrawal=withdrawing_choice)
-                if next_brief != updated:
+                changed_edit = next_brief != updated
+                if changed_edit:
                     changed_fields.append(edit.field)
-                if next_brief != updated or edit.operation == "replace":
+                if changed_edit or edit.operation == "replace":
                     accepted.append(target)
                 updated = next_brief
             except ValueError as exc:
@@ -955,7 +956,7 @@ class RequirementAgent:
         else:
             changed = ()
         pending = self._clarification
-        if pending and withdrawal and external_soft and not any(t == external_target for t in failed):
+        if pending and withdrawal and external_soft and external_target not in failed:
             remaining = tuple(t for t in pending.targets if t != external_target)
             if remaining != pending.targets:
                 pending = _failed_change(remaining, pending.quote) if remaining else None
@@ -1010,7 +1011,7 @@ class RequirementAgent:
             if external_soft:
                 if external_target in accepted and external_target.field in changed and external_target not in failed:
                     external_resolution = "ACCEPTED"
-                elif withdrawal and not any(t == external_target for t in failed):
+                elif withdrawal and external_target not in failed:
                     external_resolution = "DECLINED"
             elif withdrawal and not rejected:
                 external_resolution = "DECLINED"
