@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
-from math import fsum, isclose, isfinite
+from math import isfinite
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +17,7 @@ from .design_space import (
     SampleBatch,
     checked_geometry,
     effective_candidate,
+    search_layout_error,
 )
 from .design_task import (
     CANDIDATE_FIELDS,
@@ -39,7 +40,6 @@ from .robas_solver import SolverProbeError
 Qualification = Literal["FULLY_VERIFIED_FEASIBLE", "CONDITIONALLY_FEASIBLE",
                         "INFEASIBLE", "UNVERIFIED", "CALCULATION_INVALID", "OBJECTIVES_UNAVAILABLE"]
 CheckState = Literal["PASS", "FAIL", "UNVERIFIED"]
-_CHECK_PRIORITY = {"PASS": 0, "UNVERIFIED": 1, "FAIL": 2}
 
 
 @dataclass(frozen=True)
@@ -89,7 +89,7 @@ class CandidateVerificationResult(TaskModel):
     route_id: str
     task_signature: str
     candidate: CandidateParameters
-    cases: tuple[CaseEvaluation, ...]
+    cases: tuple[CaseEvaluation]
     check_states: dict[str, CheckState]
     qualification: Qualification
     engineering_feasibility: Literal["TASK_CONSTRAINTS_VERIFIED", "FAILED", "UNVERIFIED"]
@@ -104,12 +104,10 @@ class CandidateVerificationResult(TaskModel):
         return self._run_settings
 
     @property
-    def evidence_coverage(self) -> tuple[int, bool, int, int]:
-        """Prefer more complete case evidence for the same input."""
-        return (sum(case.state == "EVALUATED" for case in self.cases),
-                self.objectives_complete,
-                sum(check.state != "UNVERIFIED" for case in self.cases for check in case.checks),
-                sum(case.state != "SKIPPED" for case in self.cases))
+    def evidence_coverage(self) -> tuple[bool, bool, int, bool]:
+        case, = self.cases
+        return (case.state == "EVALUATED", self.objectives_complete,
+                sum(check.state != "UNVERIFIED" for check in case.checks), case.state != "SKIPPED")
 
 
 class StageEvaluationSummary(TaskModel):
@@ -174,30 +172,11 @@ def _checks(specs: tuple[ConstraintSpec, ...], metrics: dict[str, MetricEvidence
     return tuple(result)
 
 
-def _objective(term: ObjectiveTerm, cases: tuple[CaseEvaluation, ...],
-               operating_cases: tuple[LoadCase, ...]) -> ObjectiveValue:
-    if term.case_aggregation == "TIME_WEIGHTED" and term.metric != "power_loss_w":
-        return ObjectiveValue(objective=term, reason="Time-weighting is defined only for power")
-    selected = [case for case in cases if term.target_case_id in (None, case.case_id)]
-    evidence = [case.metrics.get(term.metric) for case in selected]
-    if not evidence or any(obs is None or not _usable(obs, term.scope) for obs in evidence):
-        return ObjectiveValue(objective=term, reason="Required comparable evidence is unavailable")
-    units = {obs.unit for obs in evidence}
-    if len(units) != 1:
-        return ObjectiveValue(objective=term, reason="Inconsistent metric units")
-    values = [obs.value for obs in evidence]
-    if term.case_aggregation == "TARGET_CASE":
-        value = values[0]
-    elif term.case_aggregation == "WORST_CASE":
-        value = max(values) if term.direction == "MIN" else min(values)
-    else:
-        weights = [case.duty_weight for case in operating_cases]
-        if any(weight is None for weight in weights) or not isclose(fsum(weights), 1.0, abs_tol=1e-9):
-            return ObjectiveValue(objective=term, reason="Time weights must be present and sum to 1")
-        value = fsum(v * weight for v, weight in zip(values, weights, strict=True))
-    if not isfinite(value):
-        return ObjectiveValue(objective=term, reason="Aggregated result is non-finite")
-    return ObjectiveValue(objective=term, value=value, unit=units.pop())
+def _objective(term: ObjectiveTerm, case: CaseEvaluation) -> ObjectiveValue:
+    obs = case.metrics.get(term.metric)
+    if obs is None or not _usable(obs, term.scope):
+        return ObjectiveValue(objective=term, reason="Required evidence is unavailable")
+    return ObjectiveValue(objective=term, value=obs.value, unit=obs.unit)
 
 
 def _run_case(problem: RouteOptimizationProblem, candidate: CandidateParameters, case: LoadCase,
@@ -252,9 +231,9 @@ def candidate_identity(route: TechnicalRoute, candidate: CandidateParameters) ->
 
 
 def verify_candidate_evidence(candidate: CandidateVerificationResult, problem: RouteOptimizationProblem,
-                              settings: PhysicalRunSettings) -> None:
+                              settings: PhysicalRunSettings, *, signature: str | None = None) -> None:
     """Check identity and in-process provenance before sharing an evaluation."""
-    signature = task_signature(problem.task)
+    signature = signature or task_signature(problem.task)
     if (candidate.task_signature != signature or candidate.route_id != problem.route.route_id
             or candidate.candidate_id != candidate_identity(problem.route, candidate.candidate)
             or candidate.evaluation_id != _signature({"candidate_id": candidate.candidate_id,
@@ -267,9 +246,10 @@ def verify_candidate_evidence(candidate: CandidateVerificationResult, problem: R
 
 def merge_evaluations(problem, settings, history, rows):
     """Validate before updating one route. Failed solves also count as tried inputs."""
+    signature = task_signature(problem.task)
     updates = {}
     for row in rows:
-        verify_candidate_evidence(row, problem, settings)
+        verify_candidate_evidence(row, problem, settings, signature=signature)
         key = effective_candidate(row.candidate, problem.omega_hard)
         previous = updates.get(key) or history.get(key)
         if previous is None or row.evidence_coverage > previous.evidence_coverage:
@@ -278,56 +258,37 @@ def merge_evaluations(problem, settings, history, rows):
 
 
 def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidateParameters,
-                       settings: PhysicalRunSettings, *,
-                       full_evidence: bool = False,
-                       prior: CandidateVerificationResult | None = None) -> CandidateVerificationResult:
+                       settings: PhysicalRunSettings) -> CandidateVerificationResult:
     """Evaluate a candidate. Research thresholds never certify physical performance."""
-    problem.check_consistency()
     task = problem.task
     requirements = task.performance_requirements
     route = problem.route
     candidate_id = candidate_identity(route, candidate)
-    prior_cases = {}
-    if prior is not None:
-        verify_candidate_evidence(prior, problem, settings)
-        if not full_evidence or prior.candidate_id != candidate_id or prior.geometry_error:
-            raise ValueError("Case completion requires the same candidate with valid geometry")
-        prior_cases = {c.case_id: c for c in prior.cases if c.state == "EVALUATED"}
     signature = task_signature(task)
     evaluation_id = _signature({"candidate_id": candidate_id, "task_signature": signature})
     try:
         geometry = checked_geometry(candidate, problem.omega_hard)
     except (DGBGeometryError, DesignSpaceError) as exc:
-        base_metrics, geometry_error = {}, str(exc)
+        base_metrics = {}
+        geometry_error = stop_reason = str(exc)
     else:
         base_metrics, geometry_error = geometry_metrics(geometry), None
+        exclusion = search_layout_error(geometry)
+        stop_reason = str(exclusion) if exclusion else None
 
-    cases = []
-    stop_reason = geometry_error
-    for case in task.operating_cases:
-        specs = tuple(spec for spec in requirements.constraints if spec.applicable_cases == "ALL_CASES"
-                      or case.case_id in spec.applicable_cases)
-        prechecks = _checks(specs, base_metrics)
-        if stop_reason is not None:
-            result = CaseEvaluation(case_id=case.case_id, state="SKIPPED", reason=stop_reason,
-                                    checks=_checks(specs, {}, stop_reason), metrics={})
-        elif case.case_id in prior_cases:
-            # Retain solver provenance, but do not charge the original launch or cache lookup twice.
-            result = prior_cases[case.case_id].model_copy(update={"solver_launched": False, "cache_status": "REUSED"})
-        elif not full_evidence and any(check.state == "FAIL" for check in prechecks):
-            result = CaseEvaluation(case_id=case.case_id, state="SKIPPED", metrics=base_metrics,
-                                    checks=prechecks, reason="Failed a geometric threshold")
-        else:
-            result = _run_case(problem, candidate, case, specs, base_metrics, settings)
-        cases.append(result)
-        if not full_evidence and any(check.state == "FAIL" for check in result.checks):
-            stop_reason = f"Short-circuited after a failed constraint in {case.case_id}"
-
-    checks = tuple(check for case in cases for check in case.checks)
-    check_states = {}
-    for check in checks:
-        previous = check_states.get(check.constraint_id, "PASS")
-        check_states[check.constraint_id] = max(previous, check.state, key=_CHECK_PRIORITY.__getitem__)
+    case, = task.operating_cases
+    specs = requirements.constraints
+    prechecks = _checks(specs, base_metrics, stop_reason)
+    if stop_reason is not None:
+        result = CaseEvaluation(case_id=case.case_id, state="SKIPPED", reason=stop_reason,
+                                checks=prechecks, metrics={})
+    elif any(check.state == "FAIL" for check in prechecks):
+        result = CaseEvaluation(case_id=case.case_id, state="SKIPPED", metrics=base_metrics,
+                                checks=prechecks, reason="Failed a geometric threshold")
+    else:
+        result = _run_case(problem, candidate, case, specs, base_metrics, settings)
+    checks = result.checks
+    check_states = {check.constraint_id: check.state for check in checks}
     engineering = tuple(check for check in checks if check.scope == "ENGINEERING")
     if geometry_error or any(check.state == "FAIL" for check in engineering):
         engineering_feasibility = "FAILED"
@@ -338,27 +299,23 @@ def evaluate_candidate(problem: RouteOptimizationProblem, candidate: CandidatePa
     else:
         engineering_feasibility = "UNVERIFIED"
 
-    case_results = tuple(cases)
-    objectives = tuple(_objective(term, case_results, task.operating_cases)
-                       for term in requirements.objectives)
+    objectives = tuple(_objective(term, result) for term in requirements.objectives)
     objectives_complete = bool(objectives) and all(obj.value is not None for obj in objectives)
     if geometry_error or "FAIL" in check_states.values():
         qualification = "INFEASIBLE"
-    elif any(case.state == "INVALID" for case in cases):
+    elif result.state == "INVALID":
         qualification = "CALCULATION_INVALID"
-    elif not any(case.state == "EVALUATED" for case in cases):
+    elif result.state != "EVALUATED":
         qualification = "UNVERIFIED"
     elif not objectives_complete:
         qualification = "OBJECTIVES_UNAVAILABLE"
-    elif all(case.state == "EVALUATED" for case in cases) and all(
-        check.state == "PASS" for check in checks
-    ):
+    elif all(check.state == "PASS" for check in checks):
         qualification = "FULLY_VERIFIED_FEASIBLE"
     else:
         qualification = "CONDITIONALLY_FEASIBLE"
     result = CandidateVerificationResult(
         candidate_id=candidate_id, evaluation_id=evaluation_id, route_id=route.route_id,
-        task_signature=signature, candidate=candidate, cases=case_results,
+        task_signature=signature, candidate=candidate, cases=(result,),
         check_states=check_states, qualification=qualification,
         engineering_feasibility=engineering_feasibility, geometry_error=geometry_error,
         objectives=objectives, objectives_complete=objectives_complete,
@@ -427,28 +384,25 @@ def pareto_representatives(results, fronts):
 
 
 def constraint_summary(task: DesignTaskBrief, results) -> dict:
-    """Count each candidate once. Rank observed failures only with complete case coverage."""
+    """Count each candidate once. Rank only measured violations."""
     rows = {r.candidate_id: r for r in results}
     summary = {}
     for spec in task.performance_requirements.constraints:
         key = spec.constraint_id
-        required = {case.case_id for case in task.operating_cases
-                    if spec.applicable_cases == "ALL_CASES" or case.case_id in spec.applicable_cases}
         counts = Counter(row.check_states.get(key, "UNVERIFIED") for row in rows.values())
         nearest = None
         for row in rows.values():
             if row.check_states.get(key) != "FAIL" or row.geometry_error:
                 continue
-            readings = {case.case_id: check.observed for case in row.cases if case.state == "EVALUATED"
-                        for check in case.checks if check.constraint_id == key and check.state != "UNVERIFIED"
-                        and check.observed is not None}
-            if not required or readings.keys() != required:
+            case, = row.cases
+            if case.state != "EVALUATED":
                 continue
-            worst = (min if spec.operator == ">=" else max)(readings, key=readings.get)
-            observed = readings[worst]
+            observed = next((c.observed for c in case.checks if c.constraint_id == key and c.state == "FAIL"), None)
+            if observed is None:
+                continue
             gap = observed - spec.threshold if spec.operator == "<=" else spec.threshold - observed
             if isfinite(gap) and gap > 0 and (nearest is None or gap < nearest["excess"]):
-                nearest = dict(candidate_id=row.candidate_id, case_id=worst, observed=observed, excess=gap)
+                nearest = dict(candidate_id=row.candidate_id, case_id=case.case_id, observed=observed, excess=gap)
         summary[key] = dict(metric=spec.metric, unit=spec.unit, operator=spec.operator, limit=spec.threshold,
                             decided=counts["PASS"] + counts["FAIL"], failed=counts["FAIL"],
                             unknown=counts["UNVERIFIED"], nearest_failure=nearest)
@@ -473,6 +427,24 @@ def summarize_stage(results: tuple[CandidateVerificationResult, ...], *,
                                    if check.state == "FAIL")),
         calculation_issues=calculation_issues(results),
     )
+
+
+def case_checks(row: CandidateVerificationResult, task: DesignTaskBrief) -> list[dict]:
+    """Flatten per-case constraint checks with threshold gaps for reporting and UI."""
+    specs = {spec.constraint_id: spec for spec in task.performance_requirements.constraints}
+    result = []
+    for case in row.cases:
+        for check in case.checks:
+            spec = specs[check.constraint_id]
+            excess = None
+            if check.state == "FAIL" and check.observed is not None:
+                excess = (check.observed - spec.threshold if spec.operator == "<="
+                          else spec.threshold - check.observed)
+            result.append({"case": case.case_id, "constraint": spec.constraint_id, "metric": spec.metric,
+                           "observed": check.observed, "limit": spec.threshold, "operator": spec.operator,
+                           "unit": spec.unit, "state": check.state, "scope": check.scope,
+                           "excess": excess, "reason": check.reason})
+    return result
 
 
 def evaluate_samples(problem: RouteOptimizationProblem, batch: SampleBatch,

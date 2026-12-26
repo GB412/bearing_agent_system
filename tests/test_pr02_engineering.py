@@ -66,11 +66,11 @@ def test_space_preserves_soft_limit_and_authorized_expansion():
         DesignTaskBrief.model_validate(data)
 
 
-def test_permissions_and_operating_ranges_are_independent():
+def test_single_operating_point_and_permissions():
     task = gearbox_task()
     data = task.model_dump(mode="json")
-    data["operating_cases"][1]["inner_speed_rpm"] = 5100
-    with pytest.raises(ValidationError, match="outside the declared inner_speed_rpm"):
+    data["operating_cases"].append(data["operating_cases"][0] | {"case_id": "second"})
+    with pytest.raises(ValidationError, match="operating_cases"):
         DesignTaskBrief.model_validate(data)
     data = task.model_dump(mode="json")
     data["route_choices"]["ball_material_id"].update(
@@ -103,23 +103,44 @@ def test_integer_domain_rounded_locks_and_geometry_fallback():
     data = problem.task.model_dump(mode="json")
     data["internal_specs"]["Dpw_mm"].update(lower=70, upper=82, authority="USER_BOUNDED")
     data["internal_specs"]["Dw_mm"]["authority"] = "USER_BOUNDED"
-    data["internal_specs"]["fi"].update(upper=0.95, authority="USER_BOUNDED")
+    data["internal_specs"]["fi"]["authority"] = "USER_BOUNDED"
     data["internal_specs"]["fo"]["authority"] = "USER_BOUNDED"
     wide = route_problem(DesignTaskBrief.model_validate(data), "all-steel")
     obstructed = _rebuild(wide, omega_llm={
-        "Dpw_mm": Interval(lower=74, upper=74), "fi": Interval(lower=0.9, upper=0.9),
+        "Dpw_mm": Interval(lower=76.5, upper=76.5), "Dw_mm": Interval(lower=22.5, upper=22.5),
     })
     batch = coarse_sample(obstructed)
     assert batch.space_used == "OMEGA_HARD" and batch.candidates
     assert batch == coarse_sample(obstructed)
     with pytest.raises(DGBGeometryError):
-        checked_geometry(batch.candidates[0].model_copy(update={"Dpw_mm": 74, "fi": 0.9}),
+        checked_geometry(batch.candidates[0].model_copy(update={"Dpw_mm": 76.5, "Dw_mm": 22.5}),
                          wide.omega_hard)
 
 
-def _geometry(outside, width, ball, pitch, *, bore=50.0, count=6, fi=0.52, fo=0.52):
+def _geometry(outside, width, ball, pitch, *, bore=50.0, count=6, fi=0.52, fo=0.52, free=0):
     return CandidateParameters(d_mm=bore, D_mm=outside, B_mm=width, Dw_mm=ball, Dpw_mm=pitch,
-                               Z=count, fi=fi, fo=fo, free_clearance_um=0)
+                               Z=count, fi=fi, fo=fo, free_clearance_um=free)
+
+
+@pytest.mark.parametrize(("field", "lo", "hi"), [("fi", 0.505, 0.520), ("fo", 0.515, 0.530)])
+def test_curvature_respects_authority_and_clips_only_the_recommendation(field, lo, hi):
+    data = gearbox_task().model_dump()
+    spec = data["internal_specs"][field]
+    spec.update(lower=lo - 0.001, upper=hi - 0.002, authority="USER_BOUNDED")
+    task = DesignTaskBrief.model_validate(data)
+    problem = _rebuild(route_problem(task, "m50"), omega_llm={field: Interval(lower=lo + 0.001, upper=0.64)})
+    assert problem.omega_hard.bounds[field] == Interval(lower=lo, upper=hi - 0.002)
+    assert problem.omega_init.bounds[field] == Interval(lower=lo + 0.001, upper=hi - 0.002)
+    assert task.internal_specs[field].lower == lo - 0.001
+
+    for value in (lo, hi, lo - 0.001, hi + 0.001):
+        spec.update(lower=value, upper=value, authority="USER_FIXED")
+        fixed = DesignTaskBrief.model_validate(data)
+        if value in (lo, hi):
+            assert build_engineering_space(fixed).bounds[field] == Interval(lower=value, upper=value)
+        else:
+            with pytest.raises(DesignSpaceError, match=field):
+                build_engineering_space(fixed)
 
 
 def test_robas_ball_limit_and_user_bounds_are_intersected():
@@ -169,7 +190,7 @@ def test_engineering_domains_rebuild_after_outer_diameter_and_width_approval():
         lower=98, upper=100, absolute_bounds={"lower": 98, "upper": 112},
     )
     data["envelope_specs"]["B_mm"].update(
-        lower=24, upper=30, authority="USER_SOFT_BOUND", absolute_bounds={"lower": 24, "upper": 35},
+        lower=24, upper=27, authority="USER_SOFT_BOUND", absolute_bounds={"lower": 24, "upper": 35},
     )
     data["performance_requirements"]["constraints"][0]["threshold"] = 112
     original = DesignTaskBrief.model_validate(data)
@@ -180,20 +201,20 @@ def test_engineering_domains_rebuild_after_outer_diameter_and_width_approval():
     assert after.bounds["Dw_mm"].upper > before.bounds["Dw_mm"].upper
     assert after.bounds["Dpw_mm"].upper > before.bounds["Dpw_mm"].upper
     assert after.bounds["Z"] == Interval(lower=3, upper=40)
-    assert after.bounds["free_clearance_um"] == Interval(lower=0, upper=5)
+    assert after.bounds["free_clearance_um"] == Interval(lower=6, upper=36)
     with pytest.raises(DesignSpaceError, match="not a user soft bound"):
         approve_soft_bound(original, "Dw_mm", Interval(lower=1, upper=31), approval_source="Test")
-    original_point = _geometry(100, 27, 18, 74)
+    original_point = _geometry(100, 27, 18, 74, free=10)
     assert checked_geometry(original_point, before) == checked_geometry(original_point, after)
-    for point, projected in [(_geometry(112, 30, 27, 80), "Dw_mm"),
-                             (_geometry(112, 27, 8, 101), "Dpw_mm")]:
+    for point, projected in [(_geometry(112, 27, 24, 80, free=10), "Dw_mm"),
+                             (_geometry(112, 27, 8, 101, free=10), "Dpw_mm")]:
         assert getattr(point, projected) > before.bounds[projected].upper
         checked_geometry(point, after)
     taller = approve_soft_bound(wider, "B_mm", Interval(lower=24, upper=35),
                                 approval_source="Controlled width study")
     after_width = build_engineering_space(taller)
     assert after_width.bounds["Dw_mm"].upper > after.bounds["Dw_mm"].upper
-    checked_geometry(_geometry(112, 35, 29, 81), after_width)
+    checked_geometry(_geometry(112, 35, 25, 81, free=10), after_width)
     checked_geometry(original_point, after_width)
     with pytest.raises(DesignSpaceError, match="d_mm"):
         checked_geometry(original_point.model_copy(update={"d_mm": 51}), after_width)
@@ -209,6 +230,60 @@ def test_engineering_domains_rebuild_after_outer_diameter_and_width_approval():
     assert locked_space.bounds["Dpw_mm"] == Interval(lower=73, upper=75)
 
 
+@pytest.mark.parametrize(("d", "low", "cn_high", "c3_high"), [
+    (10, 2, 13, 23), (10.01, 3, 18, 25), (30, 5, 20, 28), (50, 6, 23, 36),
+    (50.01, 8, 28, 43), (80, 10, 30, 51), (199.99, 25, 71, 117),
+])
+def test_bore_specific_clearance_window(d, low, cn_high, c3_high):
+    data = gearbox_task().model_dump()
+    data["envelope_specs"]["d_mm"].update(lower=d, upper=d)
+    data["envelope_specs"]["D_mm"].update(lower=d + 55, upper=d + 60, absolute_bounds=None)
+    data["internal_specs"] = {}
+    problem = route_problem(DesignTaskBrief.model_validate(data), "m50")
+    assert problem.omega_hard.bounds["free_clearance_um"] == Interval(lower=low, upper=c3_high)
+    assert problem.omega_init.bounds["free_clearance_um"] == Interval(lower=low, upper=cn_high)
+    obsolete = _rebuild(problem, omega_llm=problem.omega_llm | {"free_clearance_um": Interval(lower=0, upper=1)})
+    assert obsolete.recommendation_notes and obsolete.omega_init == problem.omega_init
+
+
+def test_variable_bore_uses_effective_size_and_preserves_explicit_play():
+    data = gearbox_task().model_dump()
+    data["envelope_specs"]["d_mm"].update(lower=49, upper=51, authority="USER_BOUNDED")
+    data["internal_specs"] = {}
+    problem = route_problem(DesignTaskBrief.model_validate(data), "m50")
+    point = _geometry(109, 27, 18, 78, bore=50.004, free=6)
+    checked_geometry(point, problem.omega_hard)
+    with pytest.raises(DesignSpaceError, match="free_clearance_um"):
+        checked_geometry(point.model_copy(update={"d_mm": 50.006}), problem.omega_hard)
+    c3 = _rebuild(problem, omega_llm={"free_clearance_um": Interval(lower=30, upper=43)})
+    checked_geometry(point.model_copy(update={"free_clearance_um": 32}), c3.omega_init)
+    with pytest.raises(DesignSpaceError, match="free_clearance_um"):
+        checked_geometry(point.model_copy(update={"free_clearance_um": 40}), c3.omega_init)
+    data["internal_specs"]["free_clearance_um"] = dict(lower=2, upper=4, authority="USER_BOUNDED", source="test")
+    explicit = route_problem(DesignTaskBrief.model_validate(data), "m50")
+    assert explicit.omega_init.bounds["free_clearance_um"] == Interval(lower=2, upper=4)
+    checked_geometry(point.model_copy(update={"free_clearance_um": 3}), explicit.omega_hard)
+
+
+def test_wall_limits_follow_rounded_grooves_and_geometry_clearance():
+    # Web candidate d6dc35cd: both walls positive, but only 0.545 mm on the outside.
+    point = _geometry(105.95, 27.06, 19.858, 84.99, count=7, fi=0.51901, fo=0.527692)
+    point = point.model_copy(update={"free_clearance_um": 4.5})
+    data = gearbox_task().model_dump()
+    data["clearance_study_bounds_um"] = Interval(lower=0, upper=5)
+    del data["internal_specs"]["free_clearance_um"]
+    hard = build_engineering_space(DesignTaskBrief.model_validate(data))
+    for pitch in (84.99, 82.10, 73.83):
+        with pytest.raises(DGBGeometryError, match="INSUFFICIENT_GROOVE_WALL"):
+            checked_geometry(point.model_copy(update={"Dpw_mm": pitch}), hard)
+    for pitch in (73.84, 78, 82.09):
+        checked_geometry(point.model_copy(update={"Dpw_mm": pitch}), hard)
+    # Equality is legal, with C0 = 0.017 mm independent of free clearance.
+    for pitch in (74, 80.98):
+        g = checked_geometry(_geometry(105, 27, 20, pitch), hard)
+        assert min(g.inner_wall_mm, g.outer_wall_mm) == 2
+
+
 def test_projections_keep_geometries_accepted_by_source_rules_after_rounding():
     data = gearbox_task().model_dump(mode="json")
     data["internal_specs"] = {}
@@ -221,15 +296,19 @@ def test_projections_keep_geometries_accepted_by_source_rules_after_rounding():
     legal = 0
     for bore, outside, width, ball, pitch, count, fi in product(
         (9.996, 20, 50), (98.002, 111.998), (24.001, 34.999), (7.9996, 20.0004, 29),
-        (38.996, 73.996, 101.004), (3, 6, 10), (0.50001, 0.52, 0.75),
+        (38.996, 73.996, 101.004), (3, 6, 10), (0.505, 0.515, 0.520),
     ):
-        candidate = _geometry(outside, width, ball, pitch, bore=bore, count=count, fi=fi)
+        candidate = _geometry(outside, width, ball, pitch, bore=bore, count=count, fi=fi, free=10)
         values = candidate.model_dump()
         try:
             geometry = derive_dgb_geometry(values, values)
         except DGBGeometryError:
             continue
         if supports_dgb_data_geometry(geometry):
+            if min(geometry.inner_wall_mm, geometry.outer_wall_mm) < geometry.ball_diameter_mm / 10:
+                with pytest.raises(DGBGeometryError, match="INSUFFICIENT_GROOVE_WALL"):
+                    checked_geometry(candidate, hard)
+                continue
             assert checked_geometry(candidate, hard) == geometry
             legal += 1
     assert legal >= 30
@@ -337,9 +416,9 @@ def sample_solver(tmp_path, monkeypatch):
     return settings, calls
 
 
-def _number_objective(metric, direction, aggregation, **options):
+def _number_objective(metric, direction, **options):
     return {"metric": metric, "direction": direction, "scope": "RESEARCH",
-            "case_aggregation": aggregation, "preference_source": "test", **options}
+            "preference_source": "test", **options}
 
 
 def _research_limit(metric, unit, operator, threshold):
@@ -355,14 +434,14 @@ def test_fixed_model_life_and_power_form_a_model_verified_pareto_front(sample_so
         constraints=[_research_limit(life, "h", ">=", 2000),
                      _research_limit("working_clearance_m", "m", ">=", -0.00003),
                      _research_limit("peak_local_film_temperature_c", "degC", "<=", 95)],
-        objectives=[_number_objective(life, "MAX", "WORST_CASE"),
-                    _number_objective("power_loss_w", "MIN", "WORST_CASE"),
-                    _number_objective("life_gz_stle_h", "MAX", "TARGET_CASE", target_case_id="nominal"),
-                    _number_objective("working_clearance_m", "MAX", "WORST_CASE"),
-                    _number_objective("peak_local_film_temperature_c", "MIN", "WORST_CASE")],
+        objectives=[_number_objective(life, "MAX"),
+                    _number_objective("power_loss_w", "MIN"),
+                    _number_objective("life_gz_stle_h", "MAX"),
+                    _number_objective("working_clearance_m", "MAX"),
+                    _number_objective("peak_local_film_temperature_c", "MIN")],
     )
     problem = route_problem(task, "all-steel")
-    results = tuple(evaluation.evaluate_candidate(problem, _geometry(109, width, 22, 74), settings)
+    results = tuple(evaluation.evaluate_candidate(problem, _geometry(109, width, 22, 77), settings)
                     for width in (26, 28))
     for result, width in zip(results, (26, 28), strict=True):
         assert result.qualification == "FULLY_VERIFIED_FEASIBLE" and result.objectives_complete
@@ -380,36 +459,33 @@ def test_fixed_model_life_and_power_form_a_model_verified_pareto_front(sample_so
 def test_life_shortfall_and_steady_temperature_have_different_outcomes(sample_solver):
     settings, _ = sample_solver
     life = "life_current_lp_basic_h"
-    objective = [_number_objective("power_loss_w", "MIN", "WORST_CASE")]
+    objective = [_number_objective("power_loss_w", "MIN")]
     conditions = _task(constraints=[_research_limit(life, "h", ">=", 3500)], objectives=objective)
     lower_life = route_problem(conditions, "all-steel")
-    result = evaluation.evaluate_candidate(lower_life, _geometry(109, 26, 22, 74), settings)
+    result = evaluation.evaluate_candidate(lower_life, _geometry(109, 26, 22, 77), settings)
     assert result.qualification == "INFEASIBLE" and result.check_states[life] == "FAIL"
     assert result.cases[0].checks[0].observed == 2080
-    assert result.cases[1].state == "SKIPPED" and result.engineering_feasibility == "UNVERIFIED"
+    assert result.engineering_feasibility == "UNVERIFIED"
 
     steady = _research_limit("steady_bearing_temperature_c", "degC", "<=", 100)
     thermal = route_problem(_task(constraints=[steady], objectives=objective), "all-steel")
-    result = evaluation.evaluate_candidate(thermal, _geometry(109, 26, 22, 74), settings)
+    result = evaluation.evaluate_candidate(thermal, _geometry(109, 26, 22, 77), settings)
     assert result.qualification == "CONDITIONALLY_FEASIBLE"
     assert result.check_states[steady["metric"]] == "UNVERIFIED"
     assert result.cases[0].metrics[steady["metric"]].value is None
     assert result.cases[0].metrics["peak_local_film_temperature_c"].value == 92.3
 
     objective_only = route_problem(_task(constraints=[], objectives=objective), "all-steel")
-    result = evaluation.evaluate_candidate(objective_only, _geometry(109, 26, 22, 74), settings)
+    result = evaluation.evaluate_candidate(objective_only, _geometry(109, 26, 22, 77), settings)
     assert result.qualification == "FULLY_VERIFIED_FEASIBLE" and result.objectives_complete
     assert result.check_states == {} and result.engineering_feasibility == "UNVERIFIED"
 
     objective_only_data = objective_only.task.model_dump(mode="json")
-    objective_only_data["operating_cases"][1]["temperature_kind"] = "AMBIENT"
-    objective_only_data["performance_requirements"]["objectives"][0].update(
-        case_aggregation="TARGET_CASE", target_case_id="nominal",
-    )
+    objective_only_data["operating_cases"][0]["temperature_kind"] = "AMBIENT"
     partial = route_problem(DesignTaskBrief.model_validate(objective_only_data), "all-steel")
-    result = evaluation.evaluate_candidate(partial, _geometry(109, 26, 22, 74), settings)
-    assert result.objectives_complete and result.qualification == "CONDITIONALLY_FEASIBLE"
-    assert result.cases[1].state == "UNVERIFIED"
+    result = evaluation.evaluate_candidate(partial, _geometry(109, 26, 22, 77), settings)
+    assert not result.objectives_complete and result.qualification == "UNVERIFIED"
+    assert result.cases[0].state == "UNVERIFIED"
 
 
 def test_life_extraction_keeps_the_named_model_and_drops_unusable_numbers():
@@ -483,8 +559,8 @@ def test_missing_or_unmatched_support_is_never_replaced_with_zero(rows, error, o
 def test_support_evidence_participates_only_when_requested(sample_solver, monkeypatch):
     settings, _ = sample_solver
     original = evaluation.evaluate_dgb_point
-    candidate = _geometry(109, 26, 22, 74)
-    power = _number_objective("power_loss_w", "MIN", "WORST_CASE")
+    candidate = _geometry(109, 26, 22, 77)
+    power = _number_objective("power_loss_w", "MIN")
 
     def with_sweep(*, point, **kwargs):
         result = original(point=point, **kwargs)
@@ -505,85 +581,45 @@ def test_support_evidence_participates_only_when_requested(sample_solver, monkey
     limit = _research_limit(displacement, "m", "<=", 0.0002)
     result = evaluation.evaluate_candidate(route_problem(_task(objectives=[power], constraints=[limit]), "all-steel"),
                                            candidate, settings)
-    assert result.cases[0].checks[0].state == "PASS" and result.check_states[displacement] == "UNVERIFIED"
-    assert result.qualification == "CONDITIONALLY_FEASIBLE"
+    assert result.cases[0].checks[0].state == "PASS" and result.check_states[displacement] == "PASS"
+    assert result.qualification == "FULLY_VERIFIED_FEASIBLE"
     limit.update(threshold=0.0001)
     result = evaluation.evaluate_candidate(route_problem(_task(objectives=[power], constraints=[limit]), "all-steel"),
                                            candidate, settings)
     assert result.check_states[displacement] == "FAIL" and result.qualification == "INFEASIBLE"
 
-    stiffness = _number_objective("axial_stiffness_n_m", "MAX", "TARGET_CASE", target_case_id="nominal")
+    stiffness = _number_objective("axial_stiffness_n_m", "MAX")
     result = evaluation.evaluate_candidate(route_problem(_task(objectives=[stiffness], constraints=[]), "all-steel"),
                                            candidate, settings)
     assert result.objectives[0].value == 7.319e6
     assert evaluation.pareto_fronts((result,))["FULLY_VERIFIED_FEASIBLE"] == (result.candidate_id,)
-    stiffness.update(case_aggregation="WORST_CASE", target_case_id=None)
-    result = evaluation.evaluate_candidate(route_problem(_task(objectives=[stiffness], constraints=[]), "all-steel"),
+    data = _task(objectives=[stiffness], constraints=[]).model_dump()
+    data["operating_cases"][0]["inner_speed_rpm"] = 5200
+    result = evaluation.evaluate_candidate(route_problem(DesignTaskBrief.model_validate(data), "all-steel"),
                                            candidate, settings)
     assert result.qualification == "OBJECTIVES_UNAVAILABLE" and result.objectives[0].value is None
 
 
-def test_aggregation_and_objective_coverage(sample_solver):
+def test_objectives_read_the_single_evaluation_directly(sample_solver):
     settings, calls = sample_solver
     objectives = [
-        _number_objective("power_loss_w", "MIN", "WORST_CASE"),
-        _number_objective("power_loss_w", "MAX", "WORST_CASE"),
-        _number_objective("power_loss_w", "MIN", "TARGET_CASE", target_case_id="part-load"),
-        _number_objective("power_loss_w", "MIN", "TIME_WEIGHTED"),
-        _number_objective("life_current_lp_basic_h", "MAX", "TIME_WEIGHTED"),
+        _number_objective("power_loss_w", "MIN"),
+        _number_objective("power_loss_w", "MAX"),
     ]
     problem = route_problem(_task(objectives=objectives), "all-steel")
     candidate = coarse_sample(problem).candidates[0]
     result = evaluation.evaluate_candidate(problem, candidate, settings)
-    assert len(calls) == 2 and calls[0].dimensions["d_mm"] == 50
-    assert calls[1].inner_speed_rpm == 5200
+    assert len(calls) == 1 and calls[0].dimensions["d_mm"] == 50
+    assert calls[0].inner_speed_rpm == 6000
     nominal = candidate.B_mm * 2
-    assert [obj.value for obj in result.objectives] == [
-        nominal, 15, 15, pytest.approx(.6 * nominal + .4 * 15), None,
-    ]
-    assert result.qualification == "OBJECTIVES_UNAVAILABLE"
-    assert not result.objectives_complete
+    assert [obj.value for obj in result.objectives] == [nominal, nominal]
+    assert result.objectives_complete
     assert result.engineering_feasibility == "UNVERIFIED"
     metrics = result.cases[0].metrics
     assert metrics["peak_local_film_temperature_c"].line == 13
     assert metrics["peak_local_film_temperature_c"].use == "MODEL_RESEARCH"
     assert metrics["working_clearance_m"].value < 0
     assert metrics["film_ratio_rolling_element"].value is None
-    changed = problem.task.model_dump(mode="json")
-    changed["operating_cases"][1]["duty_weight"] = None
-    incomplete = route_problem(DesignTaskBrief.model_validate(changed), "all-steel")
-    assert evaluation.evaluate_candidate(incomplete, candidate, settings).objectives[3].value is None
-
-
-def test_problem_checked_before_sampling_or_solving(sample_solver):
-    settings, calls = sample_solver
-    problem = route_problem(gearbox_task(), "all-steel")
-    candidate = coarse_sample(problem).candidates[0]
-    problem.omega_hard.bounds["D_mm"] = Interval(lower=105, upper=115)
-    with pytest.raises(DesignSpaceError, match="spaces differ"):
-        coarse_sample(problem)
-    with pytest.raises(DesignSpaceError, match="spaces differ"):
-        evaluation.evaluate_candidate(problem, candidate, settings)
-
-    problem = route_problem(gearbox_task(), "all-steel")
-    route = problem.route
-    config = route.discrete_config.model_copy(update={"lubricant_id": "lubricant:VG46"})
-    altered = problem.model_copy(update={"route": route.model_copy(update={"discrete_config": config})})
-    with pytest.raises(DesignSpaceError, match="conflicts with task choice lubricant_id"):
-        evaluation.evaluate_candidate(altered, candidate, settings)
-    problem.task.route_choices["lubricant_id"] = problem.task.route_choices[
-        "lubricant_id"
-    ].model_copy(update={"allowed_values": ("lubricant:VG46",)})
-    with pytest.raises(DesignSpaceError, match="Task changed"):
-        evaluation.evaluate_candidate(altered, candidate, settings)
-
-    clean = route_problem(gearbox_task(), "all-steel")
-    bypassed = RouteOptimizationProblem.model_construct(
-        **{name: getattr(clean, name) for name in RouteOptimizationProblem.model_fields},
-    )
-    with pytest.raises(DesignSpaceError, match="validated before use"):
-        evaluation.evaluate_candidate(bypassed, candidate, settings)
-    assert not calls
 
 
 @pytest.mark.parametrize(("route_field", "changed_value"), [
@@ -631,7 +667,7 @@ def test_passed_constraints_do_not_make_missing_objectives_deliverable(sample_so
     settings, _ = sample_solver
     task = _task(
         constraints=[gearbox_task().performance_requirements.constraints[0]],
-        objectives=[_number_objective("life_current_lp_stle_h", "MAX", "WORST_CASE")],
+        objectives=[_number_objective("life_current_lp_stle_h", "MAX")],
     )
     problem = route_problem(task, "all-steel")
     result = evaluation.evaluate_candidate(problem, coarse_sample(problem).candidates[0], settings)
@@ -653,7 +689,7 @@ def test_annular_envelope_uses_effective_geometry(sample_solver):
     assert result.objectives_complete
 
 
-def test_short_circuit_full_evidence_and_outside_domain(sample_solver):
+def test_failed_constraint_keeps_observations_and_outside_domain_skips_solver(sample_solver):
     settings, calls = sample_solver
     data = gearbox_task().model_dump(mode="json")
     data["performance_requirements"]["constraints"][1]["threshold"] = 1000
@@ -663,14 +699,11 @@ def test_short_circuit_full_evidence_and_outside_domain(sample_solver):
     assert len(calls) == 1 and short.qualification == "INFEASIBLE"
     assert short.engineering_feasibility == "UNVERIFIED"
     assert short.check_states["model-stress-screen"] == "FAIL"
-    assert {check.state for check in short.cases[1].checks} == {"UNVERIFIED"}
-    assert short.objectives[1].value is None
-    complete = evaluation.evaluate_candidate(problem, candidate, settings, full_evidence=True)
-    assert len(calls) == 3 and complete.cases[1].state == "EVALUATED"
+    assert short.objectives[1].value is not None
     outside = evaluation.evaluate_candidate(
         problem, candidate.model_copy(update={"d_mm": 51}), settings,
     )
-    assert len(calls) == 3 and outside.geometry_error and outside.qualification == "INFEASIBLE"
+    assert len(calls) == 1 and outside.geometry_error and outside.qualification == "INFEASIBLE"
 
 
 def test_408_temperature_mapping_and_invalid_results_never_rank(sample_solver):
@@ -681,7 +714,7 @@ def test_408_temperature_mapping_and_invalid_results_never_rank(sample_solver):
     failed = evaluation.evaluate_candidate(problem, coarse_sample(problem).candidates[0], settings)
     assert failed.qualification == "CALCULATION_INVALID"
     assert not failed.geometry_error and "FAIL" not in failed.check_states.values()
-    assert evaluation.summarize_stage((failed,), stage_id="fail").calculation_issues == {"HG1S_ARRAY_BOUNDS": 2}
+    assert evaluation.summarize_stage((failed,), stage_id="fail").calculation_issues == {"HG1S_ARRAY_BOUNDS": 1}
     assert failed.cases[0].process_exit_code == 408 and failed.cases[0].convergence_status == "UNKNOWN"
     assert not evaluation.pareto_fronts((failed,))["CONDITIONALLY_FEASIBLE"]
     data["operating_cases"][0]["temperature_kind"] = "OIL_INLET"
@@ -690,7 +723,7 @@ def test_408_temperature_mapping_and_invalid_results_never_rank(sample_solver):
         unverified, coarse_sample(unverified).candidates[0], settings,
     ).cases[0]
     assert first_case.state == "UNVERIFIED" and first_case.run_directory is None
-    assert len(calls) == 3
+    assert len(calls) == 1
 
 
 def test_pareto_uses_only_task_objectives_and_scoped_qualification(sample_solver):

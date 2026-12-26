@@ -10,18 +10,16 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .models import DesignBrief
 from .robas_dgb_input import (
     ORIGINAL_DGB_SHA256,
     DGBPoint,
-    DGBProfile,
     PreparedData,
-    build_dgb_data,
     build_dgb_point_data,
 )
 from .robas_results import IncompleteOutputError, ResultParseError, parse_static_results
 from .robas_solver import (
     _execute_run,
+    _sha_file,
     check_execution_options,
     create_run_directory,
     inspect_probe,
@@ -143,7 +141,7 @@ def _evaluate_report(report: dict, candidate: Mapping | None) -> dict:
 
 
 def _cached_run(index: Path, identity: tuple[str, str], candidate: Mapping | None):
-    """Validate and reparse the original artifacts before returning a hit."""
+    """Verify saved artifacts against probe hashes and reuse parsed_results.json when intact."""
     try:
         folder = Path(json.loads(index.read_bytes())["run_directory"])
         report = json.loads((folder / "solver_probe_report.json").read_bytes())
@@ -151,6 +149,19 @@ def _cached_run(index: Path, identity: tuple[str, str], candidate: Mapping | Non
                 or (report["input"]["input_sha256"], report["exe"]["sha256"]) != identity
                 or report["output_status"] != _PARSEABLE):
             return None
+        parsed_path = folder / "parsed_results.json"
+        eval_path = folder / "evaluation.json"
+        out_entry = next((f for f in report.get("output_files", ()) if f.get("filename") == "OUT.txt"), None)
+        if (out_entry and parsed_path.is_file() and eval_path.is_file()
+                and _sha_file(folder / "OUT.txt") == out_entry.get("sha256")):
+            parsed = json.loads(parsed_path.read_bytes())
+            result = json.loads(eval_path.read_bytes())
+            if (result.get("status") == "PARSED"
+                    and result.get("input_sha256") == identity[0]
+                    and parsed.get("files", {}).get("DATA.txt", {}).get("sha256") == identity[0]):
+                result["candidate"] = candidate
+                result["run_directory"] = str(folder)
+                return result, parsed
         result, parsed = _result(report, candidate)
     except (ValueError, KeyError, TypeError, OSError):
         return None
@@ -192,23 +203,6 @@ def _solve_cached(resources: Path, folder: Path, candidate: Mapping | None,
     return result
 
 
-def evaluate_dgb_candidate(*, brief: DesignBrief, candidate: dict, resources: Path,
-                           reference_data: Path, output_dir: Path, timeout_s: int = 120,
-                           profile: DGBProfile | None = None, cache_dir: Path | None = None) -> dict:
-    catalog = resources / "Resource"
-    profile = profile or DGBProfile()
-    if profile.reference_sha256 is None:
-        profile = replace(profile, reference_sha256=ORIGINAL_DGB_SHA256)
-    prepared = build_dgb_data(brief=brief, candidate=candidate, reference_data=reference_data,
-                              material_csv=catalog / "materialDB.csv",
-                              lubricant_csv=catalog / "lubricantDB.csv",
-                              profile=profile)
-    folder = create_run_directory(output_dir)
-    _write(folder / "brief.json", brief.model_dump(mode="json"))
-    _write(folder / "candidate.json", candidate)
-    return _solve_prepared(prepared, folder, candidate, resources, timeout_s, cache_dir)
-
-
 def evaluate_dgb_point(*, point: DGBPoint, resources: Path, reference_data: Path,
                        output_dir: Path, timeout_s: int = 120, cache_dir: Path | None = None) -> dict:
     """Solve a strictly sourced physical point with no dependency on DesignBrief."""
@@ -238,47 +232,16 @@ def _solve_prepared(prepared: PreparedData, folder: Path, candidate: Mapping,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--brief", type=Path, help="DGBDesignBrief/v2 JSON")
-    mode.add_argument("--input", type=Path, help="Replay an existing 39-row DATA.txt")
-    parser.add_argument("--candidate", type=Path)
-    parser.add_argument("--reference-data", type=Path)
+    parser.add_argument("--input", type=Path, required=True, help="Replay an existing 39-row DATA.txt")
     parser.add_argument("--resources", type=Path, default=Path("local_resources/RoBAS_Resources"),
                         help="Resource root (default: local_resources/RoBAS_Resources under cwd)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--cache-dir", type=Path, help="Optional local cache for raw solver evidence")
-    parser.add_argument("--free-clearance-um", type=float, help="RoBAS freeIntCls in micrometres")
-    parser.add_argument("--outer-fit-um", type=float, help="Signed RoBAS raceFit1 in micrometres")
-    parser.add_argument("--inner-fit-um", type=float, help="Signed RoBAS raceFit2 in micrometres")
-    parser.add_argument("--shaft-material-id", help="Catalog material ID for the shaft")
-    parser.add_argument("--housing-material-id", help="Catalog material ID for the housing")
-    parser.add_argument("--require-sourced-materials", action="store_true",
-                        help="Reject unverified CSV and inherited material records before solving")
     args = parser.parse_args(argv)
-    common = dict(resources=args.resources, output_dir=args.out, timeout_s=args.timeout,
-                  cache_dir=args.cache_dir)
-    profile = DGBProfile(free_clearance_um=args.free_clearance_um, outer_fit_um=args.outer_fit_um,
-                         inner_fit_um=args.inner_fit_um,
-                         shaft_material_id=args.shaft_material_id,
-                         housing_material_id=args.housing_material_id,
-                         require_sourced_materials=args.require_sourced_materials)
     try:
-        if args.brief:
-            if not (args.candidate and args.reference_data):
-                parser.error("--brief requires --candidate and --reference-data")
-            choice = json.loads(args.candidate.read_bytes())
-            if not isinstance(choice, dict):
-                parser.error("--candidate must contain a JSON object")
-            result = evaluate_dgb_candidate(
-                brief=DesignBrief.model_validate_json(args.brief.read_bytes()), candidate=choice,
-                reference_data=args.reference_data, profile=profile, **common)
-        else:
-            if args.candidate or args.reference_data:
-                parser.error("--candidate and --reference-data only apply to --brief")
-            if profile != DGBProfile():
-                parser.error("Clearance, fit and material checks only apply to --brief")
-            result = solve_data(input_path=args.input, **common)
+        result = solve_data(input_path=args.input, resources=args.resources, output_dir=args.out,
+                            timeout_s=args.timeout, cache_dir=args.cache_dir)
     except (ValueError, OSError) as exc:
         parser.exit(2, f"RoBAS calculation failed: {exc}\n")
     print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))

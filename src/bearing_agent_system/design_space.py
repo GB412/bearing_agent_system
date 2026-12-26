@@ -2,10 +2,11 @@
 
 from collections import Counter
 from collections.abc import Callable
-from math import nextafter
+from math import nextafter, radians, sin
 from random import Random
+from typing import Literal
 
-from pydantic import Field, PositiveInt, PrivateAttr, model_validator
+from pydantic import Field, PositiveInt, model_validator
 
 from .design_task import (
     CANDIDATE_FIELDS,
@@ -27,10 +28,66 @@ from .dgb_geometry import (
     ROBAS_MAX_BALL_COUNT,
     DerivedDGBGeometry,
     DGBGeometryError,
+    _c0_clearance_mm,
     derive_dgb_geometry,
+    filling_angle_deg,
     source_precision_ticks,
 )
 from .robas_dgb_input import supports_dgb_data_geometry
+
+# Conventional single-row DGB study limits (groove radius / ball diameter).
+# These restrict optimization, not the RoBAS file format or archival replay.
+DGB_GROOVE_CURVATURE_BOUNDS = {"fi": (0.505, 0.520), "fo": (0.515, 0.530)}
+
+# Chakraborty et al., Eq. (11) for the outer ring. Same floor on the inner
+# ring is a project study assumption. This is not a strength verification.
+MIN_WALL_TO_BALL = 0.10
+
+# DGBOptimizer.cs SetCoeffccient, envelope of series 60/62/63 before
+# catalogue mapping. Study settings for automatic search, not assembly proof.
+MIN_SEARCH_KW = 0.24
+MAX_SEARCH_ANGLE_DEG = 195
+FILLING_BOX_CONFLICT = "FILLING_ANGLE_BOX_CONFLICT"
+_ANGLE_LIMIT = MAX_SEARCH_ANGLE_DEG + 1e-10  # floating-point roundoff at equality
+
+
+def preferred_ball_ratios(d: float) -> tuple[float, float]:
+    if d <= 35:
+        return MIN_SEARCH_KW, 0.32
+    return (0.30, 0.33) if d <= 120 else (0.28, 0.33)
+
+
+def min_search_ball_mm(d: float, outside: float) -> float:
+    # Source diameters and the study ratio both have two decimal places.
+    return round(MIN_SEARCH_KW * (outside - d), 4)
+
+
+def max_ball_pitch_ratio(count: int) -> float:
+    """Invert the filling angle to condition Dw and Dpw on the lowest allowed Z."""
+    return sin(radians(_ANGLE_LIMIT / (2 * (count - 1))))
+
+
+def max_search_count(ball: float, pitch: float) -> int:
+    return 1 + int(_ANGLE_LIMIT / filling_angle_deg(ball, pitch, 2))
+
+
+# NSK E1103c Table 8.10, standard single-row DGB. Upper bore inclusive,
+# CN and C3 radial internal clearance in micrometres. Separate from DATA C0.
+_CLEARANCES = (
+    (10, 2, 13, 8, 23), (18, 3, 18, 11, 25), (24, 5, 20, 13, 28),
+    (30, 5, 20, 13, 28), (40, 6, 20, 15, 33), (50, 6, 23, 18, 36),
+    (65, 8, 28, 23, 43), (80, 10, 30, 25, 51), (100, 12, 36, 30, 58),
+    (120, 15, 41, 36, 66), (140, 18, 48, 41, 81), (160, 18, 53, 46, 91),
+    (180, 20, 61, 53, 102), (200, 25, 71, 63, 117),
+)
+
+
+def clearance_groups(d: float) -> tuple[Interval, Interval]:
+    if not 10 <= d < 200:
+        raise DesignSpaceError("Bore outside the supported DGB clearance table")
+    _, lo, hi, c3_lo, c3_hi = next(row for row in _CLEARANCES if d <= row[0])
+    return Interval(lower=lo, upper=hi), Interval(lower=c3_lo, upper=c3_hi)
+
 
 _DIGITS = {"d_mm": 2, "D_mm": 2, "B_mm": 2, "Dw_mm": 3, "Dpw_mm": 2, "Z": 0}
 
@@ -43,6 +100,14 @@ class GeometrySpace(TaskModel):
     bounds: dict[GeometryField, Interval]
     discrete_values: dict[GeometryField, tuple[float, ...]] = Field(default_factory=dict)
     rule_id: str = GEOMETRY_RULE_ID
+    catalog_clearance: Literal["CN", "CN-C3"] | None = None
+
+    def clearance_limits(self, d: float) -> tuple[float, float]:
+        if self.catalog_clearance:
+            cn, c3 = clearance_groups(d)
+            return cn.lower, cn.upper if self.catalog_clearance == "CN" else c3.upper
+        bounds = self.bounds["free_clearance_um"]
+        return bounds.lower, bounds.upper
 
 
 class StageControl(TaskModel):
@@ -66,22 +131,14 @@ class RouteOptimizationProblem(TaskModel):
     recommendation_notes: tuple[str, ...]
     recommendation_source: Text
     stage_control: StageControl
-    _task_at_construction: str | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def verify_domains(self):
-        task_json = self.task.model_dump_json()
-        if self._task_at_construction is not None and task_json != self._task_at_construction:
-            raise DesignSpaceError("Task changed after problem construction; build a new problem")
-        task = (DesignTaskBrief.model_validate_json(task_json)
-                if self._task_at_construction is None else self.task)
-        route = TechnicalRoute.model_validate(self.route.model_dump())
-        if self.omega_llm != _recommendations(task, self.omega_llm):
+        if self.omega_llm != _recommendations(self.task, self.omega_llm):
             raise DesignSpaceError("Problem recommendation is missing declared preferences")
-        hard, initial, _ = _problem_spaces(task, route, self.omega_llm)
+        hard, initial, _ = _problem_spaces(self.task, self.route, self.omega_llm)
         if self.omega_hard != hard or self.omega_init != initial:
             raise DesignSpaceError("Problem spaces differ from the task and recommendation")
-        self._task_at_construction = task_json
         return self
 
     def same_search(self, other: "RouteOptimizationProblem") -> bool:
@@ -90,11 +147,6 @@ class RouteOptimizationProblem(TaskModel):
                 and self.route.discrete_config == other.route.discrete_config
                 and self.route.route_status == other.route.route_status
                 and self.omega_hard == other.omega_hard and self.omega_init == other.omega_init)
-
-    def check_consistency(self) -> None:
-        if self._task_at_construction is None:
-            raise DesignSpaceError("Problem must be validated before use")
-        self.verify_domains()
 
     @classmethod
     def restore(cls, snapshot: dict, *, task: DesignTaskBrief) -> "RouteOptimizationProblem":
@@ -141,7 +193,7 @@ def _domain(space: GeometrySpace, field: GeometryField, lower: float, upper: flo
     if previous is not None:
         lower, upper = max(lower, previous.lower), min(upper, previous.upper)
     if lower > upper:
-        raise DesignSpaceError(f"{field}: empty interval")
+        raise DesignSpaceError(f"{field}: empty interval (要求下限 {lower:g} 超过允许上限 {upper:g})")
     bounds = Interval(lower=lower, upper=upper)
     if field in _DIGITS:
         scale = 10 ** _DIGITS[field]
@@ -178,6 +230,18 @@ def _effective_limits(space: GeometrySpace, field: GeometryField) -> tuple[float
     return first / scale, last / scale
 
 
+def ball_limit_mm(d: float, outside: float, width: float) -> float:
+    # Each rounded groove diameter may gain 0.005 mm of diametral room.
+    span = outside - d - _c0_clearance_mm(d) + 0.01
+    return min(span / (2 + 4 * MIN_WALL_TO_BALL), width - CAGE_POCKET_EDGE_ALLOWANCE_MM + 0.005)
+
+
+def pitch_limits_mm(d: float, outside: float, ball: float) -> tuple[float, float]:
+    offset = ball * (1 + 2 * MIN_WALL_TO_BALL) - 0.005
+    return (nextafter(d + offset, 0),
+            nextafter(outside - _c0_clearance_mm(d) - offset, float("inf")))
+
+
 def build_engineering_space(task: DesignTaskBrief) -> GeometrySpace:
     """Build conservative projections of the exact DGB geometry and DATA checks."""
     specs = task.envelope_specs | task.internal_specs
@@ -196,30 +260,30 @@ def build_engineering_space(task: DesignTaskBrief) -> GeometrySpace:
     min_bore, max_bore = C0_BORE_LIMITS_MM
     # The C0 table applies to the bore after rounding to 0.01 mm.
     _domain(hard, "d_mm", nextafter(min_bore - 0.005, 0), nextafter(max_bore - 0.005, float("inf")))
-    d_min, _ = _effective_limits(hard, "d_mm")
+    d_min, d_max = _effective_limits(hard, "d_mm")
     _, d_outer_max = _effective_limits(hard, "D_mm")
     _, width_max = _effective_limits(hard, "B_mm")
-    diametral_span = d_outer_max - d_min
-    if diametral_span <= 0:
+    if d_outer_max <= d_min:
         raise DesignSpaceError("No envelope can satisfy d_mm < D_mm")
 
-    # P - 2fi*w > d and P + 2fo*w < D, with both curvatures > 0.5.
-    # The effective cage width is at least pocket + 2.5 mm, less up to
-    # half a 0.01 mm width tick. A valid pocket is larger than the ball.
-    ball_max = min(diametral_span / 2, width_max - CAGE_POCKET_EDGE_ALLOWANCE_MM + 0.005)
+    ball_max = ball_limit_mm(d_min, d_outer_max, width_max)
     # Widen the projections by half an input tick to retain raw values that
     # round onto legal effective points. The exact curved domain is checked later.
     _domain(hard, "Dw_mm", nextafter(0, 1), nextafter(ball_max + 0.0005, float("inf")))
     ball_min, _ = _effective_limits(hard, "Dw_mm")
-    _domain(hard, "Dpw_mm", nextafter(d_min + ball_min - 0.005, 0),
-            nextafter(d_outer_max - ball_min + 0.005, float("inf")))
-    for field in ("fi", "fo"):
-        _domain(hard, field, nextafter(0.5, 1), nextafter(diametral_span / (2 * ball_min), float("inf")))
+    lower, upper = pitch_limits_mm(d_min, d_outer_max, ball_min)
+    _domain(hard, "Dpw_mm", nextafter(lower - 0.005, 0), nextafter(upper + 0.005, float("inf")))
+    for field, (lower, upper) in DGB_GROOVE_CURVATURE_BOUNDS.items():
+        _domain(hard, field, lower, upper)
     _domain(hard, "Z", 3, ROBAS_MAX_BALL_COUNT)
     clearance = specs.get("free_clearance_um")
     if clearance is None or clearance.authority == Authority.AGENT_DECIDED:
         study = task.clearance_study_bounds_um
-        _domain(hard, "free_clearance_um", study.lower, study.upper)
+        if study is None:
+            hard = hard.model_copy(update={"catalog_clearance": "CN-C3"})
+            _domain(hard, "free_clearance_um", clearance_groups(d_min)[0].lower, clearance_groups(d_max)[1].upper)
+        else:
+            _domain(hard, "free_clearance_um", study.lower, study.upper)
     return hard
 
 
@@ -242,6 +306,7 @@ def _problem_spaces(
     initial = hard.model_copy(deep=True)
     notes = []
     specs = task.envelope_specs | task.internal_specs
+    recommend_cn = bool(hard.catalog_clearance)
     for field, proposal in omega_llm.items():
         spec = specs.get(field)
         preferred = (tuple(sorted(set(spec.discrete_values)))
@@ -249,8 +314,17 @@ def _problem_spaces(
                      else None)
         try:
             _domain(initial, field, proposal.lower, proposal.upper, preferred=preferred)
+            if field == "free_clearance_um":
+                recommend_cn = False
         except DesignSpaceError as exc:
             notes.append(f"{exc}; retained legal domain for {field}")
+    if recommend_cn:
+        lo, hi = _effective_limits(initial, "d_mm")
+        try:
+            _domain(initial, "free_clearance_um", clearance_groups(lo)[0].lower, clearance_groups(hi)[0].upper)
+            initial = initial.model_copy(update={"catalog_clearance": "CN"})
+        except DesignSpaceError:
+            notes.append("CN outside authorized limits; retained the permitted clearance interval")
     return hard, initial, tuple(notes)
 
 
@@ -276,6 +350,16 @@ def checked_geometry(candidate: CandidateParameters, space: GeometrySpace) -> De
     geometry = derive_dgb_geometry(
         {key: values[key] for key in DIMENSIONS}, {key: values[key] for key in CANDIDATE_FIELDS},
     )
+    lower, upper = space.clearance_limits(geometry.bore_d_mm)
+    if not lower <= candidate.free_clearance_um <= upper:
+        raise DesignSpaceError(f"free_clearance_um outside {lower:g}..{upper:g} at d={geometry.bore_d_mm:g} mm")
+    minimum = round(MIN_WALL_TO_BALL * geometry.ball_diameter_mm, 4)
+    if min(geometry.inner_wall_mm, geometry.outer_wall_mm) < minimum:
+        raise DGBGeometryError(
+            "INSUFFICIENT_GROOVE_WALL",
+            f"Inner and outer groove walls must each be >= {minimum:g} mm "
+            f"(ti={geometry.inner_wall_mm:g}, to={geometry.outer_wall_mm:g} mm)",
+        )
     if not supports_dgb_data_geometry(geometry):
         raise DesignSpaceError("Geometry cannot be represented by the supported DATA profile")
     for key, value in {
@@ -287,9 +371,24 @@ def checked_geometry(candidate: CandidateParameters, space: GeometrySpace) -> De
     return geometry
 
 
+def search_layout_error(shape: DerivedDGBGeometry) -> DGBGeometryError | None:
+    """Study exclusions are separate from physical geometry failures."""
+    span = shape.outside_d_mm - shape.bore_d_mm
+    if shape.ball_diameter_mm < min_search_ball_mm(shape.bore_d_mm, shape.outside_d_mm):
+        return DGBGeometryError("BALL_SIZE_OUTSIDE_STUDY",
+                                f"Dw/(D-d)={shape.ball_diameter_mm / span:.5g} below search floor {MIN_SEARCH_KW}")
+    angle = filling_angle_deg(shape.ball_diameter_mm, shape.pitch_diameter_mm, shape.ball_count)
+    if angle > _ANGLE_LIMIT:
+        return DGBGeometryError("FILLING_ANGLE_OUTSIDE_STUDY",
+                                f"Dw/Dpw and Z give {angle:.6g}° above search limit {MAX_SEARCH_ANGLE_DEG}°")
+    return None
+
+
 def effective_candidate(candidate: CandidateParameters, space: GeometrySpace) -> CandidateParameters:
-    """Hashable solver input within one route. Keep the original candidate for provenance."""
+    """Admission to automatic search, including diagnostic probes and imported history."""
     shape = checked_geometry(candidate, space)
+    if error := search_layout_error(shape):
+        raise error
     return CandidateParameters(
         d_mm=shape.bore_d_mm, D_mm=shape.outside_d_mm, B_mm=shape.bearing_width_mm,
         Dw_mm=shape.ball_diameter_mm, Z=shape.ball_count, Dpw_mm=shape.pitch_diameter_mm,
@@ -324,7 +423,6 @@ def _draw(space: GeometrySpace, rng: Random, midpoint: bool) -> CandidateParamet
 def coarse_sample(problem: RouteOptimizationProblem, *,
                   proposal: Callable[[GeometrySpace, Random], CandidateParameters] | None = None) -> SampleBatch:
     """Draw a reproducible small batch. Failure to sample is not an emptiness proof."""
-    problem.check_consistency()
     if problem.route.route_status != "ACTIVE":
         raise DesignSpaceError("Coarse sampling requires an active route")
     control = problem.stage_control
@@ -335,16 +433,23 @@ def coarse_sample(problem: RouteOptimizationProblem, *,
     space_used = "OMEGA_INIT"
     space = problem.omega_init
     for attempt in range(control.max_proposals):
-        # Reserve the second half for recovery only if the first space finds no legal point.
-        if (attempt == control.max_proposals // 2 and attempt and not candidates
-                and space != problem.omega_hard):
+        # Keep enough proposals to fill a partial batch outside a sparse recommendation.
+        remaining = control.max_proposals - attempt
+        if (attempt and space != problem.omega_hard and
+                ((not candidates and attempt >= control.max_proposals // 2)
+                 or remaining <= control.sample_count - len(candidates))):
             space = problem.omega_hard
             space_used = "OMEGA_HARD"
-            notes.append("No legal sample found in the recommended box; tried the legal domain")
+            notes.append("Recommended box did not fill the batch; continued in the authorized domain")
         try:
             candidate = proposal(space, rng) if proposal is not None else _draw(space, rng, midpoint=attempt == 0)
         except DGBGeometryError as exc:
             rejected[exc.code] += 1
+            if exc.code == FILLING_BOX_CONFLICT:
+                notes.append(str(exc))
+                if space == problem.omega_hard:
+                    break
+                space, space_used = problem.omega_hard, "OMEGA_HARD"
             continue
         except DesignSpaceError:
             rejected["NO_CONDITIONAL_PROPOSAL"] += 1

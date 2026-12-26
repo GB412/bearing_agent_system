@@ -11,7 +11,6 @@ from bearing_agent_system.bearing_design_agent import _LIMITATIONS, _PLAN, Beari
 from bearing_agent_system.bearing_design_task import (
     LIFE_METRICS,
     REFERENCE_PROFILE,
-    RESEARCH_OBJECTIVES,
     DesignProposal,
     _route_choices,
     compile_task,
@@ -52,7 +51,6 @@ def _compile(agent, brief, oils):
         "research_profile": REFERENCE_PROFILE,
         "limitations": _LIMITATIONS,
         "supported_life_metrics": LIFE_METRICS,
-        "research_objectives": RESEARCH_OBJECTIVES,
     }, DesignProposal)
     task = compile_task(brief, proposal, oils)
     routes = []

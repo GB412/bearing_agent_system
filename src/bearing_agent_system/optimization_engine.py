@@ -11,16 +11,27 @@ from pydantic import Field, PositiveInt, PrivateAttr, model_validator
 
 from .design_space import (
     _DIGITS,
+    FILLING_BOX_CONFLICT,
+    MAX_SEARCH_ANGLE_DEG,
     DesignSpaceError,
     GeometrySpace,
     RouteOptimizationProblem,
+    SampleBatch,
+    _effective_limits,
+    ball_limit_mm,
+    coarse_sample,
     effective_candidate,
+    max_ball_pitch_ratio,
+    max_search_count,
+    min_search_ball_mm,
+    pitch_limits_mm,
+    preferred_ball_ratios,
 )
 from .design_task import CandidateParameters, GeometryField, RouteConfig, TaskModel
 from .dgb_geometry import (
-    CAGE_POCKET_EDGE_ALLOWANCE_MM,
     DGBGeometryError,
     _pocket_and_width,
+    filling_angle_deg,
     source_precision_ticks,
 )
 from .engineering_evaluation import (
@@ -113,7 +124,7 @@ class BaselineState:
 
 
 def _pick(space: GeometrySpace, key: GeometryField, rng: Random, center: dict,
-          *, lower: float = 0.0, upper: float = float("inf")) -> float:
+          *, lower: float = 0.0, upper: float = float("inf"), quantile: float | None = None) -> float:
     interval = space.bounds[key]
     lo, hi = max(lower, interval.lower), min(upper, interval.upper)
     choices = space.discrete_values.get(key)
@@ -124,7 +135,7 @@ def _pick(space: GeometrySpace, key: GeometryField, rng: Random, center: dict,
             choices = choices[max(0, nearest - 1):nearest + 2]
         allowed = [option for option in choices if lo <= option <= hi]
         if allowed:
-            return rng.choice(allowed)
+            return rng.choice(allowed) if quantile is None else allowed[int(quantile * len(allowed))]
     elif lo <= hi:
         scale = 10 ** _DIGITS[key] if key in _DIGITS else None
         if anchor is not None:
@@ -134,33 +145,63 @@ def _pick(space: GeometrySpace, key: GeometryField, rng: Random, center: dict,
             lo, hi = max(lo, anchor - radius), min(hi, anchor + radius)
         if lo <= hi:
             if scale is None:
-                return rng.uniform(lo, hi)
+                return rng.uniform(lo, hi) if quantile is None else lo + quantile * (hi - lo)
             first, last = source_precision_ticks(lo, hi, scale)
             if first <= last:
-                return rng.randint(first, last) / scale
+                tick = rng.randint(first, last) if quantile is None else first + int(quantile * (last - first + 1))
+                return tick / scale
     raise DesignSpaceError(f"No representable proposal for {key}")
 
 
-def _propose(space: GeometrySpace, rng: Random, anchor: CandidateParameters | None):
+def _propose(space: GeometrySpace, rng: Random, anchor: CandidateParameters | None,
+             *, quantiles: dict[GeometryField, float] | None = None):
     center = anchor.model_dump() if anchor is not None else {}
-    d = _pick(space, "d_mm", rng, center)
-    outside = _pick(space, "D_mm", rng, center, lower=nextafter(d, float("inf")))
-    width = _pick(space, "B_mm", rng, center)
-    min_fi, min_fo = (space.bounds[key].lower for key in ("fi", "fo"))
-    ball = _pick(space, "Dw_mm", rng, center, upper=min(
-        (outside - d) / (2 * (min_fi + min_fo)), width - CAGE_POCKET_EDGE_ALLOWANCE_MM + 0.005,
-    ))
+
+    def pick(key: GeometryField, *, lower=0.0, upper=float("inf"), preferred=None):
+        u = quantiles[key] if quantiles is not None else None
+        if preferred and quantiles is not None:
+            try:
+                return _pick(space, key, rng, center, quantile=u,
+                             lower=max(lower, preferred[0]), upper=min(upper, preferred[1]))
+            except DesignSpaceError:
+                pass  # Keep the user's interval/discrete choices when the reference band misses.
+        return _pick(space, key, rng, center, quantile=u, lower=lower, upper=upper)
+
+    d = pick("d_mm")
+    outside = pick("D_mm", lower=nextafter(d, float("inf")))
+    width = pick("B_mm")
+    min_z, _ = _effective_limits(space, "Z")
+    _, max_pitch = _effective_limits(space, "Dpw_mm")
+    min_ball, max_ball = _effective_limits(space, "Dw_mm")
+    floor_mm = min_search_ball_mm(d, outside)
+    if max_ball < floor_mm:
+        raise DGBGeometryError("BALL_SIZE_OUTSIDE_STUDY",
+                               f"Dw <= {max_ball:g} below search floor {floor_mm:g} mm at d={d:g}, D={outside:g}")
+    ratio = max_ball_pitch_ratio(int(min_z))
+    if min_ball > ratio * max_pitch:
+        raise DGBGeometryError(FILLING_BOX_CONFLICT,
+                               f"Z >= {min_z:g}, Dw >= {min_ball:g} and Dpw <= {max_pitch:g} "
+                               f"cannot meet the {MAX_SEARCH_ANGLE_DEG}° search limit")
+    span = outside - d
+    kw_lo, kw_hi = preferred_ball_ratios(d)
+    ball = pick("Dw_mm", lower=floor_mm,
+                upper=min(ball_limit_mm(d, outside, width), nextafter(ratio * max_pitch, float("inf"))),
+                preferred=(round(kw_lo * span, 4), round(kw_hi * span, 4)))
     pocket, cage_width = _pocket_and_width(ball, width)
     if cage_width >= width:
         raise DesignSpaceError("No space for the source cage width")
-    pitch = _pick(space, "Dpw_mm", rng, center,
-                  lower=d + 2 * min_fi * ball, upper=outside - 2 * min_fo * ball)
+    lower, upper = pitch_limits_mm(d, outside, ball)
+    middle = (d + outside) / 2
+    pitch = pick("Dpw_mm", lower=max(lower, nextafter(ball / ratio, 0)), upper=upper,
+                 preferred=(middle, min(middle + 1.5, 1.03 * middle)))
     if not 0 < pocket < pitch:
         raise DesignSpaceError("No space for the source cage pockets")
-    count = _pick(space, "Z", rng, center, upper=floor(pi / asin(pocket / pitch)))
-    fi = _pick(space, "fi", rng, center, upper=(pitch - d) / (2 * ball))
-    fo = _pick(space, "fo", rng, center, upper=(outside - pitch) / (2 * ball))
-    clearance = _pick(space, "free_clearance_um", rng, center, lower=-float("inf"))
+    max_z = min(floor(pi / asin(pocket / pitch)), max_search_count(ball, pitch))
+    count = pick("Z", upper=max_z, preferred=(1 + 180 / filling_angle_deg(ball, pitch, 2), max_z))
+    fi = pick("fi", upper=(pitch - d) / (2 * ball))
+    fo = pick("fo", upper=(outside - pitch) / (2 * ball))
+    lower, upper = space.clearance_limits(d)
+    clearance = pick("free_clearance_um", lower=lower, upper=upper)
     return CandidateParameters(d_mm=d, D_mm=outside, B_mm=width, Dw_mm=ball, Dpw_mm=pitch,
                                Z=int(count), fi=fi, fo=fo, free_clearance_um=clearance)
 
@@ -168,6 +209,31 @@ def _propose(space: GeometrySpace, rng: Random, anchor: CandidateParameters | No
 def propose_dgb_geometry(space: GeometrySpace, rng: Random) -> CandidateParameters:
     """Draw a global proposal using the baseline engine's conditional geometry."""
     return _propose(space, rng, None)
+
+
+def _latin_hypercube(size: int, rng: Random):
+    """One independent permutation of jittered strata per conditional geometry coordinate."""
+    columns = {
+        key: [(i + rng.random()) / size for i in rng.sample(range(size), size)]
+        for key in CandidateParameters.model_fields
+    }
+    for i in range(size):
+        yield {key: column[i] for key, column in columns.items()}
+
+
+def sample_initial_geometry(problem: RouteOptimizationProblem) -> SampleBatch:
+    """Use LHS for the first batch and ordinary conditional draws to replace rejected points."""
+    rows = None
+    previous_space = None
+
+    def propose(space, rng):
+        nonlocal rows, previous_space
+        if previous_space is not space:
+            previous_space = space
+            rows = _latin_hypercube(problem.stage_control.sample_count, rng)
+        return _propose(space, rng, None, quantiles=next(rows, None))
+
+    return coarse_sample(problem, proposal=propose)
 
 
 def _failure_deltas(result, constraints):
@@ -222,7 +288,6 @@ def _objective_progress(terms, previous, current):
             delta = None if before is None else (before - value if term.direction == "MIN" else value - before)
             relative = delta / abs(before) if delta is not None and before else None
             rows.append({"metric": term.metric, "direction": term.direction, "previous": before, "current": value,
-                         "case_aggregation": term.case_aggregation, "target_case_id": term.target_case_id,
                          "delta": delta if delta is not None and isfinite(delta) else None,
                          "relative": relative if relative is not None and isfinite(relative) else None})
         progress[group] = tuple(rows)
@@ -236,7 +301,6 @@ class DGBBaselineEngine:
     def start(self, problem: RouteOptimizationProblem, seed: int, *,
               coarse_results: tuple[CandidateVerificationResult, ...] = ()) -> BaselineState:
         """Import coarse evaluations from the same task, route and run settings."""
-        problem.check_consistency()
         if problem.route.route_status != "ACTIVE":
             raise DesignSpaceError("Search requires an active route")
         state = BaselineState(problem.model_copy(deep=True), self.settings, Random(seed))
@@ -245,7 +309,6 @@ class DGBBaselineEngine:
         return state
 
     def _check_state(self, problem, state):
-        problem.check_consistency()
         if problem != state._problem:
             raise ValueError("Optimization problem changed; start a new search")
         if self.settings != state._settings:
@@ -281,6 +344,7 @@ class DGBBaselineEngine:
         sources: Counter[str] = Counter()
         results = []
         geometry_rejection_example = None
+        stop_reason = "PROPOSAL_LIMIT"
         for attempt in range(limits.max_proposals):
             anchor = None
             # After warm-up, rotate one priority slot per nine proposals for short stages.
@@ -288,7 +352,7 @@ class DGBBaselineEngine:
                 priority = attempt - last_initial <= initial_stall_limit
             else:
                 priority = (attempt + state._counts.stages) % _PRIORITY_PERIOD == 3
-            if priority:
+            if priority and FILLING_BOX_CONFLICT not in rejected:
                 source, space = "INITIAL", problem.omega_init
             else:
                 source, space = "GLOBAL", problem.omega_hard
@@ -301,6 +365,9 @@ class DGBBaselineEngine:
             except DGBGeometryError as exc:
                 rejected[exc.code] += 1
                 geometry_rejection_example = geometry_rejection_example or str(exc)
+                if exc.code == FILLING_BOX_CONFLICT and space == problem.omega_hard:
+                    stop_reason = FILLING_BOX_CONFLICT
+                    break
                 continue
             except DesignSpaceError as exc:
                 rejected["EMPTY_OR_INCOMPATIBLE_PROPOSAL"] += 1
@@ -316,6 +383,7 @@ class DGBBaselineEngine:
             if source == "INITIAL":
                 last_initial = attempt
             if len(results) == limits.max_evaluations:
+                stop_reason = "EVALUATION_LIMIT"
                 break
 
         proposals = attempt + 1
@@ -342,7 +410,7 @@ class DGBBaselineEngine:
             first_fully_verified="FULLY_VERIFIED_FEASIBLE" in best and "FULLY_VERIFIED_FEASIBLE" not in previous_best,
             improved=bool(vectors - previous_vectors),
             failure_examples=tuple(examples.values()),
-            stop_reason="EVALUATION_LIMIT" if len(results) == limits.max_evaluations else "PROPOSAL_LIMIT",
+            stop_reason=stop_reason,
             geometry_rejection_example=geometry_rejection_example,
         )
         outcome._source_identity = (task_signature(problem.task), problem.route.route_id, problem.route.discrete_config)

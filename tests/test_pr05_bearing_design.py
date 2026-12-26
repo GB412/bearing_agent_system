@@ -1,6 +1,7 @@
 import json
 from dataclasses import replace
 from pathlib import Path
+from random import Random
 from types import SimpleNamespace
 
 import pytest
@@ -10,6 +11,7 @@ from bearing_agent_system.bearing_design_task import (
     DesignInputError,
     DesignProposal,
     compile_task,
+    engineering_context,
     route_config,
 )
 from bearing_agent_system.design_space import (
@@ -19,7 +21,7 @@ from bearing_agent_system.design_space import (
     checked_geometry,
     coarse_sample,
 )
-from bearing_agent_system.design_task import Interval, TechnicalRoute
+from bearing_agent_system.design_task import Authority, Interval, TechnicalRoute
 from bearing_agent_system.engineering_evaluation import (
     CaseEvaluation,
     PhysicalRunSettings,
@@ -29,7 +31,9 @@ from bearing_agent_system.engineering_evaluation import (
 from bearing_agent_system.optimization_engine import (
     DGBBaselineEngine,
     StageLimits,
+    _latin_hypercube,
     propose_dgb_geometry,
+    sample_initial_geometry,
 )
 from bearing_agent_system.requirement_agent import RequirementAgent
 from bearing_agent_system.requirement_models import (
@@ -45,18 +49,9 @@ _CONTROL = StageControl(seed=208, sample_count=3, max_proposals=180)
 
 
 def proposal(*, loaded=False):
-    cases = [{"case_id": "loaded", "points": {}, "solid_temperature_c": 60, "rationale": "Study at inlet temperature"}]
-    if not loaded:
-        cases = [{"case_id": f"speed-{v}", "points": {"inner_speed_rpm": v},
-                  "solid_temperature_c": 68, "rationale": "Prescribed solid study based on the 60 °C inlet"}
-                 for v in (12000, 6000)]
     return DesignProposal.model_validate({
-        "cases": cases,
-        "objectives": [{"metric": "peak_contact_stress_mpa" if loaded else "power_loss_w",
-                        "direction": "MIN", "aggregation": "WORST_CASE",
-                        "preference_index": 0, "reason": "Declared priority"}]
-        + ([] if loaded else [{"metric": "life_h", "direction": "MAX", "aggregation": "WORST_CASE",
-                               "preference_index": 1, "reason": "User wants longer life"}]),
+        "solid_temperature_c": 60 if loaded else 68,
+        "temperature_rationale": "Prescribed temperature based on the oil inlet",
         "envelope_study": ({"B_mm": {"lower": 26, "upper": 31,
                                     "source": "Controlled study around the reported 27 mm envelope"}}
                            if loaded else {"D_mm": {"lower": 99, "upper": 103, "source": "Model preference"}}),
@@ -65,7 +60,7 @@ def proposal(*, loaded=False):
                                                       "outer_ring_material_id": "material:100Cr6-IBC"},
                     "lubricant_id": "lubricant:VG32", "rationale": "Controlled route",
                     "omega_llm": {"Dw_mm": {"lower": 18, "upper": 22}, "Dpw_mm": {"lower": 74, "upper": 80},
-                                  "fi": {"lower": 0.52, "upper": 0.55}, "fo": {"lower": 0.52, "upper": 0.55},
+                                  "fi": {"lower": 0.51, "upper": 0.52}, "fo": {"lower": 0.52, "upper": 0.53},
                                   "Z": {"lower": 5, "upper": 8}}}],
     })
 
@@ -111,9 +106,8 @@ def test_user_support_limits_and_goals_use_the_existing_compiler():
     agent.brief = loaded_brief().model_copy(update={"preferences": (), "quantitative_requirements": ()})
     turn = agent.respond("。".join(clauses))
     assert not turn.rejected and turn.ready_for_design
-    draft = proposal(loaded=True).model_dump(mode="json")
-    draft["objectives"][0].update(metric=stiffness, direction="MAX")
-    task = compile_task(turn.brief, DesignProposal.model_validate(draft), _OILS)
+    draft = proposal(loaded=True)
+    task = compile_task(turn.brief, draft, _OILS)
     performance = task.performance_requirements
     assert [(term.metric, term.direction, term.scope) for term in performance.objectives] == [(stiffness, "MAX", "RESEARCH")]
     assert [(c.metric, c.unit, c.operator, c.threshold, c.scope) for c in performance.constraints] == [
@@ -121,8 +115,8 @@ def test_user_support_limits_and_goals_use_the_existing_compiler():
         (stiffness, "N/m", ">=", 2e8, "RESEARCH"),
     ]
     qualitative = turn.brief.model_copy(update={"preferences": (_preference("关注轴系支承"),)})
-    with pytest.raises(DesignInputError, match="requires an explicit user objective"):
-        compile_task(qualitative, DesignProposal.model_validate(draft), _OILS)
+    with pytest.raises(DesignInputError, match="确认优化指标和方向"):
+        compile_task(qualitative, draft, _OILS)
 
 
 def test_qualitative_compactness_does_not_add_a_second_objective():
@@ -131,68 +125,39 @@ def test_qualitative_compactness_does_not_add_a_second_objective():
 
     power = explicit("优化目标是功耗尽可能低", "power_loss_w")
     brief = gearbox_brief().model_copy(update={"preferences": (power, _preference("使轴承结构更加紧凑"))})
-    draft = proposal().model_dump(mode="json")
-    draft["objectives"][1].update(metric="envelope_volume_mm3", direction="MIN")
-    dual = DesignProposal.model_validate(draft)
-    with pytest.raises(DesignInputError, match="Qualitative preference"):
-        compile_task(brief, dual, _OILS)
-    draft["objectives"].pop()
-    draft["preference_treatments"] = [{"preference_index": 1, "kind": "QUALITATIVE", "reason": "仅做定性说明"}]
-    task = compile_task(brief, DesignProposal.model_validate(draft), _OILS)
+    task = compile_task(brief, proposal(), _OILS)
+    assert "使轴承结构更加紧凑" in task.performance_requirements.user_preferences
     assert [o.metric for o in task.performance_requirements.objectives] == ["power_loss_w"]
     volume = explicit("同时最小化环形包络体积", "envelope_volume_mm3")
-    task = compile_task(brief.model_copy(update={"preferences": (power, volume)}), dual, _OILS)
+    task = compile_task(brief.model_copy(update={"preferences": (power, volume)}), proposal(), _OILS)
     assert [o.metric for o in task.performance_requirements.objectives] == ["power_loss_w", "envelope_volume_mm3"]
 
 
-def test_user_goal_binding_enforces_separate_life_floor_power_and_volume(tmp_path, monkeypatch):
+def test_user_goal_binding_enforces_separate_life_floor_power_and_volume():
     seed = gearbox_brief()
     floor = seed.quantitative_requirements[0].model_copy(update={"limit": seed.quantitative_requirements[0].limit.model_copy(
         update={"lower": 300, "source": UserSource(turn=1, message="基本额定寿命至少300小时", quote="基本额定寿命至少300小时")},
     )})
     brief = seed.model_copy(update={"quantitative_requirements": (floor,), "preferences": (
-        _preference("功耗越低越好"), _preference("外体积尽量紧凑"),
+        seed.preferences[0], ObjectivePreference(**_preference("外体积尽量紧凑").model_dump(),
+                                                 objective={"metric": "envelope_volume_mm3", "direction": "MIN"}),
     )})
-    draft = proposal().model_dump(mode="json")
-    draft["life_metric"] = "life_gz_basic_h"
-    draft["objectives"][1].update(metric="envelope_volume_mm3", direction="MIN", reason="Optimize the requested envelope")
-    valid = compile_task(brief, DesignProposal.model_validate(draft), _OILS)
+    valid = compile_task(brief, proposal().model_copy(update={"life_metric": "life_gz_basic_h"}), _OILS)
     req = valid.performance_requirements
     assert [(x.metric, x.direction) for x in req.objectives] == [("power_loss_w", "MIN"), ("envelope_volume_mm3", "MIN")]
     assert [(x.metric, x.operator, x.threshold) for x in req.constraints] == [("life_gz_basic_h", ">=", 300)]
-    broken = json.loads(json.dumps(draft))
-    broken["objectives"][1].update(metric="life_h", direction="MAX")
-    with pytest.raises(DesignInputError, match="conflicts with user preference"):
-        compile_task(brief, DesignProposal.model_validate(broken), _OILS)
-    model = SimpleNamespace(bind=lambda **kwargs: SimpleNamespace(
-        invoke=lambda messages: SimpleNamespace(content=json.dumps(broken)),
-    ))
-    monkeypatch.setattr("bearing_agent_system.bearing_design_agent._catalog_rows", lambda *_: _OILS)
-    monkeypatch.setattr(BearingDesignAgent, "_screen", lambda *a, **kw: pytest.fail("Invalid objectives reached the physical screen"))
-    settings = PhysicalRunSettings(tmp_path, tmp_path / "ref", tmp_path / "runs")
-    result = BearingDesignAgent(model).design(brief, settings=settings, stage_control=_CONTROL)
-    assert result.blockers and not result.screens and "conflicts with user preference" in result.blockers[0]
-    broken["objectives"] = draft["objectives"][:1]
-    broken["preference_treatments"] = [{"preference_index": 1, "kind": "QUALITATIVE", "reason": "ignore volume"}]
-    with pytest.raises(DesignInputError, match="requires the objective envelope_volume_mm3 MIN"):
-        compile_task(brief, DesignProposal.model_validate(broken), _OILS)
 
 
-def test_explicit_maximum_and_negated_goal_keep_their_actual_intent():
-    seed = gearbox_brief()
-    declaration = _preference("寿命越长越好")
-    structured = ObjectivePreference(**declaration.model_dump(), objective={"metric": "life_h", "direction": "MAX"})
-    brief = seed.model_copy(update={"preferences": (_preference("功耗越低越好"), structured)})
-    draft = proposal()
-    assert compile_task(brief, draft, _OILS).performance_requirements.objectives[1].direction == "MAX"
-    negated = brief.model_copy(update={"preferences": (brief.preferences[0], _preference("不追求包络体积最小"))})
-    raw = draft.model_dump()
-    raw["objectives"][1].update(metric="envelope_volume_mm3", direction="MIN")
-    with pytest.raises(DesignInputError, match="conflicts with user preference"):
-        compile_task(negated, DesignProposal.model_validate(raw), _OILS)
-    raw["objectives"] = raw["objectives"][:1]
-    raw["preference_treatments"] = [{"preference_index": 1, "kind": "QUALITATIVE", "reason": "The user rules out volume ranking"}]
-    assert len(compile_task(negated, DesignProposal.model_validate(raw), _OILS).performance_requirements.objectives) == 1
+def test_route_proposal_cannot_replace_or_drop_a_user_goal():
+    brief = gearbox_brief()
+    draft = proposal().model_dump()
+    assert "objectives" not in draft and "preference_treatments" not in draft
+    draft["objectives"] = [{"metric": "power_loss_w", "direction": "MAX"}]
+    draft["preference_treatments"] = [{"preference_index": 1, "kind": "QUALITATIVE"}]
+    task = compile_task(brief, DesignProposal.model_validate(draft), _OILS)
+    assert [(o.metric, o.direction) for o in task.performance_requirements.objectives] == [
+        ("power_loss_w", "MIN"), ("life_current_lp_basic_h", "MAX"),
+    ]
 
 
 def test_semantic_requirement_handoff_keeps_fixed_values_and_separate_life_threshold():
@@ -224,7 +189,6 @@ def test_semantic_requirement_handoff_keeps_fixed_values_and_separate_life_thres
     turn = agent.respond(message)
     assert turn.ready_for_design and not turn.rejected
     raw = proposal().model_dump()
-    raw["objectives"] = raw["objectives"][:1]
     raw["fit_inputs"] = [{"field": "inner_fit_um", "quote": "0.02毫米", "value": 20, "reason": "mm to μm"}]
     raw["routes"][0]["materials"] = {
         "inner_ring_material_id": "material:M50-VIMVAR-NOMINAL", "outer_ring_material_id": "material:M50-VIMVAR-NOMINAL",
@@ -242,16 +206,6 @@ def test_semantic_requirement_handoff_keeps_fixed_values_and_separate_life_thres
     goals, constraints = task.performance_requirements.objectives, task.performance_requirements.constraints
     assert [(goal.metric, goal.direction) for goal in goals] == [("power_loss_w", "MIN")]
     assert [(c.metric, c.operator, c.threshold) for c in constraints] == [("life_current_lp_basic_h", ">=", 500)]
-    raw["fit_inputs"][0]["value"] = -20
-    with pytest.raises(DesignInputError, match="value or unit conflicts"):
-        compile_task(turn.brief, DesignProposal.model_validate(raw), _OILS)
-    raw["fit_inputs"][0].update(quote="20 μm", value=20)
-    with pytest.raises(DesignInputError, match="Cannot compile user fit"):
-        compile_task(turn.brief, DesignProposal.model_validate(raw), _OILS)
-    raw["fit_inputs"][0]["quote"] = "0.02毫米"
-    raw["objectives"][0]["direction"] = "MAX"
-    with pytest.raises(DesignInputError, match="conflicts with user preference"):
-        compile_task(turn.brief, DesignProposal.model_validate(raw), _OILS)
 
 
 def test_lubrication_compiler_accepts_saved_oil_spelling_and_preserves_unsupported_mode():
@@ -273,16 +227,9 @@ def test_semantically_equivalent_objectives_keep_both_sources_in_one_term():
     preferences = tuple(ObjectivePreference(**_preference(phrase).model_dump(), objective={
         "metric": "power_loss_w", "direction": "MIN",
     }) for phrase in phrases)
-    raw = proposal().model_dump()
-    raw["objectives"] = [raw["objectives"][0], raw["objectives"][0] | {"preference_index": 1}]
     brief = seed.model_copy(update={"preferences": preferences})
-    objectives = compile_task(brief, DesignProposal.model_validate(raw), _OILS).performance_requirements.objectives
+    objectives = compile_task(brief, proposal(), _OILS).performance_requirements.objectives
     assert len(objectives) == 1 and all(phrase in objectives[0].preference_source for phrase in phrases)
-    raw["objectives"] = raw["objectives"][:1]
-    assert len(compile_task(brief, DesignProposal.model_validate(raw), _OILS).performance_requirements.objectives) == 1
-    raw["objectives"][0].update(aggregation="TARGET_CASE", case_id="speed-12000")
-    with pytest.raises(DesignInputError, match="Uncovered user optimization preferences"):
-        compile_task(brief, DesignProposal.model_validate(raw), _OILS)
 
 
 def test_alias_proxy_never_unlocks_the_user_material():
@@ -306,6 +253,40 @@ def test_alias_proxy_never_unlocks_the_user_material():
         route_config(task, invalid, _OILS)
 
 
+@pytest.mark.parametrize("size", [1, 7, 30, 200])
+def test_initial_lhs_stratifies_each_coordinate(size):
+    rows = list(_latin_hypercube(size, Random(208)))
+    assert len(rows) == size
+    for field in rows[0]:
+        assert sorted(int(row[field] * size) for row in rows) == list(range(size))
+    if size > 1:
+        assert rows != list(_latin_hypercube(size, Random(209)))
+
+
+@pytest.mark.parametrize("loaded", [True, False])
+def test_initial_lhs_preserves_geometry_and_replenishes_rejections(loaded):
+    draft = proposal(loaded=loaded)
+    task = compile_task(loaded_brief() if loaded else gearbox_brief(), draft, _OILS)
+    route = TechnicalRoute(route_id="steel", discrete_config=route_config(task, draft.routes[0], _OILS),
+                           source="test")
+    control = StageControl(seed=208, sample_count=30, max_proposals=200)
+    problem = build_route_problem(task, route, omega_llm=draft.routes[0].omega_llm,
+                                  recommendation_source="test", stage_control=control)
+    batch = sample_initial_geometry(problem)
+    assert batch == sample_initial_geometry(problem)
+    assert batch.space_used == "OMEGA_INIT"
+    assert len(set(batch.candidates)) == 30
+    assert all(c.d_mm == 50 and checked_geometry(c, problem.omega_init) for c in batch.candidates)
+    if loaded:
+        assert batch.proposals == 30
+        assert problem.omega_init.bounds["free_clearance_um"] == Interval(lower=6, upper=23)
+        assert sorted(int((c.free_clearance_um - 6) * 30 / 17) for c in batch.candidates) == list(range(30))
+        assert {c.Z for c in batch.candidates} == {5, 6, 7, 8}
+    else:
+        assert 30 < batch.proposals <= control.max_proposals
+        assert sum(batch.rejected.values()) == batch.proposals - 30
+
+
 def test_delegated_envelope_uses_documented_study_bounds_and_conditioned_sampling():
     brief = loaded_brief()
     draft = proposal(loaded=True)
@@ -324,16 +305,15 @@ def test_delegated_envelope_uses_documented_study_bounds_and_conditioned_samplin
     assert all(checked_geometry(candidate, problem.omega_hard) for candidate in batch.candidates)
 
 
-@pytest.mark.parametrize("change, error", [
-    ({"points": {"inner_speed_rpm": 13000}}, "outside user range"),
-    ({"points": {"inner_speed_rpm": 12000, "radial_load_n": 1000}}, "changed the user value"),
-])
-def test_model_cannot_change_the_external_conditions(change, error):
-    draft = proposal()
-    with pytest.raises(DesignInputError, match=error):
-        compile_task(gearbox_brief(), draft.model_copy(update={
-            "cases": (draft.cases[0].model_copy(update=change), draft.cases[1]),
-        }), _OILS)
+def test_design_agent_cannot_choose_a_point_from_a_speed_range():
+    brief = gearbox_brief()
+    group = brief.operating["default"]
+    speed = group.facts["inner_speed_rpm"].model_copy(update={
+        "value": None, "lower": 6000, "upper": 12000, "authority": "USER_BOUNDED",
+    })
+    group = group.model_copy(update={"facts": group.facts | {"inner_speed_rpm": speed}})
+    with pytest.raises(DesignInputError, match="inner_speed_rpm"):
+        compile_task(brief.model_copy(update={"operating": {"default": group}}), proposal(), _OILS)
 
 
 def test_hard_lifetime_model_and_clearance_units_are_not_invented():
@@ -369,11 +349,14 @@ def test_explicit_reference_temperature_controls_over_a_model_assumption():
     assert brief.operating["default"].facts["oil_inlet_temperature_c"].value == 55
 
 
-def test_time_weighted_power_does_not_invent_unknown_duty_weights():
-    draft = proposal()
-    term = draft.objectives[0].model_copy(update={"aggregation": "TIME_WEIGHTED"})
-    with pytest.raises(DesignInputError, match="verified user weights"):
-        compile_task(gearbox_brief(), draft.model_copy(update={"objectives": (term,)}), _OILS)
+def test_single_case_has_no_aggregation_choice_even_with_extra_model_output():
+    raw = proposal(loaded=True).model_dump(mode="json")
+    expected = compile_task(loaded_brief(), DesignProposal.model_validate(raw), _OILS)
+    raw["objectives"] = [{"aggregation": "MEAN"}]
+    actual = compile_task(loaded_brief(), DesignProposal.model_validate_json(json.dumps(raw)), _OILS)
+    assert actual == expected
+    term, = actual.performance_requirements.objectives
+    assert "target_case_id" not in term.model_dump() and "case_aggregation" not in term.model_dump()
 
 
 class _ScriptedModel:
@@ -392,6 +375,108 @@ class _ScriptedModel:
         return SimpleNamespace(content=json.dumps(response(request) if callable(response) else response))
 
 
+def test_dynamic_routes_screen_every_distinct_config_and_keep_backups(tmp_path, monkeypatch):
+    from bearing_agent_system.engineering_evaluation import _checks
+    from bearing_agent_system.physical_metrics import MetricEvidence
+
+    directory = tmp_path / "Resource"
+    directory.mkdir()
+    (directory / "lubricantDB.csv").write_text("oilName\nVG32\n", encoding="utf-8")
+    plan = proposal(loaded=True).model_dump(mode="json")
+    base = plan["routes"].pop()
+    for ring in ("100Cr6-IBC", "M50-VIMVAR-NOMINAL"):
+        for ball in ("100Cr6-IBC", "Si3N4-JTEKT", "M50-VIMVAR-NOMINAL"):
+            parts = {key: "material:" + (ball if key == "ball_material_id" else ring)
+                     for key in base["materials"]}
+            plan["routes"].append(dict(base, route_id=f"r{len(plan['routes'])}", materials=parts))
+    plan["routes"].append(dict(base, route_id="duplicate"))
+    calls = []
+
+    def simulate(problem, candidate, case, specs, base_metrics, settings):
+        calls.append(problem.route.route_id)
+        metrics = {specs[0].metric: MetricEvidence(value=160, unit="MPa", status="VALID",
+                   use="MODEL_RESEARCH", source="test", aggregation="peak")}
+        return CaseEvaluation(case_id=case.case_id, state="EVALUATED", checks=_checks(specs, metrics), metrics=metrics)
+
+    def select(request):
+        assert request["eligible_route_ids"] == [f"r{i}" for i in range(6)]
+        assert request["eligible_qualification"] == "FULLY_VERIFIED_FEASIBLE"
+        assert all(len(item["candidates"]) == 30 for item in request["routes"])
+        return {"lead_route_id": "r5", "evidence_ids": [request["routes"][5]["candidates"][0]["id"]]}
+
+    monkeypatch.setattr("bearing_agent_system.engineering_evaluation._run_case", simulate)
+    model = _ScriptedModel(plan, select)
+    result = BearingDesignAgent(model).design(
+        loaded_brief(), settings=PhysicalRunSettings(tmp_path, tmp_path / "ref", tmp_path / "runs"),
+        stage_control=StageControl(seed=208, sample_count=30, max_proposals=200),
+    )
+    assert model.requests[0]["samples_per_route"] == 30
+    assert result.lead.problem.route.route_id == "r5" and len(result.backup_route_ids) == 5
+    assert set(result.rejected_routes) == {"duplicate"}
+    assert len(calls) == 180
+
+
+@pytest.mark.parametrize("tier", ["FULLY_VERIFIED_FEASIBLE", "CONDITIONALLY_FEASIBLE", "closest_failure"])
+def test_selection_compares_verified_objectives_and_complete_violations(tmp_path, monkeypatch, tier):
+    from bearing_agent_system.engineering_evaluation import _checks
+    from bearing_agent_system.physical_metrics import MetricEvidence
+
+    directory = tmp_path / "Resource"
+    directory.mkdir()
+    (directory / "lubricantDB.csv").write_text("oilName\nVG32\nVG46\n", encoding="utf-8")
+    draft = proposal(loaded=True)
+    steel = draft.routes[0]
+    other = steel.model_copy(update={"route_id": "other", "lubricant_id": "lubricant:VG46"})
+    draft = draft.model_copy(update={"routes": (steel, other)})
+    brief = loaded_brief()
+    if tier == "CONDITIONALLY_FEASIBLE":
+        brief = brief.model_copy(update={"quantitative_requirements": (
+            *brief.quantitative_requirements, gearbox_brief().quantitative_requirements[-1],
+        )})
+    readings = iter([260, 220, 230, 240, 201, 280] if tier == "closest_failure"
+                    else [180, 160, 230, 240, 201, 280])
+
+    def simulate(problem, candidate, case, specs, base_metrics, settings):
+        value = next(readings)
+        metrics = {specs[0].metric: MetricEvidence(value=value, unit="MPa", status="VALID",
+                   use="MODEL_RESEARCH", source="test", aggregation="peak")}
+        return CaseEvaluation(case_id=case.case_id, state="INVALID" if value == 201 else "EVALUATED",
+                              checks=_checks(specs, metrics), metrics=metrics)
+
+    monkeypatch.setattr("bearing_agent_system.engineering_evaluation._run_case", simulate)
+
+    def select(request):
+        first, second = request["routes"]
+        assert request["eligible_qualification"] == tier
+        if tier == "closest_failure":
+            assert request["eligible_route_ids"] == ["steel", "other"]
+            assert first["closest_failure"]["max_normalized_excess"] == pytest.approx(0.1)
+        else:
+            assert request["eligible_route_ids"] == ["steel"]
+            obj, = first["conditional_objectives" if tier == "CONDITIONALLY_FEASIBLE" else "feasible_objectives"]
+            assert (obj["best"], obj["median"], obj["unit"]) == (160, 170, "MPa")
+        assert not second["feasible_objectives"]
+        if tier == "CONDITIONALLY_FEASIBLE":
+            # The steady temperature check is unknown, so no complete violation vector exists.
+            assert second["closest_failure"] is None
+        else:
+            assert second["closest_failure"] == {"candidate_id": second["candidates"][0]["id"],
+                                                 "max_normalized_excess": 0.2}
+        assert second["constraint_summary"]["user-1-upper"]["nearest_failure"]["excess"] == 40
+        return {"lead_route_id": "steel", "evidence_ids": [first["candidates"][1]["id"]],
+                "selection_reason": "优先探索粗筛应力较低的配置。"}
+
+    def choose_failed(request):
+        index = 2 if tier == "closest_failure" else 0
+        return {"lead_route_id": "other", "evidence_ids": [request["routes"][1]["candidates"][index]["id"]]}
+
+    model = _ScriptedModel(draft.model_dump(mode="json"), choose_failed, select)
+    settings = PhysicalRunSettings(tmp_path, tmp_path / "reference", tmp_path / "runs")
+    result = BearingDesignAgent(model).design(brief, settings=settings, stage_control=_CONTROL)
+    assert result.recommendation.selection_reason == "优先探索粗筛应力较低的配置。"
+    assert len(model.requests) == 3 and model.requests[-1]["correction"]
+
+
 @pytest.mark.parametrize("ids", [[], ["fabricated"]])
 def test_agent_report_uses_only_verified_selection_evidence(tmp_path, monkeypatch, ids):
     directory = tmp_path / "Resource"
@@ -400,6 +485,7 @@ def test_agent_report_uses_only_verified_selection_evidence(tmp_path, monkeypatc
     from bearing_agent_system.engineering_evaluation import summarize_stage
 
     def no_physics(problem, batch, settings, *, stage_id):
+        assert batch == sample_initial_geometry(problem)
         assert batch.candidates and problem.task.performance_requirements.constraints
         return summarize_stage((), stage_id=stage_id)
 
@@ -457,28 +543,35 @@ def test_broad_steel_category_keeps_all_matching_directory_choices():
     assert "CATEGORY" in choice.source
 
 
-def test_each_preference_needs_an_objective_or_explicit_treatment():
-    raw = proposal().model_dump(mode="json")
-    raw["objectives"] = raw["objectives"][:1]
-    with pytest.raises(DesignInputError, match="Uncovered user optimization preferences"):
-        compile_task(gearbox_brief(), DesignProposal.model_validate(raw), _OILS)
-    raw["preference_treatments"] = [
-        {"preference_index": 1, "kind": "CONSTRAINT", "reason": "Retain life floor", "constraint_ids": ["missing"]},
-    ]
-    with pytest.raises(DesignInputError, match="cite compiled constraint"):
-        compile_task(gearbox_brief(), DesignProposal.model_validate(raw), _OILS)
-    raw["preference_treatments"][0]["constraint_ids"] = ["user-1-lower"]
-    assert compile_task(gearbox_brief(), DesignProposal.model_validate(raw), _OILS)
-    raw["preference_treatments"] = [{"preference_index": 1, "kind": "OBJECTIVE", "reason": "Unbacked claim"}]
-    with pytest.raises(DesignInputError, match="with a compiled objective"):
-        compile_task(gearbox_brief(), DesignProposal.model_validate(raw), _OILS)
+def test_plan_interval_example_matches_route_schema():
+    from bearing_agent_system.bearing_design_agent import _PLAN
+
+    example = _PLAN.split('Example of format only: "omega_llm": ', 1)[1].splitlines()[0].removesuffix(".")
+    raw = proposal().model_dump()
+    raw["routes"][0]["omega_llm"] = json.loads(example)
+    interval = DesignProposal.model_validate(raw).routes[0].omega_llm["Dw_mm"]
+    assert (interval.lower, interval.upper) == (14, 18)
 
 
-def test_fixed_case_tolerates_rounding_but_keeps_the_user_number():
-    draft = proposal()
-    chosen = draft.cases[0].model_copy(update={"points": {"inner_speed_rpm": 12000, "axial_load_n": 1000.00000001}})
-    task = compile_task(gearbox_brief(), draft.model_copy(update={"cases": (chosen, draft.cases[1])}), _OILS)
-    assert task.operating_cases[0].axial_load_n == 1000
+def test_approximate_speed_compiles_as_one_point_without_changing_its_source():
+    brief = gearbox_brief()
+    group = brief.operating["default"]
+    speed = group.facts["inner_speed_rpm"].model_copy(update={
+        "value": 8000, "authority": Authority.USER_APPROXIMATE, "source": UserSource(turn=6, message="约8000 rpm"),
+    })
+    group = group.model_copy(update={"facts": group.facts | {"inner_speed_rpm": speed}})
+    task = compile_task(brief.model_copy(update={"operating": {"default": group}}), proposal(), _OILS)
+    point, = task.operating_cases
+    assert point.inner_speed_rpm == 8000
+    assert point.field_basis["inner_speed_rpm"].authority == "USER_APPROXIMATE"
+
+
+def test_design_agent_cannot_override_the_requirement_operating_point():
+    raw = proposal().model_dump()
+    assert "cases" not in raw
+    raw["cases"] = [{"points": {"inner_speed_rpm": 12000, "axial_load_n": 0}}]
+    case, = compile_task(gearbox_brief(), DesignProposal.model_validate(raw), _OILS).operating_cases
+    assert (case.inner_speed_rpm, case.outer_speed_rpm, case.radial_load_n, case.axial_load_n) == (9000, 0, 4500, 1000)
 
 
 def test_fit_requires_traceable_fixed_number_and_nondefault_basis():
@@ -497,13 +590,38 @@ def test_fit_requires_traceable_fixed_number_and_nondefault_basis():
         route_config(task, changed, _OILS)
 
 
+@pytest.mark.parametrize(("bore", "inner", "outer", "fits"), [
+    (30, 800, 0, (25, 0)), (50, 800, 0, (30, 0)), (80, 800, 0, (36, 0)),
+    (50, 0, 800, (0, 45)), (50, 800, -300, (30, 45)),
+])
+def test_fit_reference_follows_rotating_rings_and_size(bore, inner, outer, fits):
+    draft = proposal(loaded=True)
+    base = compile_task(loaded_brief(), draft, _OILS)
+    spec = base.envelope_specs["d_mm"].model_copy(update={"lower": bore, "upper": bore})
+    case = base.operating_cases[0].model_copy(update={"inner_speed_rpm": inner, "outer_speed_rpm": outer})
+    task = base.model_copy(update={"operating_cases": (case,), "envelope_specs": base.envelope_specs | {"d_mm": spec}})
+    config = route_config(task, draft.routes[0], _OILS)
+    assert (config.inner_fit_um, config.outer_fit_um) == fits
+
+
+def test_clearance_context_offers_catalog_ranges_but_keeps_explicit_user_value():
+    brief, draft = loaded_brief(), proposal(loaded=True)
+    context = engineering_context(brief)["free_clearance_um"]
+    assert context["groups_um"] == {"CN": {"lower": 6, "upper": 23}, "C3": {"lower": 18, "upper": 36}}
+    fixed = brief.envelope["d_mm"].requested.model_copy(update={"value": 0.004})
+    explicit = brief.model_copy(update={"design_values": {"free_clearance_mm": fixed}})
+    task = compile_task(explicit, draft, _OILS)
+    assert engineering_context(explicit, task)["free_clearance_um"]["interval"] == {"lower": 4, "upper": 4}
+    assert task.internal_specs["free_clearance_um"].authority == "USER_FIXED"
+
+
 def test_signed_outer_fit_survives_route_compilation():
     fact = RoutePreference(authority="USER_FIXED", selection="-10 μm",
                            source=UserSource(turn=2, message="外圈配合−0.01毫米"))
     brief = loaded_brief().model_copy(update={"design_choices": {"outer_fit": fact}})
     draft = proposal(loaded=True)
     config = route_config(compile_task(brief, draft, _OILS), draft.routes[0], _OILS)
-    assert (config.inner_fit_um, config.outer_fit_um) == (50, -10)
+    assert (config.inner_fit_um, config.outer_fit_um) == (30, -10)
 
 
 def test_short_fit_confirmation_compiles_with_its_question_as_evidence():
@@ -521,11 +639,21 @@ def test_saved_g02_configuration_basis_response_compiles():
     path = Path(__file__).resolve().parents[1] / "docs" / "pr05" / "closeout_model_decisions.json"
     calls = json.loads(path.read_text(encoding="utf-8"))["holdout_recheck"]["G02-pallet-roller"]
     fixture = json.loads((path.parent / "holdout_cases.json").read_text(encoding="utf-8"))[1]
+    # This archived response predates structured objectives. Confirm them on the requirement side.
     response = SimpleNamespace(content=calls[0]["response"], usage_metadata={})
     replay = SimpleNamespace(bind=lambda **kwargs: SimpleNamespace(invoke=lambda messages: response))
-    turn = RequirementAgent(replay, mode="autonomous").respond(fixture["message"])
-    assert turn.ready_for_design
+    agent = RequirementAgent(replay)
+    turn = agent.respond(fixture["message"])
+    assert not turn.ready_for_design
+    response.content = json.dumps({"edits": [
+        {"field": "preference", "text": "优先降低峰值接触应力", "objective": {"metric": "peak_contact_stress_mpa", "direction": "MIN"}},
+        {"field": "preference", "text": "希望寿命长", "objective": {"metric": "life_h", "direction": "MAX"}},
+    ]})
+    turn = agent.respond("确认最小化峰值接触应力、最大化寿命。")
+    assert turn.ready_for_design and len(turn.brief.preferences) == 2
     raw = json.loads(calls[1]["response"])
+    saved_case, = raw.pop("cases")
+    raw.update(solid_temperature_c=saved_case["solid_temperature_c"], temperature_rationale=saved_case["rationale"])
     draft = DesignProposal.model_validate(raw)
     task = compile_task(turn.brief, draft, _OILS)
     assert len(task.performance_requirements.objectives) == 2
@@ -536,7 +664,7 @@ def test_saved_g02_configuration_basis_response_compiles():
             task, TechnicalRoute(route_id=row.route_id, discrete_config=config, source=row.rationale),
             omega_llm=row.omega_llm, recommendation_source=row.rationale, stage_control=_CONTROL,
         )
-        assert config.inner_fit_um == 50 and config.outer_fit_um == 10 and config.room_temperature_c == 25
+        assert config.inner_fit_um == 30 and config.outer_fit_um == 0 and config.room_temperature_c == 25
         raw_basis = next(entry["configuration_basis"] for entry in raw["routes"] if entry["route_id"] == row.route_id)
         for field, text in row.configuration_basis.items():
             assert text.splitlines() == [raw_basis[field]["reason"], raw_basis[field]["research_assumption"]]
@@ -739,3 +867,42 @@ def test_selection_retry_reuses_evaluated_screen_and_never_invents_lead(tmp_path
         result = agent.design(brief, settings=settings, stage_control=_CONTROL, previous=result)
         assert len(calls) == before and len(model.requests) == 4
     assert result.lead and not result.blockers and result.recommendation.evidence_ids
+
+
+def test_revision_rejects_silent_empty_and_reuses_coarse_on_box_only_change(tmp_path, monkeypatch):
+    directory = tmp_path / "Resource"
+    directory.mkdir()
+    (directory / "lubricantDB.csv").write_text("oilName\nVG32\n", encoding="utf-8")
+    calls = []
+
+    def dry_case(problem, candidate, case, specs, base_metrics, settings):
+        calls.append(candidate)
+        return CaseEvaluation(case_id=case.case_id, state="EVALUATED", checks=(), metrics=base_metrics)
+
+    monkeypatch.setattr("bearing_agent_system.engineering_evaluation._run_case", dry_case)
+    initial = proposal(loaded=True)
+    revised = initial.routes[0].model_copy(
+        update={"omega_llm": initial.routes[0].omega_llm | {"Dw_mm": Interval(lower=19, upper=21)}},
+    )
+
+    def select(request):
+        route = request["routes"][0]
+        return {"lead_route_id": route["route"]["route_id"], "evidence_ids": [route["candidates"][0]["id"]]}
+
+    model = _ScriptedModel(
+        initial.model_dump(mode="json"), select,
+        {"routes": []},  # silent empty revision without feedback_decline -> blocked
+        {"routes": [revised.model_dump(mode="json")]},  # box-only revision -> reuses coarse & skips _select
+    )
+    agent = BearingDesignAgent(model)
+    settings = PhysicalRunSettings(tmp_path, tmp_path / "reference", tmp_path / "runs")
+    brief = loaded_brief()
+    first = agent.design(brief, settings=settings, stage_control=_CONTROL)
+    coarse_calls = len(calls)
+    fb = DesignFeedback(route_id="steel", note="adjust Dw", evidence=(first.lead.evidence,), affected_fields=("Dw_mm",))
+    silent = agent.design(brief, settings=settings, stage_control=_CONTROL, previous=first, feedback=fb)
+    assert silent.blockers and not silent.lead
+    updated = agent.design(brief, settings=settings, stage_control=_CONTROL, previous=first, feedback=fb)
+    assert not updated.blockers and updated.lead.problem.omega_init != first.lead.problem.omega_init
+    assert len(calls) == coarse_calls  # zero redundant coarse RoBAS calls
+    assert len(model.requests) == 4  # skipped redundant _select LLM call on existing-route revision

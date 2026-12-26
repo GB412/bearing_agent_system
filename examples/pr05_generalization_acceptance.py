@@ -30,7 +30,7 @@ def _run(model, fixture, root, resources, reference):
     bounds = StageLimits(max_proposals=fixture["max_stage_proposals"],
                          max_evaluations=fixture["max_stage_evaluations"])
     try:
-        turn = RequirementAgent(recorder, mode="autonomous").respond(fixture["message"])
+        turn = RequirementAgent(recorder).respond(fixture["message"])
         _write(root / "requirement_turn.json", turn.model_dump(mode="json"))
         checks["real_PR04_ready"] = turn.ready_for_design
         checks["multiple_preference_sources"] = len(turn.brief.preferences) >= 2

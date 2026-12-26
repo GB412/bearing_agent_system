@@ -23,6 +23,7 @@ from bearing_agent_system.llm_client import make_deepseek_model
 from bearing_agent_system.optimization_engine import DGBBaselineEngine, StageLimits
 from bearing_agent_system.requirement_models import (
     NumericFact,
+    ObjectivePreference,
     OperatingConditions,
     QuantitativeRequirement,
     RequirementBrief,
@@ -56,9 +57,10 @@ def gearbox_brief():
     """Use the saved PR-04 handoff with a synthetic user supplement for this experiment."""
     path = Path(__file__).resolve().parents[1] / "docs" / "pr04" / "requirement_brief.json"
     brief = RequirementBrief.model_validate_json(path.read_bytes())
-    source = _source(5, "验收补充：环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。"
+    source = _source(5, "验收补充：本次按内圈9000 rpm计算。环境50℃、进油60℃。套圈固定用100Cr6；请比较同套圈的钢球和氮化硅球。"
                        "油可以用VG32或VG46。兼顾长寿命。寿命至少5小时，功耗最多5000瓦，整体稳态温度不超过95℃。")
     facts = brief.operating["default"].facts | {
+        "inner_speed_rpm": _fixed(9000, "rpm", source),
         "ambient_temperature_c": _fixed(50, "degC", source),
         "oil_inlet_temperature_c": _fixed(60, "degC", source),
     }
@@ -70,7 +72,10 @@ def gearbox_brief():
             "ball_material": RoutePreference(authority="USER_BOUNDED", options=("100Cr6", "氮化硅"), source=source),
             "lubricant": RoutePreference(authority="USER_BOUNDED", options=("VG32", "VG46"), source=source),
         },
-        "preferences": (*brief.preferences, Statement(text="兼顾长寿命", source=source)),
+        "preferences": (
+            ObjectivePreference(**brief.preferences[0].model_dump(), objective={"metric": "power_loss_w", "direction": "MIN"}),
+            ObjectivePreference(text="兼顾长寿命", source=source, objective={"metric": "life_h", "direction": "MAX"}),
+        ),
         "quantitative_requirements": (
             _limit("life_h", 5, "h", source, lower=True), _limit("power_loss_w", 5000, "W", source),
             _limit("bearing_temperature_limit_c", 95, "degC", source),
@@ -95,7 +100,8 @@ def loaded_brief():
                       authority="AGENT_DECIDED", unit="mm", reported_unit=None, source=source,
                   ))},
         operating={"default": OperatingConditions(facts=facts)},
-        preferences=(Statement(text="降低接触应力", source=source),),
+        preferences=(ObjectivePreference(text="降低接触应力", source=source,
+                                         objective={"metric": "peak_contact_stress_mpa", "direction": "MIN"}),),
         quantitative_requirements=(_limit("peak_contact_stress_mpa", 200, "MPa", source),),
     )
 
@@ -138,8 +144,8 @@ def _gearbox(root, agent, settings, control, assess):
                                    if any(case.state == "EVALUATED" and case.solver_launched
                                           for item in row.evidence.candidates for case in item.cases)}) >= 2
            and bool(result.lead))
-    assess("P5-05_multicase_objectives", result.task and
-           {c.inner_speed_rpm for c in result.task.operating_cases} == {6000, 12000} and
+    assess("P5-05_single_point_objectives", result.task and
+           result.task.operating_cases[0].inner_speed_rpm == 9000 and
            all(c.temperature_kind == "PRESCRIBED_SOLID" and c.basis.authority == "ASSUMED_EXTERNAL"
                for c in result.task.operating_cases) and
            {"power_loss_w", "life"} <= {term.metric if not term.metric.startswith("life_") else "life"

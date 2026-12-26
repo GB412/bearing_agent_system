@@ -36,14 +36,22 @@ def _sha_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+_EXE_CACHE: dict[tuple[str, int, int], dict] = {}
+
+
 def inspect_executable(resources: str | Path) -> dict:
-    """Verify MZ/PE x86 and *exact source-archive* digest before execution."""
+    """Verify MZ/PE x86 and *exact source-archive* digest once per unchanged binary."""
     exe = Path(resources) / "exe" / "RoBAS_v2.exe"
     if exe.is_symlink() or not exe.is_file():
         raise SolverProbeError("Original RoBAS_Resources/exe/RoBAS_v2.exe is missing")
-    size = exe.stat().st_size
+    stat = exe.stat()
+    size = stat.st_size
     if not 512 <= size <= _MAX_EXE:
         raise SolverProbeError("Unexpected RoBAS_v2.exe file size")
+    cache_key = (str(exe.resolve()), stat.st_mtime_ns, size)
+    cached = _EXE_CACHE.get(cache_key)
+    if cached is not None:
+        return dict(cached)
     with exe.open("rb") as stream:
         head = stream.read(512)
     if head[:2] != b"MZ":
@@ -64,12 +72,14 @@ def inspect_executable(resources: str | Path) -> dict:
         raise SolverProbeError(
             "RoBAS_v2.exe SHA-256 differs from the user-provided original archive; "
             "do not execute an unverified binary")
-    return {
+    result = {
         "relative_path": "exe/RoBAS_v2.exe",
         "sha256": digest, "size_bytes": size,
         "pe_machine": "x86",
         "verified_source_archive_binary": True,
     }
+    _EXE_CACHE[cache_key] = result
+    return dict(result)
 
 
 def inspect_static_input(input_path: str | Path, *, family: str) -> dict:

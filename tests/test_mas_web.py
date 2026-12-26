@@ -10,9 +10,15 @@ import pytest
 from test_pr07_mas import _Decider, _reply, _Responses
 from test_pr07_mas import case as case
 
-from bearing_agent_system.mas_cli import add_run_arguments
-from bearing_agent_system.mas_web import MASWebServer, RunOptions, WebTask, _presentation
-from bearing_agent_system.mas_workflow import _case_checks
+from bearing_agent_system.engineering_evaluation import CaseEvaluation, case_checks
+from bearing_agent_system.mas_cli import add_run_arguments, build_workflow
+from bearing_agent_system.mas_web import (
+    MASWebServer,
+    RunOptions,
+    WebTask,
+    _ball_contacts,
+    _presentation,
+)
 from bearing_agent_system.physical_metrics import MetricEvidence
 
 OPTIONS = RunOptions(308, 1, 8, 1, 1, 40)
@@ -24,9 +30,26 @@ def test_cli_and_web_share_v3_defaults_and_separate_proposal_budgets():
     args = parser.parse_args([])
     options = RunOptions(*(getattr(args, key) for key in RunOptions.__dataclass_fields__))
     coarse, stages = options.controls()
-    assert (coarse.sample_count, coarse.max_proposals, stages.max_evaluations, stages.max_proposals) == (20, 200, 20, 200)
+    assert (coarse.sample_count, coarse.max_proposals, stages.max_evaluations, stages.max_proposals) == (30, 200, 20, 200)
     assert options.max_probes == 1
     assert OPTIONS.controls()[0].max_proposals == 200 and OPTIONS.controls()[1].max_proposals == 8
+
+
+def test_stage_contacts_require_bound_output_valid_units_and_values(tmp_path):
+    case = CaseEvaluation(case_id="speed", state="EVALUATED", metrics={}, checks=(),
+                          output_validity="VALID_CORE", input_sha256="source", run_directory=str(tmp_path))
+    path = tmp_path / "parsed_results.json"
+    assert _ball_contacts(case) == []
+    parsed = {"files": {"DATA.txt": {"sha256": "source"}}, "source_binding": {"status": "HASH_VERIFIED"},
+              "contacts": [{"rolling_element": 2,
+                            "inner": {"stress": {"status": "VALID", "value": 1700, "unit": "MPa"},
+                                      "load": {"status": "VALID", "value": 0, "unit": "N"}},
+                            "outer": {"stress": {"status": "VALID", "value": 1e9, "unit": "Pa"},
+                                      "load": {"status": "INVALID", "value": 50, "unit": "N"}}}]}
+    path.write_text(json.dumps(parsed), encoding="utf-8")
+    assert _ball_contacts(case) == [{"ball": 2, "inner_load": 0, "inner_stress": 1700}]
+    assert _ball_contacts(case.model_copy(update={"input_sha256": "other"})) == []
+    assert _ball_contacts(case.model_copy(update={"output_validity": "UNVERIFIED"})) == []
 
 
 def test_candidate_snapshot_includes_auxiliary_support_metrics(case):
@@ -48,6 +71,10 @@ def test_candidate_snapshot_includes_auxiliary_support_metrics(case):
             saved = point["cases"][0]["metrics"][key]
             assert saved["value"] == current.metrics[key].value > 0
             assert saved["status"] == "VALID" and saved["unit"] == ("mm" if suffix == "mm" else "1")
+    for key, unit in (("ball_diameter_ratio", "1"), ("filling_angle_deg", "°"),
+                      ("cage_inner_bridge_mm", "mm"), ("cage_radial_thickness_mm", "mm")):
+        saved = point["cases"][0]["metrics"][key]
+        assert saved["value"] == current.metrics[key].value > 0 and saved["unit"] == unit
     shown = point["cases"][0]["metrics"]["axial_stiffness_n_m"]
     assert shown == {"value": 7.319e6, "unit": "N/m", "status": "VALID", "source": metric.source, "line": 333}
     assert [item["objective"]["metric"] for item in point["objectives"]] == [obj.objective.metric for obj in old.objectives]
@@ -67,6 +94,26 @@ def service(task):
 
 def state(task):
     return json.loads(task.published()[1])
+
+
+def test_follow_up_is_one_ordered_message_with_separate_blockers(case, tmp_path):
+    _, _, settings = case
+    questions = ["内圈转速是多少 rpm？", "径向载荷是多少 N？", "轴向载荷是多少 N？"]
+    model = _Responses({"reply": "\n".join(questions)})
+
+    def factory(folder, options, progress):
+        control, limits = options.controls()
+        return build_workflow(model, settings, control=control, limits=limits, progress=progress)
+
+    task = WebTask(factory, tmp_path, OPTIONS)
+    task._run("低速重载，主要承受径向载荷。", False)
+    final = state(task)
+    assert len(model.requests) == 1
+    assert len(final["messages"]) == 2
+    assert final["messages"][-1] == {"role": "assistant", "text": "\n".join(questions)}
+    assert final["events"][-1]["blockers"] == final["report"]["requirement_blockers"]
+    saved = json.loads((tmp_path / task.task_id / "result.json").read_text(encoding="utf8"))
+    assert saved["web"]["messages"] == final["messages"]
 
 
 def wait_state(task, predicate):
@@ -145,16 +192,20 @@ def test_single_writer_refresh_and_reconnect(case, tmp_path):
         assert post(url, ready, "start") == 409
         assert [e["seq"] for e in final["events"]] == list(range(1, len(final["events"]) + 1))
         assert [e["event"] for e in final["events"]].count("search_completed") == 1
-        assert final["totals"] == {"evaluations": 1, "solver_launches": 0, "cache_hits": 2}
+        assert final["totals"] == {"evaluations": 1, "solver_launches": 0, "cache_hits": 1}
         report = final["report"]
         original_report = json.loads(json.dumps(workflow.report()))
         assert report["pareto"] == original_report["pareto"] and report["solutions"] == original_report["solutions"]
         point, = report["candidate_points"]
         row, = workflow._current_rows().values()
         assert point["evaluation_id"] == row.evaluation_id and point["candidate_id"] == row.candidate_id
-        assert point["constraint_details"] == _case_checks(row, workflow.session.routes[row.route_id].problem.task)
+        assert point["constraint_details"] == case_checks(row, workflow.session.routes[row.route_id].problem.task)
         saved = json.loads((tmp_path / final["task_id"] / "result.json").read_bytes())
         assert saved["candidate_points"] == report["candidate_points"] and saved["web"]["events"] == final["events"]
+        assert saved["web"]["options"] == final["options"] and saved["web"]["design_prompt"]
+        view, = [event["stage_view"] for event in final["events"] if event["event"] == "search_completed"]
+        assert view["candidate_id"] == point["candidate_id"]
+        assert [c["case_id"] for c in view["cases"]] == [c["case_id"] for c in point["cases"]]
         assert post(url, final, "new") == 200
         fresh = state(task)
         assert fresh["task_id"] != final["task_id"] and fresh["events"] == [] and fresh["report"] is None
@@ -211,23 +262,6 @@ def test_loopback_origin_assets_and_read_only_mode(tmp_path):
         with pytest.raises(HTTPError, match="404"):
             urlopen(url + "/api/files?path=../../.env", timeout=5)
         assert not list(tmp_path.iterdir())
-
-
-def test_snapshot_preserves_same_metric_for_separate_operating_cases(case):
-    make, _, _ = case
-    workflow = make(_Decider({"action": "FINISH"}))
-    workflow.submit(start=True)
-    route = workflow.session.routes["a"]
-    old, = route.evaluations.values()
-    item = old.objectives[0]
-    pair = tuple(item.model_copy(update={"objective": item.objective.model_copy(update={
-        "case_aggregation": "TARGET_CASE", "target_case_id": key,
-    }), "value": value}) for key, value in (("low", 10), ("high", 20)))
-    route.evaluations[old.candidate_id] = old.model_copy(update={"objectives": pair})
-    point, = _presentation(workflow)["candidate_points"]
-    assert [(item["objective"]["target_case_id"], item["value"]) for item in point["objectives"]] == [
-        ("low", 10), ("high", 20),
-    ]
 
 
 def test_progress_reuses_frozen_report_until_the_next_result(case, tmp_path):

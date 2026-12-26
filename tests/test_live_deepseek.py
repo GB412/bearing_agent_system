@@ -16,7 +16,7 @@ pytestmark = pytest.mark.live
 def agent():
     if os.getenv("RUN_DEEPSEEK_LIVE") != "1":
         pytest.skip("Set RUN_DEEPSEEK_LIVE=1 to use the paid DeepSeek API")
-    return RequirementAgent(make_deepseek_model(), mode="autonomous")
+    return RequirementAgent(make_deepseek_model())
 
 
 def test_drive_permissions_and_loads(agent):

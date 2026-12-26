@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from hashlib import sha256
 from pathlib import Path
 
+from .dgb_geometry import _dotnet_round
 from .robas_dgb_input import builtin_ball_count
 from .robas_solver import _MAX_INPUT, _MAX_OUTPUT
 
@@ -81,11 +82,9 @@ def _lines(text: str) -> list[str]:
 
 def dotnet_round(value: float, digits: int) -> float:
     """Match Math.Round(double, digits)' scaled ties-to-even behavior."""
-    scale = 10 ** digits
-    scaled = value * scale
-    if not math.isfinite(scaled) or abs(scaled) >= 1e16:
+    if not math.isfinite(value) or abs(value * (10 ** digits)) >= 1e16:
         return value
-    return round(scaled) / scale
+    return _dotnet_round(value, digits)
 
 
 def _metric(raw: str, unit: str, line: int, scale: float = 1.0, digits: int | None = None) -> dict:

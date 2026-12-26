@@ -34,20 +34,34 @@ from examples.pr03_engineering_acceptance import expansion_problem
 from examples.pr05_design_acceptance import Recorder, _write, gearbox_brief, loaded_brief
 
 CONTROL = StageControl(seed=208, sample_count=1, max_proposals=120)
-GEARBOX = CandidateParameters(d_mm=50, D_mm=93.06, B_mm=27.99, Dw_mm=12.803, Z=11, Dpw_mm=66.57,
-                              fi=0.5270716460891977, fo=0.5224470039946834, free_clearance_um=2.28777230742819)
-ROLLER = CandidateParameters(d_mm=50, D_mm=110, B_mm=28.14, Dw_mm=18.344, Z=11, Dpw_mm=77.76,
-                             fi=0.5270716460891977, fo=0.5224470039946834, free_clearance_um=2.28777230742819)
+GEARBOX = CandidateParameters(d_mm=50, D_mm=93.06, B_mm=27.99, Dw_mm=12.803, Z=9, Dpw_mm=66.57,
+                              fi=0.515, fo=0.5224470039946834, free_clearance_um=6)
+ROLLER = CandidateParameters(d_mm=50, D_mm=110, B_mm=28.14, Dw_mm=18.344, Z=8, Dpw_mm=77.76,
+                             fi=0.515, fo=0.5224470039946834, free_clearance_um=6)
+
+
+def _archived_plan(index):
+    # Only borrow the archived routes and shared solid reference. The brief sets speed and load.
+    docs = Path(__file__).resolve().parents[1] / "docs" / "pr05"
+    responses = json.loads((docs / "closeout_model_decisions.json").read_bytes())["regression_v5"]["."]
+    raw = json.loads(responses[index]["response"])
+    temperature, = {c["solid_temperature_c"] for c in raw.pop("cases")}
+    return DesignProposal.model_validate(raw | {"solid_temperature_c": temperature,
+                                                 "temperature_rationale": "Archived PR-05 solid reference"})
 
 
 def _cases(settings):
-    docs = Path(__file__).resolve().parents[1] / "docs" / "pr05"
-    responses = json.loads((docs / "closeout_model_decisions.json").read_bytes())["regression_v5"]["."]
     oils = _catalog_rows(settings.resources / "Resource" / "lubricantDB.csv", "oilName", "Invalid directory")
     for index, route_id, brief in ((0, "candidate-steel-vg32", gearbox_brief()), (4, "candidate-a", loaded_brief())):
-        plan = DesignProposal.model_validate_json(responses[index]["response"])
+        plan = _archived_plan(index)
         task = compile_task(brief, plan, oils)
         proposal = next(route for route in plan.routes if route.route_id == route_id)
+        if index == 4:
+            # Preserve the archived stress-violation control (not a production fit default).
+            proposal = proposal.model_copy(update={
+                "inner_fit_um": 50, "outer_fit_um": 10,
+                "configuration_basis": dict.fromkeys(("inner_fit_um", "outer_fit_um"), "PR-06 stress control"),
+            })
         route = TechnicalRoute(route_id=route_id, source=proposal.rationale,
                                discrete_config=route_config(task, proposal, oils))
         yield brief, build_route_problem(task, route, omega_llm=proposal.omega_llm,
@@ -82,7 +96,7 @@ def _geometry_control(root, agent, settings):
                        "几何提案未形成合法候选，说明证据能支持的搜索建议。")
     return (
         stage.evaluations == stage.solver_launches == 0
-        and stage.rejected == {"EMPTY_OR_INCOMPATIBLE_PROPOSAL": 1}
+        and stage.rejected == {"FILLING_ANGLE_BOX_CONFLICT": 1}
         and any(f.kind == "SEARCH" for f in report.findings)
         and report.facts["stage-1"]["initial_ball_spacing"]["overlap_throughout_box"]
         and any(s.intent == "REVISE_ROUTE" and set(s.affected_fields) & {"Z", "Dw_mm", "Dpw_mm"}
@@ -97,7 +111,6 @@ def _revision_outcome(original, revised, affected_fields, settings):
     applied = None
     for row in revised.screens:
         problem = row.problem
-        problem.check_consistency()
         if problem.task != original.task:
             return None
         for candidate in row.samples.candidates:
@@ -127,7 +140,7 @@ def _design_revision(root, report, model, brief, gear, point, settings):
         return False
     feedback = report.to_design_feedback(chosen)
     contrast = next((probe.candidate for probe in report.probes
-                     if probe.changes == {"free_clearance_um": (GEARBOX.free_clearance_um, 4.5)}), None)
+                     if probe.changes == {"free_clearance_um": (GEARBOX.free_clearance_um, 10)}), None)
     if contrast is None or not all(any(row is item for row in feedback.evidence) for item in (point, contrast)):
         return False
     _write(root / "design-feedback.json", feedback.model_dump(mode="json"))
@@ -149,9 +162,9 @@ def _design_revision(root, report, model, brief, gear, point, settings):
 
 def _power_report(root, agent, gear, point, settings):
     return _diagnose(root, "power-clearance", agent, gear, (point,), settings,
-                     "比较双工况功耗和工作游隙，整体热平衡限值需单列。"
+                     "分析当前工况的功耗和工作游隙，整体热平衡限值需单列。"
                      "需要查明当前工作游隙对初始游隙的局部响应，若有诊断价值，请对当前同一几何仅将初始游隙设为"
-                     "4.5 μm作一个对照点，其他条件保持。如果对照支持调整优先推荐域，给出一个明确的 "
+                     "10 μm作一个对照点，其他条件保持。如果对照支持调整优先推荐域，给出一个明确的 "
                      "REVISE_ROUTE 建议，仅涉及 free_clearance_um，并引用对照证据。", max_probes=1)
 
 
@@ -177,7 +190,7 @@ def run(root, settings, model):
     shortage = expansion_problem(minimum_life_h=10_000)
     life = _stages(engine, shortage, 1)[0]
     lifetime = _diagnose(root, "life", agent, shortage, (life,), settings,
-                         "定位已观测寿命不足，明确计算所用寿命模型和未覆盖工况。")
+                         "定位已观测寿命不足，明确计算所用寿命模型和适用工况。")
     checks["P6-01-stress-and-life"] = (
         loaded.check_states["user-1-upper"] == "FAIL" and life.failed_checks == {"research-life": 1}
         and all(any(row.kind == "VIOLATION" for row in report.findings) for report in (stress, lifetime))
@@ -193,7 +206,7 @@ def run(root, settings, model):
     checks["P6-05-real-controlled-probe"] = (
         report.probe_evaluations == 1 and report.solver_launches > 0 and len(report.probes) == 1
         and set(report.probes[0].changes) == {"free_clearance_um"}
-        and report.probes[0].changes["free_clearance_um"][1] == 4.5
+        and report.probes[0].changes["free_clearance_um"][1] == 10
     )
     abnormal = expansion_problem(free_clearance_um=80)
     failed = _stages(engine, abnormal, 1)[0]

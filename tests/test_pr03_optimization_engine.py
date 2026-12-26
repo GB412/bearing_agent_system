@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import replace
+from math import radians, sin
 from random import Random
 
 import pytest
@@ -8,11 +9,15 @@ from test_pr02_engineering import sample_solver as sample_solver
 from bearing_agent_system import optimization_engine
 from bearing_agent_system.design_space import (
     DesignSpaceError,
+    StageControl,
     build_route_problem,
     checked_geometry,
     coarse_sample,
+    effective_candidate,
+    max_search_count,
+    preferred_ball_ratios,
 )
-from bearing_agent_system.design_task import CandidateParameters, DesignTaskBrief
+from bearing_agent_system.design_task import CandidateParameters, DesignTaskBrief, Interval
 from bearing_agent_system.dgb_geometry import DGBGeometryError
 from bearing_agent_system.engineering_evaluation import (
     CandidateVerificationResult,
@@ -30,6 +35,7 @@ from bearing_agent_system.optimization_engine import (
     _propose,
     _violation,
     _zero_scales,
+    sample_initial_geometry,
 )
 from examples.pr02_engineering_acceptance import gearbox_task, route_problem
 from examples.pr03_engineering_acceptance import expansion_problem
@@ -49,8 +55,8 @@ def test_repeatable_resume_expansion_and_zero_improvement(sample_solver):
     stages = _run_two(engine, problem)
     assert [stage.candidates[0].candidate.D_mm for stage in stages] == [110, 107.29]
     assert stages[1].improved and stages[1].cumulative.evaluations == 2
-    assert stages[1].cumulative.stages == 2 and stages[1].cumulative.solver_launches == 4
-    assert len(calls) == 4
+    assert stages[1].cumulative.stages == 2 and stages[1].cumulative.solver_launches == 2
+    assert len(calls) == 2
 
     state = engine.start(problem, 308)
     limits = StageLimits(max_proposals=80, max_evaluations=1)
@@ -63,7 +69,7 @@ def test_repeatable_resume_expansion_and_zero_improvement(sample_solver):
     empty, _ = engine.run_stage(problem, state, StageLimits(max_proposals=8, max_evaluations=1))
     assert empty.proposals == empty.rejected["DUPLICATE"] == 8
     assert empty.evaluations == 0 and not empty.improved and empty.solver_launches == 0
-    assert empty.stop_reason == "PROPOSAL_LIMIT" and len(calls) == 8
+    assert empty.stop_reason == "PROPOSAL_LIMIT" and len(calls) == 4
 
 
 def test_priority_global_and_neighborhood_continue_after_warmup(sample_solver, monkeypatch):
@@ -76,6 +82,8 @@ def test_priority_global_and_neighborhood_continue_after_warmup(sample_solver, m
     for _ in range(2):
         stage, _ = engine.run_stage(problem, state, limits)
         assert set(stage.evaluated_sources) == {"INITIAL", "GLOBAL", "NEIGHBORHOOD"}
+        assert all(0.505 <= row.candidate.fi <= 0.520 and 0.515 <= row.candidate.fo <= 0.530
+                   for row in stage.candidates)
         assert stage.evaluations == sum(stage.evaluated_sources.values()) == 6
         assert stage.proposals <= limits.max_proposals
 
@@ -116,8 +124,8 @@ def test_external_result_anchors_next_stage_without_resampling_or_recounting(sam
     assert second.global_pareto[trial.qualification] == (trial.candidate_id,)
     assert second.imported == 1 and second.rejected == {"DUPLICATE": 6}
     assert second.evaluations == second.solver_launches == second.cache_hits == 0
-    assert second.cumulative.evaluations == 1 and second.cumulative.solver_launches == 2
-    assert not second.improved and len(calls) == 4
+    assert second.cumulative.evaluations == 1 and second.cumulative.solver_launches == 1
+    assert not second.improved and len(calls) == 2
 
 
 def test_external_import_is_atomic_and_keeps_most_complete_evidence(sample_solver):
@@ -125,8 +133,8 @@ def test_external_import_is_atomic_and_keeps_most_complete_evidence(sample_solve
     problem = expansion_problem(minimum_life_h=10_000)
     engine = DGBBaselineEngine(settings)
     state = engine.start(problem, 308)
-    partial = evaluate_candidate(problem, coarse_sample(problem).candidates[0], settings)
-    complete = evaluate_candidate(problem, partial.candidate, settings, full_evidence=True, prior=partial)
+    complete = evaluate_candidate(problem, coarse_sample(problem).candidates[0], settings)
+    partial = complete.model_copy(update={"objectives_complete": False})
     with pytest.raises(ValueError, match="different task or route"):
         engine.import_results(problem, state, (partial, complete.model_copy(update={"task_signature": "wrong"})))
     with pytest.raises(ValueError, match="physical run settings"):
@@ -135,7 +143,7 @@ def test_external_import_is_atomic_and_keeps_most_complete_evidence(sample_solve
     assert not state._history
     engine.import_results(problem, state, (partial,))
     engine.import_results(problem, state, (complete, partial))
-    assert list(state._history.values()) == [complete] and len(calls) == 2
+    assert list(state._history.values()) == [complete] and len(calls) == 1
 
 
 def test_first_stage_recovers_after_initial_candidate_and_subsequent_duplicates(sample_solver):
@@ -148,7 +156,7 @@ def test_first_stage_recovers_after_initial_candidate_and_subsequent_duplicates(
     assert [r.candidate.D_mm for r in stage.candidates] == [110, 107.29]
     assert stage.evaluated_sources == {"INITIAL": 1, "GLOBAL": 1}
     assert stage.rejected["DUPLICATE"] >= 12
-    assert stage.proposals <= 24 and len(calls) == 4
+    assert stage.proposals <= 24 and len(calls) == 2
 
 
 def test_new_pareto_trade_off_improves_even_with_same_extremes(sample_solver, monkeypatch):
@@ -195,19 +203,37 @@ def test_endpoints_are_selected_after_first_four_and_include_an_actual_compromis
 def test_objective_progress_accounts_for_max_negative_values_and_zero_baselines():
     from types import SimpleNamespace
 
-    terms = (SimpleNamespace(metric="loss", direction="MIN", case_aggregation="WORST_CASE", target_case_id=None),
-             SimpleNamespace(metric="clearance", direction="MAX", case_aggregation="TARGET_CASE", target_case_id="hot"))
+    terms = (SimpleNamespace(metric="loss", direction="MIN"),
+             SimpleNamespace(metric="clearance", direction="MAX"))
     changes = optimization_engine._objective_progress(terms, {"same": (0.0, -5.0)}, {"same": (-2.0, -4.0)})["same"]
-    assert changes[1]["target_case_id"] == "hot" and changes[0]["case_aggregation"] == "WORST_CASE"
     assert changes[0]["delta"] == 2 and changes[0]["relative"] is None
     assert changes[1]["delta"] == 1 and changes[1]["relative"] == pytest.approx(.20)
 
 
-def test_zero_wall_cannot_be_imported_or_reach_the_solver(sample_solver):
+@pytest.mark.parametrize(("fi", "fo"), [(0.5049, 0.525), (0.5201, 0.525), (0.515, 0.5149), (0.515, 0.641194)])
+def test_out_of_study_curvatures_never_launch_or_enter_search_history(sample_solver, fi, fo):
+    settings, calls = sample_solver
+    problem = route_problem(gearbox_task(), "m50")
+    candidate = CandidateParameters(d_mm=50, D_mm=110, B_mm=27, Dw_mm=15, Z=9, Dpw_mm=80,
+                                    fi=fi, fo=fo, free_clearance_um=0)
+    row = evaluate_candidate(problem, candidate, settings)
+    assert row.geometry_error and all(case.state == "SKIPPED" for case in row.cases)
+    archived = row.model_copy(update={"qualification": "FULLY_VERIFIED_FEASIBLE", "geometry_error": None})
+    with pytest.raises(DesignSpaceError, match="outside the active domain"):
+        DGBBaselineEngine(settings).start(problem, 308, coarse_results=(archived,))
+    assert not calls
+
+
+@pytest.mark.parametrize("outside, pitch, code", [
+    (74.01, 64, "NONPOSITIVE_GROOVE_WALL"),
+    (74.02, 63.1, "INSUFFICIENT_GROOVE_WALL"),
+    (74.02, 59.99, "INSUFFICIENT_GROOVE_WALL"),
+])
+def test_thin_wall_cannot_be_imported_or_reach_the_solver(sample_solver, outside, pitch, code):
     settings, calls = sample_solver
     base = expansion_problem()
-    candidate = CandidateParameters(d_mm=48, D_mm=70.01, B_mm=20, Dw_mm=10, Z=8, Dpw_mm=60,
-                                    fi=.52, fo=.5002, free_clearance_um=0)
+    candidate = CandidateParameters(d_mm=48, D_mm=outside, B_mm=20, Dw_mm=10, Z=8, Dpw_mm=pitch,
+                                    fi=.52, fo=.515, free_clearance_um=12)
     task_data = base.task.model_dump()
     for name in ("d_mm", "D_mm", "B_mm"):
         value = getattr(candidate, name)
@@ -215,12 +241,12 @@ def test_zero_wall_cannot_be_imported_or_reach_the_solver(sample_solver):
                                                   absolute_bounds=None, discrete_values=None)
     task_data["internal_specs"] = {}
     problem = build_route_problem(DesignTaskBrief.model_validate(task_data), base.route, omega_llm={},
-                                  recommendation_source="confirmed zero-wall regression", stage_control=base.stage_control)
+                                  recommendation_source="wall regression", stage_control=base.stage_control)
     current = evaluate_candidate(problem, candidate, settings)
-    assert current.qualification == "INFEASIBLE" and "groove walls" in current.geometry_error
+    assert current.qualification == "INFEASIBLE" and code in current.geometry_error
     assert not calls and all(case.state == "SKIPPED" for case in current.cases)
     former = current.model_copy(update={"qualification": "FULLY_VERIFIED_FEASIBLE", "geometry_error": None})
-    with pytest.raises(DGBGeometryError, match="groove walls"):
+    with pytest.raises(DGBGeometryError, match=code):
         DGBBaselineEngine(settings).start(problem, 208, coarse_results=(former,))
     assert not calls
 
@@ -246,10 +272,10 @@ def test_physical_settings_stay_bound_to_state_and_in_process_coarse_results(sam
     limits = StageLimits(max_proposals=24, max_evaluations=1)
     with pytest.raises(ValueError, match="Physical run settings changed"):
         other.run_stage(problem, state, limits)
-    assert len(calls) == 2
+    assert len(calls) == 1
     observed, _ = DGBBaselineEngine(replace(settings)).run_stage(problem, state, limits)
     assert observed.candidates[0].run_settings == settings and observed.imported == 1
-    assert len(calls) == 4
+    assert len(calls) == 2
 
 
 def test_import_deduplicates_source_rounded_geometry_and_checks_identity(sample_solver):
@@ -262,7 +288,7 @@ def test_import_deduplicates_source_rounded_geometry_and_checks_identity(sample_
     assert imports[0].candidate_id != imports[1].candidate_id
     stages = _run_two(engine, problem, coarse=imports)
     assert stages[0].imported == 1 and stages[1].cumulative.evaluations == 2
-    assert len(calls) == 8
+    assert len(calls) == 4
     proposals = iter((first, rounded_duplicate))
     batch = coarse_sample(problem, proposal=lambda *_: next(proposals, rounded_duplicate))
     assert batch.candidates == (first,) and batch.rejected["DUPLICATE"] == batch.proposals - 1
@@ -291,7 +317,7 @@ def test_no_feasible_anchor_searches_on_and_keeps_normalized_failure(sample_solv
         assert not any(stage.global_pareto.values())
         failure = stage.failure_examples[0]
         spec = problem.task.performance_requirements.constraints[0]
-        assert failure.cases[1].state == "SKIPPED"
+        assert len(failure.cases) == 1 and failure.cases[0].state == "EVALUATED"
         assert _violation(failure, {spec.constraint_id: spec}) == pytest.approx(
             (spec.threshold - failure.cases[0].checks[0].observed) / spec.threshold
         )
@@ -337,7 +363,7 @@ def test_invalid_result_is_diagnostic_and_stage_continues(sample_solver):
         assert failed.qualification == "CALCULATION_INVALID" and not any(stage.global_pareto.values())
         assert failed.cases[0].process_exit_code == 408
         assert failed.cases[0].run_directory and _violation(failed, {}) is None
-        assert stage.solver_launches == 2 and stage.cache_hits == 0
+        assert stage.solver_launches == 1 and stage.cache_hits == 0
     for search in (state, engine.start(problem, 308, coarse_results=tuple(s.candidates[0] for s in stages))):
         repeat, _ = engine.run_stage(problem, search, StageLimits(max_proposals=12, max_evaluations=1))
         assert repeat.imported == 2 and repeat.rejected == {"DUPLICATE": 12}
@@ -345,17 +371,87 @@ def test_invalid_result_is_diagnostic_and_stage_continues(sample_solver):
         assert not any(repeat.global_pareto.values())
 
 
+def _layout_problem(*, recommendations=None, specs=None):
+    data = gearbox_task().model_dump()
+    data["envelope_specs"]["D_mm"].update(lower=95, absolute_bounds=None)
+    data["envelope_specs"]["B_mm"].update(lower=22)
+    data["internal_specs"] = specs or {}
+    task = DesignTaskBrief.model_validate(data)
+    return build_route_problem(task, route_problem(task, "m50").route, omega_llm=recommendations or {},
+                               recommendation_source="layout study", stage_control=StageControl(seed=208, sample_count=30))
+
+
+@pytest.mark.parametrize("outside,width,ball,count,pitch,error", [
+    (96.91, 24.82, 0.194, 11, 85.12, "BALL_SIZE_OUTSIDE_STUDY"),
+    (108.81, 26.53, 21.155, 12, 82.98, "FILLING_ANGLE_OUTSIDE_STUDY"),
+    (109.44, 25.67, 20.974, 12, 82.60, "FILLING_ANGLE_OUTSIDE_STUDY"),
+    (105.39, 26.84, 20.406, 11, 74.62, "FILLING_ANGLE_OUTSIDE_STUDY"),
+])
+def test_archive_layouts_stay_out_of_automatic_search(sample_solver, monkeypatch, outside, width, ball,
+                                                     count, pitch, error):
+    settings, calls = sample_solver
+    problem = _layout_problem()
+    candidate = CandidateParameters(d_mm=50, D_mm=outside, B_mm=width, Dw_mm=ball, Z=count, Dpw_mm=pitch,
+                                    fi=0.515, fo=0.525, free_clearance_um=12)
+    checked_geometry(candidate, problem.omega_hard)  # Source geometry alone cannot detect these.
+    monkeypatch.setattr(optimization_engine, "_propose", lambda *_: candidate)
+    engine = DGBBaselineEngine(settings)
+    stage, _ = engine.run_stage(problem, engine.start(problem, 208), StageLimits(max_proposals=2, max_evaluations=1))
+    assert stage.rejected == {error: 2} and not calls and stage.evaluations == 0
+    archive = evaluate_candidate(problem, candidate, settings)
+    assert not calls and archive.engineering_feasibility == archive.qualification == "UNVERIFIED"
+    assert all(case.state == "SKIPPED" and error in case.reason for case in archive.cases)
+    with pytest.raises(DGBGeometryError, match=error):
+        engine.start(problem, 208, coarse_results=(archive,))
+
+
+def test_layout_limits_follow_effective_dimensions_and_bore():
+    assert [preferred_ball_ratios(d) for d in (35, 35.01, 120, 120.01)] == [
+        (0.24, 0.32), (0.30, 0.33), (0.30, 0.33), (0.28, 0.33)]
+    for count in (3, 8, 40):
+        ball = 80 * sin(radians(195 / (2 * (count - 1))))
+        assert max_search_count(ball, 80) == count
+        assert max_search_count(ball + 0.001, 80) == count - 1
+    space = _layout_problem().omega_hard
+    point = CandidateParameters(d_mm=50, D_mm=110, B_mm=25, Dw_mm=14.3996, Z=9, Dpw_mm=80,
+                                fi=0.515, fo=0.525, free_clearance_um=12)
+    assert effective_candidate(point, space).Dw_mm == 14.4
+    smaller = point.model_copy(update={"Dw_mm": 14.399})
+    with pytest.raises(DGBGeometryError, match="BALL_SIZE_OUTSIDE_STUDY"):
+        effective_candidate(smaller, space)
+    assert effective_candidate(smaller.model_copy(update={"D_mm": 109}), space).Dw_mm == 14.399
+
+
+def test_incompatible_recommendation_falls_back_without_relaxing_user_choices():
+    specs = {"Dw_mm": dict(lower=17, upper=18, discrete_values=(17, 18), authority="USER_BOUNDED", source="test"),
+             "Z": dict(lower=8, upper=8, authority="USER_FIXED", source="test")}
+    problem = _layout_problem(specs=specs, recommendations={"Dpw_mm": Interval(lower=71, upper=72),
+                                                          "Dw_mm": Interval(lower=18, upper=18)})
+    batch = sample_initial_geometry(problem)
+    assert batch.space_used == "OMEGA_HARD" and len(batch.candidates) == 30
+    assert batch.rejected["FILLING_ANGLE_BOX_CONFLICT"] == 1 and batch.notes
+    assert all(c.Z == 8 and c.Dw_mm in (17, 18) for c in batch.candidates)
+    specs["Dw_mm"].update(lower=18, authority="USER_FIXED", discrete_values=None)
+    specs["Z"].update(lower=12, upper=12)
+    blocked = sample_initial_geometry(_layout_problem(specs=specs))
+    assert not blocked.candidates and blocked.rejected["FILLING_ANGLE_BOX_CONFLICT"] == blocked.proposals == 2
+
+
 def test_conditioned_proposals_when_internal_ranges_omitted():
     data = gearbox_task().model_dump(mode="json")
     data["internal_specs"] = {}
     problem = route_problem(DesignTaskBrief.model_validate(data), "m50")
     space = problem.omega_hard
-    assert space.bounds["fi"].upper > 1_000
+    assert (space.bounds["fi"].lower, space.bounds["fi"].upper) == (0.505, 0.520)
+    assert (space.bounds["fo"].lower, space.bounds["fo"].upper) == (0.515, 0.530)
     rng = Random(2)
     accepted = []
     for _ in range(100):
         try:
             candidate = _propose(space, rng, None)
+            # Conditioned proposals leave both walls room before final DATA rounding.
+            assert candidate.Dpw_mm >= candidate.d_mm + 1.2 * candidate.Dw_mm - 0.005 - 1e-10
+            assert candidate.Dpw_mm <= candidate.D_mm - 1.2 * candidate.Dw_mm - 0.017 + 0.005 + 1e-10
             checked_geometry(candidate, space)
         except (DesignSpaceError, DGBGeometryError):
             continue
@@ -386,7 +482,7 @@ class _SequenceEngine:
         summary = OptimizationStage(
             **batch.model_dump(), proposals=1, evaluations=1, rejected={}, evaluated_sources={"TEST": 1},
             imported=0, cumulative=SearchCounts(stages=len(history), proposals=len(history),
-                                               evaluations=len(history), solver_launches=2 * len(history)),
+                                               evaluations=len(history), solver_launches=len(history)),
             global_pareto=pareto_fronts(tuple(history)), best_objectives={}, improved=False,
             failure_examples=(), stop_reason="EVALUATION_LIMIT",
         )

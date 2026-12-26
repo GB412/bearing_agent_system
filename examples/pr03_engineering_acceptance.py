@@ -17,14 +17,14 @@ from examples.pr02_engineering_acceptance import (
 
 
 def expansion_problem(*, minimum_life_h=None, free_clearance_um=0):
-    """A two-diameter control using geometry from the PR-02 real Pareto evidence."""
+    """Two-diameter control with the PR-02 envelope and conventional groove curvatures."""
     data = gearbox_task().model_dump(mode="json")
     data["envelope_specs"]["D_mm"].update(
         lower=107.29, upper=110, authority="USER_BOUNDED", discrete_values=[107.29, 110],
     )
     data["envelope_specs"]["B_mm"].update(lower=26.97, upper=26.97, authority="USER_FIXED")
-    for key, value in {"Dw_mm": 22, "Z": 6, "Dpw_mm": 74.22, "fi": 0.5282949361498097,
-                       "fo": 0.5384745279572418, "free_clearance_um": free_clearance_um}.items():
+    for key, value in {"Dw_mm": 22, "Z": 6, "Dpw_mm": 77.22, "fi": 0.515,
+                       "fo": 0.525, "free_clearance_um": free_clearance_um}.items():
         data["internal_specs"][key].update(
             lower=value, upper=value, authority="USER_FIXED", discrete_values=None,
         )
@@ -79,7 +79,12 @@ def main():
         assert (cold.proposals, cold.rejected, cold.global_pareto) == (
             warm.proposals, warm.rejected, warm.global_pareto,
         )
-    assert sum(stage.solver_launches for stage in replay) == 0
+        # Only successful runs are cached. A failed EXE must run again on replay.
+        for original, repeated in zip(cold.candidates, warm.candidates, strict=True):
+            for before, after in zip(original.cases, repeated.cases, strict=True):
+                assert after.solver_launched == (before.solver_launched and before.state == "INVALID")
+                if before.state == "EVALUATED":
+                    assert after.cache_status == "HIT"
     assert sum(stage.cache_hits for stage in replay) > 0
     assert all(stage.evaluations > 0 for stage in stages)
     assert all(any(stage.global_pareto.values()) for stage in stages)
@@ -100,7 +105,7 @@ def main():
     )
     assert [row.candidate.D_mm for row in fallback.candidates] == [110, 107.29]
     assert fallback.evaluated_sources == {"INITIAL": 1, "GLOBAL": 1}
-    assert fallback.solver_launches == 0 and fallback.cache_hits == 4
+    assert fallback.solver_launches == 0 and fallback.cache_hits == len(fallback.candidates)
 
     changed = expansion_problem(minimum_life_h=10_000)
     try:

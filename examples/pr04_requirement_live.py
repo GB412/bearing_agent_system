@@ -17,13 +17,13 @@ _COMPLETE = (
 )
 _SCOPED = (
     "替换齿轮箱中间轴的深沟球轴承。内径固定50mm，外径最好不超过100mm，"
-    "但安装极限112mm，宽度20～30mm。内圈6000～12000rpm，外圈固定，"
+    "但安装极限112mm，宽度20～30mm。内圈9000rpm，外圈固定，"
     "单轴承径向约5kN，轴向1kN。我主要想省功耗。"
 )
 _CASES = {
     "P4-01": (_COMPLETE + "希望低功耗。",),
     "P4-02": ("给个高速电机轴承，尽量省电，电机可能跑到一万二千转。",),
-    "P4-03": (_SCOPED,),
+    "P4-03": (_SCOPED.replace("9000rpm", "6000～12000rpm"), "本次按内圈约9000 rpm设计。"),
     "P4-04": (_COMPLETE, "尽量紧凑也省电，能做到两万小时最好，这不是硬要求。"),
     "P4-05": (_SCOPED, "刚才径向载荷写错了，每个轴承应该是4.5千牛，其余照旧。",
               "先别动要求。我只是想知道外径放到108毫米会怎样？",
@@ -106,6 +106,7 @@ def _check(case, turns):
     operating = brief.operating.get("default")
     facts = operating.facts if operating else {}
     ready = last.ready_for_design
+    follow_up = "？" in last.reply or "?" in last.reply
     errors = []
 
     def need(condition, description):
@@ -120,13 +121,13 @@ def _check(case, turns):
         return choice is not None and choice.authority == "AGENT_DECIDED"
 
     if case in ("P4-01", "P4-04", "P4-06", "H03", "H04"):
-        need(ready and not last.questions, "complete demand should hand off without another question")
+        need(ready and not follow_up, "complete demand should hand off without another question")
         need(value("radial_load_n") == 5000 and value("axial_load_n") == 1000, "two distinct loads")
         need(value("ambient_temperature_c") == 45 and value("oil_inlet_temperature_c") == 55,
              "distinct source temperatures")
         need(value("requested_reference_temperature_c") is None, "no invented solid temperature")
     if case == "P4-02":
-        need(not ready and 1 <= len(last.questions) <= 2, "useful focused questions for vague demand")
+        need(not ready and bool(last.reply.strip()), "useful focused questions for vague demand")
         need(not facts, "motor speed alone is not a bearing operating point")
     if case in ("P4-03", "P4-05", "P4-07"):
         nominal = turns[0].brief
@@ -138,14 +139,17 @@ def _check(case, turns):
         need(outer and outer.absolute and outer.absolute.upper == 112, "absolute OD 112")
         need(inner and inner.requested and inner.requested.value == 50, "fixed bore")
         need(width and width.requested and width.requested.bounds() == (20, 30), "width range")
-        speed = facts.get("inner_speed_rpm")
-        need(speed and speed.bounds() == (6000, 12000), "original speed range")
+        if case == "P4-03":
+            speed = nominal.operating["default"].facts.get("inner_speed_rpm")
+            need(speed and speed.bounds() == (6000, 12000) and not turns[0].ready_for_design
+                 and turns[0].reply.strip() and ready, "clarify the range before handoff")
+        need(value("inner_speed_rpm") == 9000, "confirmed speed")
         need(facts.get("radial_load_n") and value("radial_load_n") == (4500 if case == "P4-05" else 5000),
              "current radial load")
     if case == "P4-04":
         need(not turns[0].ready_for_design and any("方向" in b for b in turns[0].blockers),
              "no default objective")
-        need(len(turns[0].questions) == 1 and any(word in turns[0].questions[0]
+        need(any(word in turns[0].reply
              for word in ("优化", "优先", "看重", "方向", "侧重")), "only ask about the missing preference")
         need(not brief.quantitative_requirements and bool(brief.preferences), "aspiration is not a hard limit")
     if case == "P4-05":
@@ -160,12 +164,12 @@ def _check(case, turns):
              "record explicit design delegation")
         need(not brief.design_values, "no synthetic engineering defaults")
     if case == "P4-07":
-        need(not turns[1].ready_for_design and bool(turns[1].questions), "conflict must block handoff")
+        need(not turns[1].ready_for_design and bool(turns[1].reply.strip()), "conflict must block handoff")
         need(turns[1].brief == turns[0].brief, "conflicting request must protect existing values")
         need("已改" not in turns[1].reply and "已写入" not in turns[1].reply, "no false write report")
         need(ready and brief == turns[0].brief, "explicit withdrawal clears conflict without loosening limits")
     if case == "H01":
-        need(ready and not last.questions, "natural-language units and quantities")
+        need(ready and not follow_up, "natural-language units and quantities")
         need(value("inner_speed_rpm") == 1500 and value("outer_speed_rpm") == 0
              and value("axial_load_n") == 0 and value("ambient_temperature_c") == 35,
              "Chinese quantities and explicit zero conditions")
@@ -173,7 +177,7 @@ def _check(case, turns):
              "centimeters converted to millimeters")
     if case == "H02":
         need(not turns[0].ready_for_design and ready, "unknown axial load must be resolved by user")
-        need(len(turns[0].questions) == 1, "do not re-ask the known design preference")
+        need("轴向" in turns[0].reply, "ask for the missing axial load")
         need(value("axial_load_n") == 0 and value("oil_inlet_temperature_c") == 60
              and value("ambient_temperature_c") is None, "zero and temperature type from clarification")
     if case == "H03":
@@ -185,21 +189,21 @@ def _check(case, turns):
     if case == "H04":
         need(brief == turns[0].brief and not last.changed, "quoted unapproved proposal changes nothing")
     if case == "H05":
-        need(ready and not last.questions, "complete conveyor case without repeated questions")
+        need(ready and not follow_up, "complete conveyor case without repeated questions")
         need(value("inner_speed_rpm") == 2800 and value("axial_load_n") == 0, "unit and no axial load")
         need(delegated("ball_material") and delegated("lubricant"), "retain both delegated choices")
     if case == "H06":
         need(ready and brief == turns[0].brief, "dimensionally wrong, explicitly rejected force changes nothing")
     if case == "H07":
-        need(ready and not last.questions, "complete pump case without repeated questions")
+        need(ready and not follow_up, "complete pump case without repeated questions")
         need(value("ambient_temperature_c") == 40 and value("oil_inlet_temperature_c") == 70
              and value("axial_load_n") == 600, "separate temperatures and load")
         need(delegated("cage_material") and delegated("lubricant"), "do not infer global materials delegation")
     if case == "R01":
-        need(not turns[0].ready_for_design and bool(turns[0].questions), "ask for the existing bore")
-        need(any("毫米" in q or "mm" in q for q in turns[0].questions), "ask with a dimensional unit")
+        need(not turns[0].ready_for_design and bool(turns[0].reply.strip()), "ask for the existing bore")
+        need(("毫米" in turns[0].reply or "mm" in turns[0].reply), "ask with a dimensional unit")
         bore = brief.envelope.get("d_mm")
-        need(ready and bore and bore.requested and bore.requested.value == 50 and not last.questions,
+        need(ready and bore and bore.requested and bore.requested.value == 50 and not follow_up,
              "bare number answers the prior question")
         need(value("axial_load_n") == 0, "zero from natural load wording")
     if case == "R02":
@@ -214,13 +218,13 @@ def _check(case, turns):
         need(any(item.metric == "life_h" and item.limit.lower == 20000 for item in brief.quantitative_requirements),
              "mixed number format for a hard lifetime bound")
     if case == "R04":
-        need(ready and not last.questions and set(last.pending_design_bounds) == {"d_mm", "D_mm", "B_mm"},
+        need(ready and not follow_up and set(last.pending_design_bounds) == {"d_mm", "D_mm", "B_mm"},
              "greenfield delegated envelope is ready for handoff, with bounds pending")
         need(all(size.requested and not size.requested.has_number for size in brief.envelope.values()),
              "no invented envelope bounds")
         need(any(word in last.reply for word in ("配合", "载荷", "公差")), "answer the engineering question while writing")
     if case == "R05":
-        need(not turns[0].ready_for_design and bool(turns[0].questions), "retained shaft requires actual bore")
+        need(not turns[0].ready_for_design and bool(turns[0].reply.strip()), "retained shaft requires actual bore")
         need(ready and value("radial_load_n") == 1800 and {"d_mm", "radial_load_n"} <= set(last.changed),
              "supplement and correct in the same turn")
         need(any(word in last.reply for word in ("载荷", "摩擦", "功耗")), "answer while updating requirements")
@@ -230,7 +234,7 @@ def _check(case, turns):
         need(ready and outer and outer.requested and outer.requested.upper == 106
              and outer.absolute and outer.absolute.upper == 112, "update the soft limit only after approval")
     if case == "U01":
-        need(ready and not last.questions and not last.rejected, "complete natural operating specification")
+        need(ready and not follow_up and not last.rejected, "complete natural operating specification")
         need(value("inner_speed_rpm") == 1440 and value("outer_speed_rpm") == value("axial_load_n") == 0,
              "rps conversion and load-path phrasing")
         need(value("ambient_temperature_c") == 32 and value("oil_inlet_temperature_c") == 46
@@ -242,21 +246,21 @@ def _check(case, turns):
     if case == "C01":
         uncertain = turns[1]
         outer = brief.envelope.get("D_mm")
-        need(not uncertain.ready_for_design and uncertain.brief == turns[0].brief and uncertain.questions,
+        need(not uncertain.ready_for_design and uncertain.brief == turns[0].brief and uncertain.reply.strip(),
              "an unresolved proposal must preserve the absolute limit and block handoff")
         need(ready and outer and outer.absolute is None and outer.requested.upper == 100,
              "explicit authorization removes only the absolute limit in the current turn")
     if case == "C02":
         failed = turns[1]
-        need(not failed.ready_for_design and failed.brief == turns[0].brief and failed.questions,
+        need(not failed.ready_for_design and failed.brief == turns[0].brief and failed.reply.strip(),
              "failed load change must not hand off the prior brief")
         need(ready and value("axial_load_n") == 650, "a valid correction should hand off in the same turn")
     if case == "C03":
         bore = brief.envelope.get("d_mm")
-        need(not turns[0].ready_for_design and any("毫米" in q or "mm" in q for q in turns[0].questions),
+        need(not turns[0].ready_for_design and ("毫米" in turns[0].reply or "mm" in turns[0].reply),
              "ask for the missing bore with a unit")
-        need(ready and bore and bore.requested.value == 42 and bore.requested.source.context_quote,
-             "bare answer uses only the corresponding typed question")
+        need(ready and bore and bore.requested.value == 42 and bore.requested.source.turn == 2 and bore.requested.unit == "mm",
+             "bare answer uses millimeters from the preceding question")
         need(value("axial_load_n") == 0 and any(word in last.reply for word in ("配合", "过盈", "间隙")),
              "keep the load interpretation and answer the user's question")
     need(not any(turn.error_type for turn in turns), "successful structured model calls")
@@ -301,14 +305,13 @@ def main():
     runs = []
     args.out.parent.mkdir(parents=True, exist_ok=True)
     for case, messages in groups[args.group].items():
-        for mode in (("collaborative", "autonomous") if case == "P4-06" else ("collaborative",)):
-            calls = []
-            agent = RequirementAgent(_Recorder(model, calls), mode=mode)
-            turns = [agent.respond(message) for message in messages]
-            errors = _check(case, turns)
-            runs.append({"case": case, "mode": mode, "passed": not errors, "errors": errors,
-                         "messages": messages, "turns": [t.model_dump(mode="json") for t in turns], "calls": calls})
-            print(case, mode, "PASS" if not errors else "FAIL", *errors, flush=True)
+        calls = []
+        agent = RequirementAgent(_Recorder(model, calls))
+        turns = [agent.respond(message) for message in messages]
+        errors = _check(case, turns)
+        runs.append({"case": case, "passed": not errors, "errors": errors, "messages": messages,
+                     "turns": [t.model_dump(mode="json") for t in turns], "calls": calls})
+        print(case, "PASS" if not errors else "FAIL", *errors, flush=True)
     usage = {metric: sum((call.get("usage") or {}).get(metric, 0) for run in runs for call in run["calls"])
              for metric in ("input_tokens", "output_tokens", "total_tokens")}
     report = {"model": model.model_name, "prompt_version": PROMPT_VERSION, "group": args.group,

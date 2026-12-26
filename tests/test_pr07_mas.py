@@ -25,7 +25,7 @@ from bearing_agent_system.mas_supervisor import SupervisorAgent, SupervisorDecis
 from bearing_agent_system.mas_workflow import MASWorkflow
 from bearing_agent_system.optimization_engine import DGBBaselineEngine, StageLimits
 from bearing_agent_system.requirement_agent import RequirementAgent
-from bearing_agent_system.requirement_models import Clarification, EditRef, RequirementQuestion
+from bearing_agent_system.requirement_models import EditRef, RequirementQuestion
 from examples.pr03_engineering_acceptance import expansion_problem
 from examples.pr05_design_acceptance import _source, gearbox_brief
 
@@ -71,10 +71,9 @@ def _brief():
 
 def _reply(text, number=None, *, authorized=True):
     if number is None:
-        return {"reply": text, "clarification_withdrawn": text == "不要放宽", "resolution_quote": text}
-    return {"edits": [{"field": "D_mm", "quote": text, "context_quote": "新外径上限是多少毫米？",
-                       "operation": "replace", "upper": number, "authority": "USER_SOFT_BOUND",
-                       "authorization": "explicit" if authorized else "ambiguous"}]}
+        return {"reply": text, "external_resolution": "DECLINED" if text == "不要放宽" else "PENDING"}
+    return {"edits": [{"field": "D_mm", "upper": number, "authority": "USER_SOFT_BOUND", "confirmed": authorized}],
+            "external_resolution": "ACCEPTED" if authorized else "PENDING"}
 
 
 @pytest.mark.parametrize(("text", "number", "authorized", "expected"), [
@@ -82,7 +81,7 @@ def _reply(text, number=None, *, authorized=True):
     ("111", 111, True, 111),
     ("不要放宽", None, False, 110),
     ("可以考虑", 111, False, 110),
-    ("行吧", 111, True, 110),
+    ("行吧", None, False, 110),
     ("113", 113, True, 110),
 ])
 def test_external_permission_question_preserves_source_and_absolute_bound(text, number, authorized, expected):
@@ -216,7 +215,7 @@ def test_trial_joins_final_pareto_without_restarting_engine(case):
         candidate = evaluate_candidate(problem, CandidateParameters.model_validate(draft), settings)
         states.append(workflow.session.routes["a"].optimizer_state)
         return DiagnosisReport(task_signature=candidate.task_signature, route_id=candidate.route_id,
-                               route_configuration={}, facts={}, probe_evaluations=1, cache_hits=2, probes=(
+                               route_configuration={}, facts={}, probe_evaluations=1, cache_hits=1, probes=(
                                    ProbeResult(baseline_id="a", purpose="contrast", status="EVALUATED",
                                                candidate=candidate),
                                ))
@@ -235,7 +234,7 @@ def test_trial_joins_final_pareto_without_restarting_engine(case):
     event = next(row for row in report["trace"] if row["event"] == "diagnosis_completed")
     assert not event["trials"][0]["portfolio_only"]
     assert sum(row.get("evaluations", 0) for row in report["trace"]) == 3
-    assert sum(row.get("cache_hits", 0) for row in report["trace"]) == 6
+    assert sum(row.get("cache_hits", 0) for row in report["trace"]) == 3
 
 
 def test_route_keeps_only_the_best_record_for_each_effective_input(case):
@@ -246,7 +245,7 @@ def test_route_keeps_only_the_best_record_for_each_effective_input(case):
     base = route.stage.candidates[0].candidate
     first = evaluate_candidate(route.problem, base.model_copy(update={"D_mm": 108.0}), settings)
     alias = evaluate_candidate(route.problem, base.model_copy(update={"D_mm": 108.001}), settings)
-    workflow._remember(route, (first.model_copy(update={"cases": first.cases[:1]}),))
+    workflow._remember(route, (first.model_copy(update={"objectives_complete": False}),))
     workflow._remember(route, (alias,))
     assert first.candidate_id not in route.evaluations
     assert route.evaluations[alias.candidate_id] is alias
@@ -296,7 +295,8 @@ def test_task_change_regrades_only_when_inputs_still_match_and_within_budget(cas
 
 def test_empty_analysis_does_not_choose_action_for_supervisor(case):
     make, _, _ = case
-    model = _Decider({"action": "DIAGNOSE"}, {"action": "RUN_OR_CONTINUE_SEARCH"}, {"action": "FINISH"})
+    model = _Decider({"action": "DIAGNOSE"}, {"action": "RUN_OR_CONTINUE_SEARCH"},
+                     {"action": "FINISH"}, {"action": "FINISH"})
 
     def diagnose(problem, evidence, **kwargs):
         return DiagnosisReport(task_signature=evidence.candidates[0].task_signature,
@@ -306,6 +306,8 @@ def test_empty_analysis_does_not_choose_action_for_supervisor(case):
     result = workflow.submit(start=True)
     assert result["terminal"] == "SUPERVISOR_FINISHED" and result["replanning_iterations"] == 2
     assert model.contexts[1]["routes"]["a"]["diagnosis"]["suggestions"] == []
+    assert [e["trigger"] for e in result["trace"] if e["event"] == "diagnosis_completed"] == ["REQUESTED", "FINAL"]
+    assert model.contexts[-1]["recent"][-1]["trigger"] == "FINAL"
     assert workflow.session.routes["a"].stage.stage_id == "stage-2"
 
 
@@ -380,7 +382,7 @@ def test_feedback_distinguishes_decline_unrelated_route_and_actual_change(case, 
     decisions = [{"action": "DIAGNOSE"}, {"action": "BUILD_OR_REVISE_ROUTE", "route_id": "a", "suggestion_index": 0}]
     if response == "targeted":
         decisions.append({"action": "RUN_OR_CONTINUE_SEARCH"})
-    model = _Decider(*decisions, {"action": "FINISH"})
+    model = _Decider(*decisions, {"action": "FINISH"}, {"action": "FINISH"})
     workflow = make(model)
     s = workflow.session
     old = s.routes["a"]
@@ -394,7 +396,10 @@ def test_feedback_distinguishes_decline_unrelated_route_and_actual_change(case, 
     )
     report._originals = {"stage-1": (stage,)}
     def diagnose(problem, evidence, **kwargs):
-        assert kwargs["focus"] == "test evidence" and kwargs["history"] == stage.candidates
+        if kwargs["focus"] != "test evidence":
+            assert response == "targeted" and problem is not old.problem
+            return DiagnosisReport(task_signature=report.task_signature, route_id="a", route_configuration={}, facts={})
+        assert kwargs["history"] == stage.candidates
         decisions[1]["diagnosis_id"] = s.trace[-1]["diagnosis_id"]
         return report
 
@@ -437,8 +442,8 @@ def test_feedback_distinguishes_decline_unrelated_route_and_actual_change(case, 
         assert entry["field_values"]["D_mm"]["after"]["upper"] == 107.29
         assert search["revision_origin"] == entry["origin"]
         assert search["evaluated_sources"] == {"INITIAL": 1}
-        assert any(row["event"] == "diagnosis_completed" for row in result["trace"])
-        assert s.routes["a"].diagnosis_id is None
+        assert not any(row.get("trigger") == "REVISED" for row in result["trace"])
+        assert s.routes["a"].revision_pending is False
         workflow._search(s.routes["a"])
         assert s.trace[-1]["revision_origin"] is None
     else:
@@ -485,7 +490,7 @@ def test_round_fifty_soft_bound_approval_records_requirement_without_regrading(c
 
 @pytest.mark.parametrize("response", [
     {"reply": "还要想一想。"},
-    {"clarification_resolved": True, "resolution_quote": "可以看看。"},
+    {"external_resolution": "ANSWERED", "reply": "可以看看。"},
     "invalid JSON object",
 ])
 def test_pending_soft_reply_never_runs_model_or_search_again(case, response):
@@ -507,25 +512,18 @@ def test_pending_soft_reply_never_runs_model_or_search_again(case, response):
 def test_withdrawal_releases_the_requested_bound_only(case, other_blocker):
     make, _, _ = case
     supervisor = _Decider(_ask_soft(), {"action": "FINISH"})
-    workflow = make(supervisor, _Responses(_reply("113", 113), _reply("不要放宽")))
+    decline = _reply("不要放宽") | ({"block_reason": "缺少径向载荷"} if other_blocker else {})
+    workflow = make(supervisor, _Responses(_reply("113", 113), decline))
     workflow.submit(start=True)
     original = workflow.session.routes["a"].problem
     rejected = workflow.submit("113", start=True)
     assert not rejected["ready"] and rejected["pending"]
-    if other_blocker:
-        pending = workflow.requirement._clarification
-        workflow.requirement._clarification = Clarification(
-            question=pending.question, quote=pending.quote,
-            targets=(*pending.targets, EditRef(field="radial_load_n", case="default")),
-        )
     result = workflow.submit("不要放宽")
     assert not result["pending"] and result["latest_clarification"]["resolution"] == "DECLINED"
     assert workflow.session.routes["a"].problem is original
     assert len(supervisor.contexts) == (1 if other_blocker else 2)
     if other_blocker:
-        assert not result["ready"] and workflow.requirement._clarification.targets == (
-            EditRef(field="radial_load_n", case="default"),
-        )
+        assert not result["ready"] and "缺少径向载荷" in workflow.requirement.status()
     else:
         assert result["terminal"] == "SUPERVISOR_FINISHED"
 
@@ -536,7 +534,7 @@ def test_general_reply_is_preserved_after_additional_stage_events(case):
     supervisor = _Decider({"action": "CLARIFY_REQUIREMENT", "question": "保留当前限制吗？"},
                           {"action": "ACTIVATE_ALTERNATIVE", "route_id": "b"},
                           *({"action": "RUN_OR_CONTINUE_SEARCH"} for _ in range(3)), {"action": "FINISH"})
-    workflow = make(supervisor, _Responses({"clarification_resolved": True, "resolution_quote": answer}))
+    workflow = make(supervisor, _Responses({"external_resolution": "ANSWERED", "reply": "已按原约束继续。"}))
     before = workflow.submit(start=True)
     after = workflow.submit(answer)
     assert before["brief"] == after["brief"]
@@ -649,6 +647,179 @@ def test_search_reason_cannot_switch_route_or_change_problem(case):
     assert workflow.session.routes["a"].problem is old and workflow.session.routes["b"].optimizer_state is None
     assert report["active_route"] == "a"
     assert any(row["event"] == "blocked" and "Activate" in row["reason"] for row in report["trace"])
+
+
+def _no_action(ref="case-1"):
+    return {"findings": [], "suggestions": [{"intent": "NO_ACTION", "direction": "Keep the route",
+                                             "affected_fields": [], "evidence_ids": [ref]}]}
+
+
+def test_initial_proposal_block_keeps_requirements_and_waits_for_explicit_retry(case):
+    make, _, _ = case
+    supervisor = _Decider()
+    workflow = make(supervisor)
+    s = workflow.session
+    s.routes, s.active_route = {}, None
+    blocked = BearingDesignResult(brief=s.brief, rejected_routes={}, blockers=("invalid proposal",))
+    workflow.designer = SimpleNamespace(design=lambda *args, **kwargs: blocked)
+    for attempt in (1, 2):
+        report = workflow.submit(start=True)
+        assert report["ready"] and not report["terminal"] and not report["pending"]
+        assert s.brief == blocked.brief and "invalid proposal" in report["notices"]
+        assert sum(e["event"] == "design_blocked" for e in report["trace"]) == attempt
+        assert supervisor.contexts == [] and report["replanning_iterations"] == 0
+
+
+def test_initial_review_triggers_on_anomalous_screens_and_skips_healthy_screens(case):
+    make, _, _ = case
+    # Healthy feasible screens skip forced INITIAL review and go straight to supervisor.
+    healthy_sup = _Decider({"action": "FINISH"}, {"action": "FINISH"})
+    healthy_model = _Responses(_no_action())
+    workflow = make(healthy_sup, diagnosis=DiagnosisAgent(healthy_model))
+    s = workflow.session
+    screens = []
+    for run in s.routes.values():
+        workflow._search(run)
+        screens.append(RouteScreen(problem=run.problem, samples=SampleBatch(
+            candidates=tuple(row.candidate for row in run.stage.candidates), proposals=1, rejected={}, space_used="TEST",
+            notes=()), evidence=summarize_stage(run.stage.candidates, stage_id="coarse"), kappa=()))
+    s.routes, s.active_route, s.trace = {}, None, []
+    design = BearingDesignResult(brief=s.brief, task=screens[0].problem.task, screens=tuple(screens), rejected_routes={})
+    workflow.designer = SimpleNamespace(design=lambda *args, **kwargs: design)
+    result = workflow.submit(start=True)
+    assert result["terminal"] == "SUPERVISOR_FINISHED"
+    assert not any(item["event"] == "search_started" for item in result["trace"])
+    assert [e["trigger"] for e in result["trace"] if e["event"] == "diagnosis_started"] == ["FINAL"]
+    assert "route_comparison" in healthy_sup.contexts[0]
+
+    # Anomalous screens (zero feasible) trigger INITIAL cross-route comparison before supervisor.
+    bad_sup = _Decider({"action": "FINISH"}, {"action": "FINISH"})
+    bad_model = _Responses(_no_action(), _no_action())
+    bad_wf = make(bad_sup, diagnosis=DiagnosisAgent(bad_model))
+    bad_screens = []
+    for screen in screens:
+        bad_rows = tuple(r.model_copy(update={"qualification": "INFEASIBLE"}) for r in screen.evidence.candidates)
+        bad_screens.append(screen.model_copy(update={"evidence": summarize_stage(bad_rows, stage_id="coarse")}))
+    bad_wf.session.routes, bad_wf.session.active_route, bad_wf.session.trace = {}, None, []
+    bad_design = BearingDesignResult(brief=bad_wf.session.brief, task=bad_screens[0].problem.task,
+                                     screens=tuple(bad_screens), rejected_routes={})
+    bad_wf.designer = SimpleNamespace(design=lambda *args, **kwargs: bad_design)
+    bad_result = bad_wf.submit(start=True)
+    assert bad_result["terminal"] == "SUPERVISOR_FINISHED"
+    first = json.loads(bad_model.requests[0][-1]["content"])
+    assert set(first["screening_comparison"]) == {"a", "b"}
+    assert [e["trigger"] for e in bad_result["trace"] if e["event"] == "diagnosis_started"] == ["INITIAL"]
+
+
+def test_supervisor_validates_activate_route_strips_derived_keys_and_clears_unchanged_pending(case):
+    make, _, settings = case
+    ctx = {"active_route": "a", "routes": {"a": {}, "b": {}}}
+    for bad in ({"action": "ACTIVATE_ALTERNATIVE", "reason": "switch"},
+                {"action": "ACTIVATE_ALTERNATIVE", "route_id": "a", "reason": "same"}):
+        with pytest.raises(ValueError, match="ACTIVATE_ALTERNATIVE requires route_id"):
+            SupervisorAgent(_Responses(bad)).decide(ctx)
+    ok = SupervisorAgent(_Responses({"action": "ACTIVATE_ALTERNATIVE", "route_id": "b", "reason": "switch"})).decide(ctx)
+    assert ok.route_id == "b"
+
+    workflow = make(_Decider({"action": "FINISH"}))
+    s = workflow.session
+    route = s.routes["a"]
+    workflow._search(route)
+    route.revision_pending = True
+    route.diagnosis_id = 1
+    s.trace.append({"event": "decision", "iteration": 1, "action": "RUN_OR_CONTINUE_SEARCH",
+                    "reason": "keep", "retained_diagnoses": {"a": 1}})
+    context = workflow._context()
+    assert "retained_diagnoses" not in context["recent"][-1]
+    assert set(context["route_comparison"]) == {"a", "b"}
+
+    # An UNCHANGED revision originating from a diagnosis must clear revision_pending.
+    screen = RouteScreen(problem=route.problem, samples=SampleBatch(
+        candidates=(), proposals=0, rejected={}, space_used="TEST", notes=(),
+    ), evidence=summarize_stage((), stage_id="test"), kappa=())
+    screen._settings = settings
+    s.design = BearingDesignResult(brief=s.brief, task=route.problem.task, screens=(screen,), rejected_routes={})
+    workflow.designer = SimpleNamespace(design=lambda *args, **kwargs: s.design)
+    from bearing_agent_system.bearing_design_agent import DesignFeedback
+    fb = DesignFeedback(route_id="a", note="try", evidence=(route.stage,), affected_fields=("D_mm",))
+    workflow._build(feedback=fb, origin={"diagnosis_id": 1, "suggestion_index": 0})
+    assert s.latest_revision["status"] == "UNCHANGED"
+    assert s.routes["a"].revision_pending is False
+
+
+def test_periodic_diagnosis_prefers_updated_best_and_skips_unchanged_delivery(case, monkeypatch):
+    make, _, _ = case
+    model = _Responses(_no_action("case-2"))
+    workflow = make(_Decider(), diagnosis=DiagnosisAgent(model))
+    route = workflow.session.routes["a"]
+    run_stage = workflow.optimizer.run_stage
+
+    def stage_with_fixed_history(problem, state, limits):
+        stage, state = run_stage(problem, state, limits)
+        # No new candidates after stage two, including both review boundaries.
+        if stage.cumulative.stages > 2:
+            stage = stage.model_copy(update={"candidates": (), "evaluations": 0})
+        return stage, state
+
+    monkeypatch.setattr(workflow.optimizer, "run_stage", stage_with_fixed_history)
+    for index in range(6):
+        workflow._search(route)
+        assert len(model.requests) == int(index >= 2)
+    assert not workflow._review_delivery()
+    assert len(model.requests) == 1
+    entry = next(e for e in workflow.session.trace if e["event"] == "diagnosis_completed")
+    assert entry["trigger"] == "PERIODIC" and entry["status"] == "COMPLETE"
+    payload = json.loads(model.requests[0][-1]["content"])
+    assert payload["target_ids"] == [workflow.report()["solutions"][0]["candidate_id"]]
+    assert payload["facts"]["case-2"]["candidate_id"] == payload["target_ids"][0]
+
+
+def test_final_review_can_reopen_search_without_repeating_the_same_review(case):
+    make, _, _ = case
+    supervisor = _Decider({"action": "FINISH"}, {"action": "RUN_OR_CONTINUE_SEARCH"},
+                          {"action": "FINISH"}, {"action": "FINISH"})
+    model = _Responses(_no_action("case-2"), _no_action("case-2"))
+    workflow = make(supervisor, diagnosis=DiagnosisAgent(model))
+    result = workflow.submit(start=True)
+    assert [item["action"] for item in result["trace"] if item["event"] == "decision"] == [
+        "RUN_OR_CONTINUE_SEARCH", "FINISH",
+    ]
+    assert result["replanning_iterations"] == 1
+    assert supervisor.contexts[1]["recent"][-1]["trigger"] == "FINAL"
+    first, second = [json.loads(request[-1]["content"]) for request in model.requests]
+    assert first["target_ids"] == second["previous_ids"]
+    assert second["target_ids"] != first["target_ids"]
+    assert {first["target_ids"][0], second["target_ids"][0]} <= {
+        item.get("candidate_id") for item in second["facts"].values()
+    }
+
+
+def test_failed_review_does_not_pass_delivery_or_loop(case):
+    make, _, _ = case
+    supervisor = _Decider({"action": "DIAGNOSE"}, {"action": "FINISH"}, {"action": "FINISH"})
+    model = _Responses({}, {})
+    workflow = make(supervisor, diagnosis=DiagnosisAgent(model))
+    output = workflow.submit(start=True)
+    assert output["terminal"] == "SUPERVISOR_FINISHED" and "诊断未完成" in output["finish_reason"]
+    assert [r["trigger"] for r in output["trace"] if r["event"] == "diagnosis_started"] == ["REQUESTED", "FINAL"]
+    assert len(model.requests) == 2
+    assert json.loads(model.requests[-1][-1]["content"])["probe_budget"] == 0
+    assert supervisor.contexts[-1]["routes"]["a"]["diagnosis"]["status"] == "ANALYSIS_FAILED"
+
+
+def test_clearance_summary_keeps_cases_and_unavailable_readings_separate():
+    from bearing_agent_system.diagnosis_agent import clearance_summary
+
+    def measured(name, value, status="VALID"):
+        metric = SimpleNamespace(status=status, value=value)
+        return SimpleNamespace(case_id=name, metrics={"working_clearance_m": metric}, state="EVALUATED")
+
+    rows = [SimpleNamespace(cases=[measured("hot", -0.00005), measured("cold", 0.00001)]),
+            SimpleNamespace(cases=[measured("hot", None), measured("cold", -0.00001, "UNVERIFIED")])]
+    assert clearance_summary(rows) == {
+        "hot": {"min_um": -50, "max_um": -50, "valid_count": 1, "negative_count": 1},
+        "cold": {"min_um": 10, "max_um": 10, "valid_count": 1, "negative_count": 0},
+    }
 
 
 def test_observer_failure_cannot_abort_numerical_work():

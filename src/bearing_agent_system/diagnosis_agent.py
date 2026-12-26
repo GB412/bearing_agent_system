@@ -1,7 +1,7 @@
 """Evidence-based route diagnosis and bounded, same-route contrast evaluations."""
 
 import json
-from math import ceil, isfinite
+from math import isfinite
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -10,10 +10,14 @@ from pydantic import Field, PrivateAttr, StrictInt, ValidationError
 
 from .bearing_design_agent import DesignFeedback
 from .design_space import (
+    MAX_SEARCH_ANGLE_DEG,
+    MIN_SEARCH_KW,
     GeometrySpace,
     RouteOptimizationProblem,
+    _effective_limits,
     checked_geometry,
     effective_candidate,
+    max_ball_pitch_ratio,
 )
 from .design_task import (
     AdjustmentField,
@@ -60,47 +64,37 @@ Separate observed constraint violations, performance bottlenecks, search behavio
 unverified requirements. Distinguish facts from possible mechanisms and state uncertainty or a falsifying test.
 Use VIOLATION only for an explicit FAIL check or geometry error in cited evidence. An adverse reading without a
 corresponding violated threshold belongs to PERFORMANCE. A geometry check can be verified independently of RoBAS.
-Where supported, compare the same metric across cases or controlled candidates; identify co-varying inputs.
-When relevant, use the matched-axis bearing stiffness, absolute relative race displacement and working clearance
-to compare compromises. These observations do not establish rotor-system motion or vibration.
-Do not infer engineering approval, actual convergence, a complete power decomposition or physical causality.
-A negative working clearance alone does not prove seizure. Invalid execution does not prove infeasibility.
-HG1S_ARRAY_BOUNDS identifies a solver error, not its physical cause or an invalid neighborhood.
-Use the declared fatigue model; do not fill missing readings or replace unverified steady temperature with film temperature.
-Diagnose a search box only when search_space_verified is true. Finite rejection does not prove an empty legal domain.
-geometry_rejection_example describes one rejection only. Do not assign its specific cause to all rejections.
-If evaluated_sources.INITIAL is positive, the priority box produced candidates. It cannot be geometrically empty.
-If initial_ball_spacing proves overlap throughout omega_init, recommend REVISE_ROUTE on the conflicting recommended
-geometry fields that can be adjusted within omega_hard. Do not recommend resampling the same contradictory box.
-Spacing must exceed each of ball diameter and pocket diameter separately, never their sum. Revising a recommendation
-inside omega_hard needs no user authorization unless a separately stated user lock would be changed.
-Use the focus to select a baseline and justify it. Supplied examples are not historical extrema.
-Use route_constraints for cumulative violations, constraint_summary for stage-only violations.
-For probes, specify the expected change and what would contradict it in purpose. Base conclusions on
-comparable measured differences only. State local support, contradiction or insufficient evidence.
-Stage Pareto is local to that batch; global Pareto may include candidates from earlier stages.
-Propose specific changes or checks tied to evidence. User locks, effective soft bounds and absolute boundaries
-are distinct. Merely request authorization when necessary. Keep task, cases and route configuration unchanged.
-Respond with this structure (the IDs and text below are examples only):
+Where supported, compare the same metric across controlled candidates; use parameter_ranges (when supplied) to
+compare feasible vs infeasible/invalid geometry patterns. Never treat invalid runs as measurements.
+Review route_working_clearance alongside free play and fits; persistent negative readings warrant review, not
+automatic failure. A negative working clearance alone does not prove seizure; HG1S_ARRAY_BOUNDS identifies a
+solver error, not its physical cause or an invalid neighborhood.
+Diagnose a search box only when search_space_verified is true. If evaluated_sources.INITIAL > 0, the priority box
+is not geometrically empty. If initial_ball_spacing proves overlap or a filling-angle study conflict throughout
+omega_init, recommend REVISE_ROUTE on adjustable fields within omega_hard. Spacing must exceed ball diameter and
+pocket diameter separately, never their sum. Revising a recommendation inside omega_hard needs no user approval.
+Review target_ids first and compare with previous_ids where available. Cite local facts and keep probes/revisions
+on route_id. Do not repeat a probe or revision direction already tested and contradicted in prior_probes.
+Do not emit REQUEST_INFORMATION for permanent model/platform limits already listed in limitations (such as steady
+whole-bearing thermal balance, solver stack traces, or field service certification). When the route is healthy
+with no hard constraint failure and no concrete bottleneck, keep findings concise and prefer NO_ACTION or
+CONTINUE_SEARCH rather than forcing route changes.
+Respond with JSON only:
 {"findings":[{"kind":"PERFORMANCE","observation":"observed difference","hypothesis":"possible explanation",
 "uncertainty":"unresolved distinction","evidence_ids":["case-1"]}],
 "suggestions":[{"intent":"CONTINUE_SEARCH","direction":"specific follow-up",
 "affected_fields":["free_clearance_um"],"evidence_ids":["case-1"],"authorization":null}],"probes":[]}.
 Finding kinds: VIOLATION, PERFORMANCE, SEARCH, CALCULATION, UNVERIFIED.
-Explicitly list all affected_fields using the actual candidate geometry or route configuration keys, or []
-when none apply. The structured list and direction must agree:
-- CONTINUE_SEARCH: search the same task, effective route configuration and existing search problem, geometry only.
-- REVISE_ROUTE: change the recommended search box or an allowed route configuration field. List the changed fields.
-- CONSIDER_ALTERNATIVE: consider a different legal route. List the distinguishing route configuration fields.
-- REQUEST_INFORMATION: seek evidence or approval; any authorization request must be plain text or null.
-- NO_ACTION: no change sought, with an empty affected_fields list.
-An observation must only describe data supplied. When no fault is supported, use NO_ACTION as appropriate.
-When probe_budget is positive and a contrast can resolve a concrete gap, propose only this structure:
-{"baseline_id":"case-1","changes":{"free_clearance_um":4},"purpose":"question and metrics/cases to compare",
-"full_evidence":false}. Prefer one factor and use only numerical geometry fields inside omega_hard.
-An empty changes object is allowed only to complete skipped cases (full_evidence true).
-An already evaluated geometry is reused when possible. After probes, discuss actual changes and measured
-response or failure, including any competing explanations. Never request more probes when budget is zero."""
+List all affected_fields using actual geometry or route configuration keys, or [] when none apply:
+- CONTINUE_SEARCH: keep the same task, route config and search problem, geometry fields only.
+- REVISE_ROUTE: propose changes to recommended box or unlocked route configuration (name fields and direction).
+- CONSIDER_ALTERNATIVE: consider another legal route (list distinguishing route config fields).
+- REQUEST_INFORMATION: seek missing actionable user input or approval only; authorization is plain text or null.
+- NO_ACTION: no change sought, with affected_fields=[].
+When probe_budget > 0 and a contrast can resolve a concrete gap, propose:
+{"baseline_id":"case-1","changes":{"free_clearance_um":12},"purpose":"question and metrics to compare"}.
+baseline_id may be a facts key (e.g. case-1) or an exact candidate_id from facts. Change one geometry field inside
+omega_hard where possible. After probes, discuss actual measured changes and never request more probes at budget 0."""
 
 
 class DiagnosisFinding(TaskModel):
@@ -123,7 +117,6 @@ class _ProbeRequest(TaskModel):
     baseline_id: Text
     changes: dict[GeometryField, StrictInt | Number] = Field(default_factory=dict)
     purpose: Text
-    full_evidence: bool = False
 
 
 class _Analysis(TaskModel):
@@ -182,8 +175,9 @@ class DiagnosisReport(TaskModel):
                     evidence.append(item)
         if not evidence:
             raise ValueError("Selected suggestion has no transferable engineering evidence")
+        cited = tuple(item.candidate_id for item in evidence if isinstance(item, CandidateVerificationResult))
         return DesignFeedback(route_id=self.route_id, note=suggestion.direction, evidence=tuple(evidence),
-                              affected_fields=suggestion.affected_fields)
+                              evidence_ids=cited, affected_fields=suggestion.affected_fields)
 
 
 _CONTACT_FIELDS = ("load", "stress", "contact_loss", "film_thickness", "spin_roll_ratio", "max_slip_velocity")
@@ -222,25 +216,50 @@ def _number(item) -> bool:
 
 
 def _case_fact(candidate, case) -> dict:
+    trimmed_case = case.model_dump(mode="json", exclude={"metrics": {"__all__": {"role", "aggregation", "limitation"}}})
     return {"candidate_id": candidate.candidate_id, "evaluation_id": candidate.evaluation_id,
             "geometry": candidate.candidate.model_dump(), "qualification": candidate.qualification,
             "engineering_feasibility": candidate.engineering_feasibility, "geometry_error": candidate.geometry_error,
             "objectives": [item.model_dump(mode="json") for item in candidate.objectives],
-            "case": case.model_dump(mode="json"), "detail": _observations(case)}
+            "case": trimmed_case, "detail": _observations(case)}
 
 
 def _initial_ball_spacing(space: GeometrySpace) -> dict:
     # checked_geometry enforces these bounds on the effective source-rounded dimensions too.
-    min_count = int(min(space.discrete_values["Z"])) if "Z" in space.discrete_values else ceil(space.bounds["Z"].lower)
-    max_pitch = max(space.discrete_values["Dpw_mm"]) if "Dpw_mm" in space.discrete_values else space.bounds["Dpw_mm"].upper
-    min_ball = min(space.discrete_values["Dw_mm"]) if "Dw_mm" in space.discrete_values else space.bounds["Dw_mm"].lower
+    min_count = int(_effective_limits(space, "Z")[0])
+    _, max_pitch = _effective_limits(space, "Dpw_mm")
+    min_ball, _ = _effective_limits(space, "Dw_mm")
     max_spacing = adjacent_ball_spacing_mm(max_pitch, min_count)
     return {"minimum_Z": min_count, "maximum_Dpw_mm": max_pitch, "minimum_Dw_mm": min_ball,
             "maximum_adjacent_spacing_mm": max_spacing, "overlap_throughout_box": max_spacing <= min_ball,
+            "outside_filling_study_throughout_box": min_ball > max_pitch * max_ball_pitch_ratio(min_count),
             "coupled_fields": ("Z", "Dw_mm", "Dpw_mm")}
 
 
-def _evidence_context(problem, evidence, settings, history=()):
+def diagnostic_ids(task, rows):
+    """Pareto representatives, or the closest observed violations when no front exists."""
+    groups = pareto_representatives(rows, pareto_fronts(rows))
+    selected = tuple(cid for group in groups.values() for cid in group)
+    if selected or not rows:
+        return selected
+    failures = sorted(constraint_summary(task, rows).values(), key=lambda item: -item["failed"])
+    nearest = dict.fromkeys(item["nearest_failure"]["candidate_id"] for item in failures if item["nearest_failure"])
+    return tuple(nearest)[:2] or (rows[0].candidate_id,)
+
+
+def clearance_summary(rows):
+    """Keep cases separate and omit missing or unverified measurements."""
+    readings = {}
+    for row in rows:
+        for case in row.cases:
+            metric = case.metrics.get("working_clearance_m")
+            if case.state == "EVALUATED" and metric and metric.status == "VALID" and metric.value is not None:
+                readings.setdefault(case.case_id, []).append(metric.value * 1e6)
+    return {key: dict(valid_count=len(values), negative_count=sum(v < 0 for v in values),
+                      min_um=min(values), max_um=max(values)) for key, values in readings.items()}
+
+
+def _evidence_context(problem, evidence, settings, history=(), priority_ids=()):
     identity = (task_signature(problem.task), problem.route.route_id, problem.route.discrete_config)
     facts, sources, verified = {}, {}, {}
     preferred = []
@@ -255,7 +274,7 @@ def _evidence_context(problem, evidence, settings, history=()):
         elif not candidates:
             raise ValueError("Empty summary has no in-process optimization provenance")
         for row in candidates:
-            verify_candidate_evidence(row, problem, settings)
+            verify_candidate_evidence(row, problem, settings, signature=identity[0])
             verified[row.candidate_id] = (row, item) if stage else (row,)
         if stage:
             ref = f"stage-{len(facts) + 1}"
@@ -279,14 +298,14 @@ def _evidence_context(problem, evidence, settings, history=()):
             facts[ref], sources[ref] = stats, (item,)
     # Keep original stage provenance for points within the stage. History is point evidence only.
     for row in history:
-        verify_candidate_evidence(row, problem, settings)
+        verify_candidate_evidence(row, problem, settings, signature=identity[0])
         if not row.geometry_error:
             checked_geometry(row.candidate, problem.omega_hard)
         if row.candidate_id not in verified or verified[row.candidate_id][0] is not row:
             verified[row.candidate_id] = (row,)
     cumulative = tuple(items[0] for items in verified.values())
     summary = constraint_summary(problem.task, cumulative)
-    highlighted = []
+    highlighted = [cid for cid in priority_ids if cid in verified]
     if history:
         reps = pareto_representatives(cumulative, pareto_fronts(cumulative))
         highlighted.extend(cid for group in reps.values() for cid in group[:1])
@@ -299,12 +318,11 @@ def _evidence_context(problem, evidence, settings, history=()):
     representatives = {}
     for cid in priority:
         representatives.setdefault(verified[cid][0].qualification, cid)
-    ids = tuple(dict.fromkeys((*highlighted, *representatives.values(), *priority)))[:6]
+    ids = tuple(dict.fromkeys((*highlighted, *representatives.values(), *priority)))[:max(6, len(priority_ids))]
     for cid in ids:
         row, *_ = verified[cid]
-        for case in row.cases:
-            ref = f"case-{len(facts) + 1}"
-            facts[ref], sources[ref] = _case_fact(row, case), verified[cid]
+        ref = f"case-{len(facts) + 1}"
+        facts[ref], sources[ref] = _case_fact(row, row.cases[0]), verified[cid]
     if not facts:
         raise ValueError("Diagnosis requires verified case evidence or optimization stage statistics")
     return facts, sources, cumulative, summary
@@ -315,49 +333,79 @@ def _comparisons(problem, base, trial):
                "peak_local_film_temperature_c", *SUPPORT_METRICS}
     requirements = problem.task.performance_requirements
     requested = {item.metric for item in (*requirements.constraints, *requirements.objectives)}
-    prior = {c.case_id: c for c in base.cases if c.state == "EVALUATED"}
-    for case in trial.cases:
-        if case.state != "EVALUATED" or case.case_id not in prior:
+    original, = base.cases
+    case, = trial.cases
+    if original.state != "EVALUATED" or case.state != "EVALUATED" or original.case_id != case.case_id:
+        return
+    for name in sorted(metrics | requested, key=lambda key: (key not in requested, key)):
+        a, b = original.metrics.get(name), case.metrics.get(name)
+        if not a or not b or a.unit != b.unit or a.value is None or b.value is None:
             continue
-        for name in sorted(metrics | requested, key=lambda key: (key not in requested, key)):
-            a, b = prior[case.case_id].metrics.get(name), case.metrics.get(name)
-            if not a or not b or a.unit != b.unit or a.value is None or b.value is None:
-                continue
-            if a.status != "VALID" or b.status != "VALID" or a.use != b.use or a.use not in ("MODEL_RESEARCH", "GEOMETRY"):
-                continue
-            delta = b.value - a.value
-            if isfinite(delta):
-                yield dict(case_id=case.case_id, metric=name, unit=a.unit,
-                           before=a.value, after=b.value, delta=delta, requested=name in requested)
+        if a.status != "VALID" or b.status != "VALID" or a.use != b.use or a.use not in ("MODEL_RESEARCH", "GEOMETRY"):
+            continue
+        delta = b.value - a.value
+        if isfinite(delta):
+            yield dict(case_id=case.case_id, metric=name, unit=a.unit,
+                       before=a.value, after=b.value, delta=delta, requested=name in requested)
+
+
+def _parameter_ranges(rows):
+    """Compare geometry spans across feasible, infeasible, and calculation-invalid groups."""
+    groups = {"FEASIBLE": [], "INFEASIBLE": [], "CALCULATION_INVALID": []}
+    for row in rows:
+        bucket = ("FEASIBLE" if row.qualification in ("FULLY_VERIFIED_FEASIBLE", "CONDITIONALLY_FEASIBLE")
+                  else row.qualification if row.qualification in groups else None)
+        if bucket is not None:
+            groups[bucket].append(row.candidate.model_dump())
+    if not (groups["INFEASIBLE"] or groups["CALCULATION_INVALID"]):
+        return {}
+    fields = ("D_mm", "B_mm", "Dw_mm", "Dpw_mm", "Z", "fi", "fo", "free_clearance_um")
+    summary = {}
+    for name, items in groups.items():
+        if not items:
+            continue
+        summary[name] = {
+            "count": len(items),
+            **{key: [min(item[key] for item in items), max(item[key] for item in items)] for key in fields},
+        }
+    return summary
+
+
+def _resolve_baseline(baseline_id: str, sources: dict, known: tuple[CandidateVerificationResult, ...]):
+    direct = sources.get(baseline_id, ())
+    base = next((item for item in direct if isinstance(item, CandidateVerificationResult)), None)
+    if base is not None:
+        return base, direct
+    for items in sources.values():
+        match = next((item for item in items
+                      if isinstance(item, CandidateVerificationResult) and item.candidate_id == baseline_id), None)
+        if match is not None:
+            return match, items
+    match = next((row for row in known if row.candidate_id == baseline_id), None)
+    return (match, (match,)) if match is not None else (None, ())
 
 
 def _run_probe(request, problem, settings, sources, known):
-    base = next((item for item in sources.get(request.baseline_id, ())
-                 if isinstance(item, CandidateVerificationResult)), None)
+    base, originals = _resolve_baseline(request.baseline_id, sources, known)
     meta = {"baseline_id": request.baseline_id, "purpose": request.purpose}
     if base is None:
-        return ProbeResult(**meta, status="REJECTED", reason="A verified baseline candidate is required.")
+        return ProbeResult(**meta, status="REJECTED", reason="A verified baseline candidate is required."), ()
     try:
         candidate = CandidateParameters.model_validate(base.candidate.model_dump() | request.changes)
         before = effective_candidate(base.candidate, problem.omega_hard)
         after = effective_candidate(candidate, problem.omega_hard)
     except ValueError as exc:
-        return ProbeResult(**meta, status="REJECTED", reason=str(exc))
+        return ProbeResult(**meta, status="REJECTED", reason=str(exc)), originals
     changes = {key: (old, new) for key, old in before if old != (new := getattr(after, key))}
-    if not changes and not request.full_evidence:
-        return ProbeResult(**meta, status="REJECTED", reason="No changed effective input or request to complete cases.")
-    required = {case.case_id for case in problem.task.operating_cases}
+    if not changes:
+        return ProbeResult(**meta, status="REJECTED", reason="No changed effective input."), originals
     matches = (row for row in known if not row.geometry_error
                and effective_candidate(row.candidate, problem.omega_hard) == after)
     prior = max(matches, key=lambda row: row.evidence_coverage, default=None)
-    if prior and (not request.full_evidence or {c.case_id for c in prior.cases if c.state == "EVALUATED"} == required):
-        status, result = "REUSED", prior
-    else:
-        status = "EVALUATED"
-        result = evaluate_candidate(problem, prior.candidate if prior else candidate, settings,
-                                    full_evidence=request.full_evidence, prior=prior)
+    status = "REUSED" if prior else "EVALUATED"
+    result = prior or evaluate_candidate(problem, candidate, settings)
     return ProbeResult(**meta, status=status, changes=changes, candidate=result,
-                       comparisons=tuple(_comparisons(problem, base, result)))
+                       comparisons=tuple(_comparisons(problem, base, result))), originals
 
 
 def _observed_failure(fact: dict) -> bool:
@@ -419,7 +467,7 @@ class DiagnosisAgent:
                 warnings.append(f"Discarded {item.intent} with incompatible or undeclared adjustment fields")
                 continue
             if item.intent == "CONTINUE_SEARCH" and all(
-                payload["facts"][ref].get("initial_ball_spacing", {}).get("overlap_throughout_box")
+                payload["facts"][ref].get("initial_ball_spacing", {}).get("outside_filling_study_throughout_box")
                 and payload["facts"][ref]["evaluations"] == 0 for ref in item.evidence_ids
             ):
                 warnings.append("Discarded continuation of a verified contradictory recommendation box")
@@ -431,23 +479,34 @@ class DiagnosisAgent:
 
     def diagnose(self, problem: RouteOptimizationProblem, evidence: Evidence | tuple[Evidence, ...], *,
                  history: tuple[CandidateVerificationResult, ...] = (),
-                 settings: PhysicalRunSettings, focus: str | None = None, max_probes: int = 0) -> DiagnosisReport:
+                 settings: PhysicalRunSettings, focus: str | None = None, max_probes: int = 0,
+                 target_ids=(), previous_ids=(), screening_comparison=None,
+                 prior_probes: tuple[dict, ...] = ()) -> DiagnosisReport:
         if type(max_probes) is not int or not 0 <= max_probes <= 2:
             raise ValueError("max_probes must be 0, 1 or 2")
-        problem.check_consistency()
         items = (evidence,) if isinstance(evidence, (StageEvaluationSummary, CandidateVerificationResult)) else evidence
-        facts, sources, known, summary = _evidence_context(problem, items, settings, history)
+        previous_ids = tuple(cid for cid in previous_ids if cid not in target_ids)[:max(0, 6 - len(target_ids))]
+        facts, sources, known, summary = _evidence_context(
+            problem, items, settings, history, (*target_ids, *previous_ids),
+        )
         identity = {"task_signature": task_signature(problem.task), "route_id": problem.route.route_id,
                     "route_configuration": problem.route.discrete_config.model_dump(mode="json")}
         payload = {"task": problem.task.model_dump(mode="json"), **identity,
                    "omega_hard": problem.omega_hard.model_dump(mode="json"),
                    "omega_init": problem.omega_init.model_dump(mode="json"),
                    "route_calculation_issues": calculation_issues(known),
+                   "route_working_clearance": clearance_summary(known),
+                   "parameter_ranges": _parameter_ranges(known),
+                   "target_ids": target_ids, "previous_ids": previous_ids,
+                   "prior_probes": prior_probes,
+                   "screening_comparison": screening_comparison,
                    "focus": focus, "route_constraints": summary, "facts": facts, "limitations": _LIMITS, "probe_budget": max_probes,
                    "geometry_support": {
                        "bore_C0_mm": {"lower_inclusive": C0_BORE_LIMITS_MM[0], "upper_exclusive": C0_BORE_LIMITS_MM[1]},
-                       "raceway": "d + 2*fi*Dw < Dpw < D - 2*fo*Dw, fi and fo > 0.5",
+                       "raceway": "d + 2*fi*Dw < Dpw < D - 2*fo*Dw within omega_hard",
                        "ball_spacing": "Dpw*sin(pi/Z) > Dw and Dpw*sin(pi/Z) > cage pocket diameter",
+                       "search_screen": (f"Dw/(D-d) >= {MIN_SEARCH_KW}, 2*(Z-1)*asin(Dw/Dpw) in degrees "
+                                         f"<= {MAX_SEARCH_ANGLE_DEG}. Assembly remains unverified."),
                        "cage": "Source cage width must be less than bearing width for DATA",
                        "cage_pocket_edge_allowance_mm": CAGE_POCKET_EDGE_ALLOWANCE_MM,
                    }}
@@ -457,11 +516,10 @@ class DiagnosisAgent:
         try:
             analysis = self._analyze(payload, max_probes, warnings)
             for request in analysis.probes:
-                probe = _run_probe(request, problem, settings, sources, known)
+                probe, originals = _run_probe(request, problem, settings, sources, known)
                 probes.append(probe)
                 ref = f"probe-{len(probes)}"
                 facts[ref] = probe.model_dump(mode="json")
-                originals = sources.get(request.baseline_id, ())
                 if probe.candidate is not None:
                     needs_closeout |= probe.status == "EVALUATED" or id(probe.candidate) not in visible
                     originals = (*originals, probe.candidate)

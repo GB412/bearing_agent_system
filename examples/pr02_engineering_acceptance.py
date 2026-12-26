@@ -22,9 +22,8 @@ from bearing_agent_system.engineering_evaluation import (
     summarize_stage,
 )
 from bearing_agent_system.lubrication import viscosity_ratio
-from bearing_agent_system.models import DesignBrief
-from bearing_agent_system.robas_dgb_input import DGBProfile
-from bearing_agent_system.robas_solve import evaluate_dgb_candidate
+from bearing_agent_system.robas_dgb_input import DGBPoint, DGBProfile
+from bearing_agent_system.robas_solve import evaluate_dgb_point
 
 ROUTES = {
     "all-steel": ("100Cr6-IBC", "100Cr6-IBC", [7830, 7830, 7830]),
@@ -56,13 +55,8 @@ def gearbox_task() -> DesignTaskBrief:
     }
     nominal = {"case_id": "nominal", "radial_load_n": 5000, "axial_load_n": 1000,
                "inner_speed_rpm": 6000, "outer_speed_rpm": 0, "temperature_c": 80,
-               "temperature_kind": "PRESCRIBED_SOLID", "duty_weight": 0.6,
+               "temperature_kind": "PRESCRIBED_SOLID",
                "basis": {"authority": "USER_FIXED", "source": "PR-01 reference operating point"}}
-    reduced = nominal | {
-        "case_id": "part-load", "radial_load_n": 4500, "axial_load_n": 850,
-        "inner_speed_rpm": 5200, "temperature_c": 75, "duty_weight": 0.4,
-        "basis": {"authority": "ASSUMED_EXTERNAL", "source": "Declared part-load research case"},
-    }
     return DesignTaskBrief.model_validate({
         "task_id": "pr02-gearbox-dgb",
         "envelope_specs": {
@@ -75,14 +69,11 @@ def gearbox_task() -> DesignTaskBrief:
         "internal_specs": {
             "Dw_mm": _spec(22, 22.5, "AGENT_DECIDED", choices=[22, 22.5]),
             "Z": _spec(6, 7, "AGENT_DECIDED"),
-            "Dpw_mm": _spec(73.5, 75, "AGENT_DECIDED"),
-            "fi": _spec(0.52, 0.54, "AGENT_DECIDED"), "fo": _spec(0.52, 0.54, "AGENT_DECIDED"),
+            "Dpw_mm": _spec(77, 78, "AGENT_DECIDED"),
+            "fi": _spec(0.510, 0.520, "AGENT_DECIDED"), "fo": _spec(0.520, 0.530, "AGENT_DECIDED"),
             "free_clearance_um": _spec(0, 0, "USER_FIXED"),
         },
-        "operating_cases": [nominal, reduced],
-        "operating_ranges": {
-            "inner_speed_rpm": {"lower": 5200, "upper": 6000, "source": "Two declared load cases"},
-        },
+        "operating_cases": [nominal],
         "route_choices": {
             **{key: {"authority": "USER_FIXED", "allowed_values": [value],
                      "source": "Common PR-01 controlled profile"} for key, value in fixed_route.items()},
@@ -93,10 +84,9 @@ def gearbox_task() -> DesignTaskBrief:
             "user_preferences": ["Compact installation", "Lower model-estimated running power"],
             "objectives": [
                 {"metric": "envelope_volume_mm3", "direction": "MIN", "scope": "ENGINEERING",
-                 "case_aggregation": "TARGET_CASE", "target_case_id": "nominal",
                  "preference_source": "Compact installation"},
                 {"metric": "power_loss_w", "direction": "MIN", "scope": "RESEARCH",
-                 "case_aggregation": "WORST_CASE", "preference_source": "Lower running power"},
+                 "preference_source": "Lower running power"},
             ],
             "constraints": [
                 {"constraint_id": "installation-od", "metric": "outside_diameter_mm", "unit": "mm",
@@ -155,11 +145,25 @@ def _evidence_bundle(root, cases):
 
 
 def _old_run(path, settings, profile=None):
-    return evaluate_dgb_candidate(
-        brief=DesignBrief.model_validate(_read(path / "brief.json")),
-        candidate=_read(path / "candidate.json"), resources=settings.resources,
-        reference_data=settings.reference_data, output_dir=settings.output_dir,
-        timeout_s=settings.timeout_s, profile=profile, cache_dir=settings.cache_dir,
+    brief = _read(path / "brief.json")
+    dims = {k: v["value"] for k, v in brief["dimensions"].items()}
+    op = {k: v["value"] for k, v in brief["operating"].items() if v is not None}
+    eng = brief["engineering"]
+    point = DGBPoint(
+        dimensions=dims, candidate=_read(path / "candidate.json"),
+        radial_load_n=op["radial_load_n"], axial_load_n=op["axial_load_n"],
+        outer_speed_rpm=op["outer_speed_rpm"], inner_speed_rpm=op["inner_speed_rpm"],
+        work_temperature_c=op["temperature_c"],
+        ball_material_id=eng["materials"]["ball_id"]["value"],
+        outer_ring_material_id=eng["materials"]["outer_ring_id"]["value"],
+        inner_ring_material_id=eng["materials"]["inner_ring_id"]["value"],
+        cage_material_id=eng["cage"]["material_id"]["value"],
+        lubricant_id=eng["lubrication"]["lubricant_id"]["value"],
+        profile=profile or DGBProfile(),
+    )
+    return evaluate_dgb_point(
+        point=point, resources=settings.resources, reference_data=settings.reference_data,
+        output_dir=settings.output_dir, timeout_s=settings.timeout_s, cache_dir=settings.cache_dir,
     )
 
 
@@ -169,7 +173,7 @@ def _research_replay(root, task, anchor, settings):
     data = task.model_dump(mode="json")
     requirement = data["performance_requirements"]
     requirement["objectives"][0] = {
-        "metric": life, "direction": "MAX", "case_aggregation": "WORST_CASE",
+        "metric": life, "direction": "MAX",
         "scope": "RESEARCH", "preference_source": "Declared Current LP basic life comparison",
     }
     requirement["constraints"] = [{
@@ -181,7 +185,7 @@ def _research_replay(root, task, anchor, settings):
     results = tuple(evaluate_candidate(route_problem(research_task, route_id), anchor, settings)
                     for route_id in ROUTES)
     stage = summarize_stage(results, stage_id="research-life-power")
-    assert stage.solver_launches == 0 and stage.cache_hits == 6
+    assert stage.solver_launches == 0 and stage.cache_hits == len(results)
     assert all(r.qualification == "FULLY_VERIFIED_FEASIBLE" and r.objectives_complete
                and r.engineering_feasibility == "UNVERIFIED" for r in results)
     front = stage.pareto["FULLY_VERIFIED_FEASIBLE"]
@@ -193,13 +197,13 @@ def _research_replay(root, task, anchor, settings):
     shortfall = evaluate_candidate(restricted, anchor, settings)
     assert shortfall.check_states == {"model-minimum-life": "FAIL"}
     assert shortfall.qualification == "INFEASIBLE" and shortfall.engineering_feasibility == "UNVERIFIED"
-    assert [case.state for case in shortfall.cases] == ["EVALUATED", "SKIPPED"]
+    assert [case.state for case in shortfall.cases] == ["EVALUATED"]
     assert shortfall.cases[0].cache_status == "HIT"
     _write(root / "research-life-shortfall.json", shortfall.model_dump(mode="json"))
     return {
         "metric": life, "research_limit_h": 500, "cache_hits": stage.cache_hits + 1,
-        "cohort": {r.route_id: {"worst_life_h": r.objectives[0].value,
-                                "worst_power_w": r.objectives[1].value,
+        "cohort": {r.route_id: {"life_h": r.objectives[0].value,
+                                "power_w": r.objectives[1].value,
                                 "qualification": r.qualification,
                                 "engineering_feasibility": r.engineering_feasibility,
                                 "pareto": r.candidate_id in front}
@@ -233,7 +237,7 @@ def main():
 
     for route_id, (_, _, expected_density) in ROUTES.items():
         problem = route_problem(task, route_id)
-        baseline = evaluate_candidate(problem, anchor, settings, full_evidence=True)
+        baseline = evaluate_candidate(problem, anchor, settings)
         nominal = baseline.cases[0]
         assert nominal.run_directory, nominal
         folder = Path(nominal.run_directory)
@@ -303,7 +307,7 @@ def main():
     data["performance_requirements"]["constraints"].append(constraint)
     restricted = route_problem(DesignTaskBrief.model_validate(data), "all-steel")
     short = evaluate_candidate(restricted, anchor, settings)
-    assert [case.state for case in short.cases] == ["EVALUATED", "SKIPPED"]
+    assert [case.state for case in short.cases] == ["EVALUATED"]
     assert short.cases[0].cache_status == "HIT" and short.qualification == "INFEASIBLE"
     assert short.engineering_feasibility == "UNVERIFIED"
     _write(root / "short-circuit.json", short.model_dump(mode="json"))

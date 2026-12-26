@@ -178,6 +178,21 @@ dialog::backdrop { background: #20363d52; }
 .timeline-card.search { border-color: #b8dcd2; background: #f6fcfa; }
 .timeline-card > p { color: var(--muted); line-height: 1.65; }
 .timeline-card details p { padding: 7px 0; }
+.stage-view { min-width: 0; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.stage-controls, .stage-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: .86rem; }
+.stage-controls + div { margin-top: 8px; }
+.stage-controls select, .stage-controls button { max-width: 100%; padding: 4px 6px; font-size: inherit; }
+.stage-controls strong, .stage-legend small { margin-right: auto; }
+.stage-view .indicators { grid-template-columns: repeat(auto-fit,minmax(min(100%,100px),1fr)); margin: 8px 0; font-size: .86rem; }
+.stage-view .indicators > div { padding: 7px; }
+.stage-view .indicators strong { font-size: 1.04em; }
+.stage-legend span::before { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 2px; content: ""; background: var(--accent); }
+.stage-legend span + span::before { background: var(--blue); }
+.stage-legend small { margin-left: auto; margin-right: 0; }
+.contact-plot { display: block; width: 100%; max-height: 205px; margin-top: 4px; font-size: 11px; fill: var(--muted); }
+.contact-plot .inner { fill: var(--accent); }
+.contact-plot .outer { fill: var(--blue); }
+.contact-plot rect:hover { fill: #bd6417; }
 .timeline-card .stage-line { border-bottom: 1px solid var(--line); font-weight: 600; }
 .event-data { display: flex; flex-wrap: wrap; gap: 6px; }
 .event-data span { background: #e5f1ee; color: #185b51; border-radius: 5px; padding: 4px 7px; font-size: .84rem; font-variant-numeric: tabular-nums; }

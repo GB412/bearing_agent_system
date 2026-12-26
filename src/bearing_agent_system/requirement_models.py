@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from .design_task import Authority, Interval, Number, TaskModel, Text
 
@@ -10,7 +10,7 @@ Dimension = Literal["d_mm", "D_mm", "B_mm"]
 OperatingField = Literal[
     "inner_speed_rpm", "outer_speed_rpm", "radial_load_n", "axial_load_n",
     "ambient_temperature_c", "oil_inlet_temperature_c", "bearing_temperature_c",
-    "requested_reference_temperature_c", "unspecified_temperature_c",
+    "requested_reference_temperature_c",
 ]
 InternalField = Literal["Dw_mm", "Z", "Dpw_mm", "fi", "fo", "free_clearance_mm"]
 ChoiceField = Literal[
@@ -28,6 +28,7 @@ RequirementMetric = Literal[
     "min_film_thickness_mm", "working_clearance_mm", "load_capacity_n",
     StiffnessMetric, DisplacementLimit,
 ]
+ExternalResolution = Literal["ACCEPTED", "DECLINED", "ANSWERED", "PENDING"]
 
 
 class UserSource(TaskModel):
@@ -43,7 +44,7 @@ class Statement(TaskModel):
 
 
 class ObjectiveIntent(TaskModel):
-    """A recognized user optimization preference, before model or case aggregation selection."""
+    """A recognized user optimization preference, before the design task is compiled."""
 
     metric: Literal["power_loss_w", "envelope_volume_mm3", "bore_diameter_mm", "outside_diameter_mm",
                     "width_mm", "life_h", "peak_contact_stress_mpa", "peak_local_film_temperature_c",
@@ -110,7 +111,7 @@ class QuantitativeRequirement(TaskModel):
 
 
 class RequirementBrief(TaskModel):
-    """A revision of requested facts and permissions, independent of solver readiness."""
+    """Confirmed user facts and permissions, independent of solver readiness."""
 
     schema_version: Literal["RequirementBrief/v1"] = "RequirementBrief/v1"
     revision: int = 0
@@ -130,7 +131,6 @@ class RequirementBrief(TaskModel):
 
 class EditRef(TaskModel):
     field: Text
-    case: Text | None = None
     scope: Literal["active", "absolute"] = "active"
 
 
@@ -142,17 +142,15 @@ class RequirementQuestion(TaskModel):
 
 
 class ProposedEdit(Quantity):
-    """Untrusted, current-turn JSON update proposed by the model."""
+    """Minimal current-turn update proposed by the requirement model."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
 
     field: Text
-    quote: Text
-    context_quote: Text | None = None
-    implicit_zero: bool = False
-    operation: Literal["set", "replace", "remove", "exclude"] = "set"
-    case: Text | None = None
+    operation: Literal["set", "replace", "remove"] = "set"
     scope: Literal["active", "absolute"] = "active"
     authority: Authority | None = None
-    authorization: Literal["explicit", "ambiguous"] | None = None
+    confirmed: bool = False
     unit: Text | None = None
     text: Text | None = None
     target: Text | None = None
@@ -160,37 +158,13 @@ class ProposedEdit(Quantity):
     objective: ObjectiveIntent | None = None
 
 
-class Clarification(TaskModel):
-    question: Text
-    quote: Text
-    targets: tuple[EditRef, ...] = ()
-    unit: Text | None = None
-
-
 class TurnDraft(TaskModel):
-    edits: tuple[dict[str, Any], ...] = ()
-    questions: tuple[RequirementQuestion, ...] = Field(default=(), max_length=2)
-    resolve_conflicts: tuple[Dimension, ...] = ()
-    clarification: Clarification | None = None
-    clarification_resolved: bool = False
-    clarification_withdrawn: bool = False
-    resolution_quote: Text | None = None
-    reply: str = ""
+    model_config = ConfigDict(extra="ignore", frozen=True)
 
-    @field_validator("questions", mode="before")
-    @classmethod
-    def question_text(cls, value):
-        if not isinstance(value, list):
-            return value
-        questions = []
-        for item in value:
-            if isinstance(item, str):
-                item = {"text": item}
-            elif isinstance(item, dict):
-                item = {"text": item.get("text") or item.get("question"),
-                        "target": item.get("target"), "unit": item.get("unit")}
-            questions.append(item)
-        return questions
+    edits: tuple[dict[str, Any], ...] = ()
+    reply: str = ""
+    block_reason: Text | None = None
+    external_resolution: ExternalResolution | None = None
 
 
 class RejectedEdit(TaskModel):
@@ -203,10 +177,9 @@ class RequirementTurn(TaskModel):
     ready_for_design: bool
     blockers: tuple[str, ...]
     pending_design_bounds: tuple[Dimension, ...] = ()
-    questions: tuple[str, ...] = ()
     reply: str
     changed: tuple[str, ...] = ()
     rejected: tuple[RejectedEdit, ...] = ()
     usage: dict[str, int] = Field(default_factory=dict)
     error_type: str | None = None
-    external_resolution: Literal["ACCEPTED", "DECLINED", "ANSWERED", "PENDING"] | None = None
+    external_resolution: ExternalResolution | None = None

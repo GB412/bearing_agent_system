@@ -5,7 +5,7 @@ from math import isfinite, pi
 from typing import Literal
 
 from .design_task import Number, Role, TaskModel
-from .dgb_geometry import DerivedDGBGeometry
+from .dgb_geometry import DerivedDGBGeometry, filling_angle_deg
 
 Use = Literal["GEOMETRY", "MODEL_RESEARCH", "DIAGNOSTIC", "UNVERIFIED"]
 
@@ -41,15 +41,25 @@ def geometry_metrics(geometry: DerivedDGBGeometry) -> dict[str, MetricEvidence]:
         for metric, value in dimensions.items()
     }
     section = (geometry.outside_d_mm - geometry.bore_d_mm) / 2
-    inner = (geometry.inner_groove_diameter_mm - geometry.bore_d_mm) / 2
-    outer = (geometry.outside_d_mm - geometry.outer_groove_diameter_mm) / 2
-    for ring, thickness in (("inner", inner), ("outer", outer)):
+    cage = geometry.cage
+    angle = filling_angle_deg(geometry.ball_diameter_mm, geometry.pitch_diameter_mm, geometry.ball_count)
+    for name, value, unit, basis in (
+        ("ball_diameter_ratio", geometry.ball_diameter_mm / (2 * section), "1", "Dw / (D - d)"),
+        ("filling_angle_deg", angle, "°", "2 (Z - 1) asin(Dw / Dpw) in degrees"),
+        ("cage_inner_bridge_mm", cage.inner_diameter_pocket_bridge_mm, "mm", "Bridge at cage inner diameter"),
+        ("cage_radial_thickness_mm", (cage.outside_diameter_mm - cage.inside_diameter_mm) / 2, "mm",
+         "Half the difference of effective cage diameters"),
+    ):
+        result[name] = MetricEvidence(value=value, unit=unit, status="VALID", use="GEOMETRY",
+                                      source=geometry.rule_id, aggregation=basis,
+                                      limitation="Assembly and cage strength remain unverified")
+    for ring, thickness in (("inner", geometry.inner_wall_mm), ("outer", geometry.outer_wall_mm)):
         for metric, value, unit in ((f"{ring}_groove_wall_mm", thickness, "mm"),
                                     (f"{ring}_groove_wall_ratio", thickness / section, "1")):
             result[metric] = MetricEvidence(
                 value=value, unit=unit, status="VALID", use="GEOMETRY", source=geometry.rule_id,
                 aggregation="source-rounded geometry; H = (D - d) / 2 for ratios",
-                limitation="Positive radial wall is a geometry check; structural strength is unverified",
+                limitation="Groove wall thickness is geometric only; structural strength is unverified",
             )
     result["envelope_volume_mm3"] = MetricEvidence(
         value=pi / 4 * (geometry.outside_d_mm**2 - geometry.bore_d_mm**2) * geometry.bearing_width_mm,

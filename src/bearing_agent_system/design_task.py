@@ -83,12 +83,6 @@ class VariableSpec(Interval):
         return self
 
 
-class OperatingRange(Interval):
-    role: Literal[Role.OPERATING_CONDITION] = Role.OPERATING_CONDITION
-    authority: Literal[Authority.USER_BOUNDED] = Authority.USER_BOUNDED
-    source: Text
-
-
 class OperatingBasis(TaskModel):
     role: Literal[Role.OPERATING_CONDITION] = Role.OPERATING_CONDITION
     authority: Literal[Authority.USER_FIXED, Authority.USER_BOUNDED, Authority.USER_APPROXIMATE,
@@ -106,7 +100,6 @@ class LoadCase(TaskModel):
     temperature_kind: Literal["PRESCRIBED_SOLID", "AMBIENT", "OIL_INLET"]
     basis: OperatingBasis
     field_basis: dict[CaseField, OperatingBasis] = Field(default_factory=dict)
-    duty_weight: Annotated[Number, Field(ge=0, le=1)] | None = None
 
 
 class RouteChoice(TaskModel):
@@ -160,16 +153,8 @@ class ObjectiveTerm(TaskModel):
     role: Literal[Role.REQUIREMENT_ITEM] = Role.REQUIREMENT_ITEM
     metric: Text
     direction: Literal["MIN", "MAX"]
-    case_aggregation: Literal["TARGET_CASE", "WORST_CASE", "TIME_WEIGHTED"]
-    target_case_id: Text | None = None
     scope: Literal["ENGINEERING", "RESEARCH"]
     preference_source: Text
-
-    @model_validator(mode="after")
-    def target_only_when_required(self):
-        if (self.target_case_id is not None) != (self.case_aggregation == "TARGET_CASE"):
-            raise ValueError("target_case_id is required only for TARGET_CASE")
-        return self
 
 
 class ConstraintSpec(TaskModel):
@@ -179,7 +164,6 @@ class ConstraintSpec(TaskModel):
     unit: Text
     operator: Literal["<=", ">="]
     threshold: Number
-    applicable_cases: Literal["ALL_CASES"] | tuple[Text, ...] = "ALL_CASES"
     verifiable_by_robas: bool
     scope: Literal["ENGINEERING", "RESEARCH"]
     source: Text
@@ -194,7 +178,7 @@ class PerformanceRequirements(TaskModel):
 class DesignTaskBrief(TaskModel):
     """Resolved specification for building an engineering optimization problem.
 
-    This handoff requires mathematical objectives and resolved operating cases.
+    This handoff requires mathematical objectives and one resolved operating point.
     Omitted internal geometry domains are derived when building the problem.
     """
 
@@ -202,11 +186,9 @@ class DesignTaskBrief(TaskModel):
     envelope_specs: dict[Literal["d_mm", "D_mm", "B_mm"], VariableSpec]
     internal_specs: dict[Literal["Dw_mm", "Z", "Dpw_mm", "fi", "fo", "free_clearance_um"],
                          VariableSpec] = Field(default_factory=dict)
-    # The endpoint values were exercised in PR-01. This is an explicit study
-    # window for a delegated clearance, not a solver or physical limit.
-    clearance_study_bounds_um: Interval = Interval(lower=0, upper=5)
-    operating_cases: tuple[LoadCase, ...] = Field(min_length=1)
-    operating_ranges: dict[CaseField, OperatingRange] = Field(default_factory=dict)
+    # Explicit experiment override. Otherwise use the effective bore's CN–C3 window.
+    clearance_study_bounds_um: Interval | None = None
+    operating_cases: tuple[LoadCase]
     route_choices: dict[RouteField, RouteChoice]
     performance_requirements: PerformanceRequirements
     clarified_topics: tuple[Text, ...] = ()
@@ -217,24 +199,8 @@ class DesignTaskBrief(TaskModel):
             raise ValueError("Task requires d_mm, D_mm and B_mm specifications")
         if set(self.route_choices) != set(RouteConfig.model_fields):
             raise ValueError("Task requires explicit permission for each route choice")
-        case_ids = {case.case_id for case in self.operating_cases}
-        if len(case_ids) != len(self.operating_cases):
-            raise ValueError("Case IDs must be unique")
-        for case in self.operating_cases:
-            for name, interval in self.operating_ranges.items():
-                if not interval.contains(getattr(case, name)):
-                    raise ValueError(f"Case {case.case_id} lies outside the declared {name} range")
         requirements = self.performance_requirements
-        if any(obj.target_case_id is not None and obj.target_case_id not in case_ids
-               for obj in requirements.objectives):
-            raise ValueError("Objective refers to an unknown case")
         constraint_ids = {constraint.constraint_id for constraint in requirements.constraints}
         if len(constraint_ids) != len(requirements.constraints):
             raise ValueError("Constraint IDs must be unique")
-        for constraint in requirements.constraints:
-            ids = constraint.applicable_cases
-            if ids != "ALL_CASES" and (
-                not ids or len(set(ids)) != len(ids) or not set(ids) <= case_ids
-            ):
-                raise ValueError(f"Invalid case list for {constraint.constraint_id}")
         return self

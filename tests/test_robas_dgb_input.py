@@ -1,4 +1,4 @@
-"""Offline, source-layout-focused tests for the V1 DGB RoBAS DATA builder."""
+"""Offline, source-layout-focused tests for the DGB RoBAS DATA builder."""
 from __future__ import annotations
 
 import csv
@@ -12,13 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from bearing_agent_system.models import (
-    DesignBrief,
-    OptimizationSlot,
-    ParameterValue,
-    Source,
-)
-from bearing_agent_system.robas_dgb_cli import main as run_cli
 from bearing_agent_system.robas_dgb_input import (
     BUILTIN_LAYOUT,
     LAYOUT,
@@ -26,45 +19,43 @@ from bearing_agent_system.robas_dgb_input import (
     DGBProfile,
     RoBASInputError,
     _read_reference,
-    build_dgb_data,
     build_dgb_point_data,
 )
-
-
-def fact(value, unit=None):
-    return ParameterValue(value=value, unit=unit, confirmed=True,
-                          source=Source(kind="user"))
-
-
-def brief():
-    return DesignBrief(
-        dimensions={"d_mm": fact(50, "mm"), "D_mm": fact(110, "mm"),
-                    "B_mm": fact(27, "mm")},
-        operating={"inner_speed_rpm": fact(6000, "rpm"),
-                   "outer_speed_rpm": fact(0, "rpm"),
-                   "radial_load_n": fact(5000, "N"),
-                   "axial_load_n": fact(1000, "N"),
-                   "temperature_c": fact(80, "degC")},
-        engineering={
-            "materials": {
-                "inner_ring_id": fact("material:高碳铬轴承钢"),
-                "outer_ring_id": fact("material:高碳铬轴承钢"),
-                "ball_id": fact("material:高碳铬轴承钢"),
-            },
-            "cage": {"material_id": fact("material:中碳合金钢碳")},
-            "lubrication": {"mode": fact("oil"), "lubricant_id": fact("lubricant:VG32")},
-        },
-    )
 
 
 def candidate():
     return {"Dw_mm": 15.0, "Z": 12, "Dpw_mm": 80.0, "fi": 0.52, "fo": 0.54}
 
 
+def default_point(*, choice=None, profile=None, **overrides):
+    data = dict(
+        dimensions={"d_mm": 50, "D_mm": 110, "B_mm": 27},
+        candidate=choice or candidate(),
+        radial_load_n=5000,
+        axial_load_n=1000,
+        outer_speed_rpm=0,
+        inner_speed_rpm=6000,
+        work_temperature_c=80,
+        ball_material_id="material:高碳铬轴承钢",
+        outer_ring_material_id="material:高碳铬轴承钢",
+        inner_ring_material_id="material:高碳铬轴承钢",
+        cage_material_id="material:中碳合金钢碳",
+        lubricant_id="lubricant:VG32",
+        profile=profile or DGBProfile(),
+    )
+    data.update(overrides)
+    return DGBPoint(**data)
+
+
 def reference_bytes():
     rows = [[label, *("0" for _ in fields)] for label, fields in LAYOUT]
     rows[0][1] = "-1"
     rows[5][1:3] = ["1", "1"]
+    for row in rows:
+        if row[0] == "rec 3.3":
+            row[6:8] = ["1", "5"]  # kAngVel, kStif
+        if row[0] == "rec 9.2":
+            row[1:] = ["10", "0", "0", "0", "20000"]
     stream = io.StringIO(newline="")
     csv.writer(stream, lineterminator="\r\n").writerows(rows)
     return stream.getvalue().encode("utf-8")
@@ -93,15 +84,20 @@ def source_files(tmp_path):
     return reference, materials, lubricant
 
 
-def build(files, design=None, choice=None, profile=None):
+def build(files, point=None, choice=None, profile=None):
     reference, material, lubricant = files
-    return build_dgb_data(
-        brief=design or brief(),
-        candidate=choice or candidate(),
+    if point is None:
+        point = default_point(choice=choice, profile=profile)
+    else:
+        if choice is not None:
+            point = replace(point, candidate=choice)
+        if profile is not None:
+            point = replace(point, profile=profile)
+    return build_dgb_point_data(
+        point=point,
         reference_data=reference,
         material_csv=material,
         lubricant_csv=lubricant,
-        profile=profile or DGBProfile(),
     )
 
 
@@ -143,12 +139,6 @@ def test_sourced_point_materials_and_shared_data_builder(source_files, ball, rin
         with pytest.raises(RoBASInputError, match="no sourced configuration for rec 8.2.1"):
             build_dgb_point_data(point=replace(point, outer_ring_material_id=point.ball_material_id),
                                  **files)
-    legacy = brief()
-    legacy.engineering.materials.ball_id = fact(point.ball_material_id)
-    legacy.engineering.materials.inner_ring_id = fact(point.inner_ring_material_id)
-    legacy.engineering.materials.outer_ring_id = fact(point.outer_ring_material_id)
-    legacy.engineering.cage.material_id = fact(point.cage_material_id)
-    assert prepared.payload == build(source_files, legacy, profile=point.profile).payload
 
 
 @pytest.mark.parametrize("bad_record", ["VG46", ""])
@@ -171,6 +161,21 @@ def test_layout_contract_and_reference_roundtrip(source_files):
     assert rows[0][1] == "-1"
 
 
+@pytest.mark.parametrize(("outer", "inner"), [
+    (0, 8000), (8000, 0), (2000, 8000), (0, 0), (0, 20000), (0, 25000),
+])
+def test_stiffness_at_target_speed_only(source_files, outer, inner):
+    point = default_point(outer_speed_rpm=outer, inner_speed_rpm=inner)
+    payload = build(source_files, point=point).payload
+    assert value(payload, "rec 3.3", "kStif") == 1
+    assert value(payload, "rec 3.3", "kAngVel") == 1
+    assert value(payload, "rec 9.2", "pctDisp") == 10
+    for race, speed in (("1", outer), ("2", inner)):
+        assert value(payload, "rec 9.1.2", f"rpm{race}") == speed
+        assert value(payload, "rec 9.2", f"rpmRange1{race}") == speed
+        assert value(payload, "rec 9.2", f"rpmRange2{race}") == speed
+
+
 def test_explicit_clearance_and_fits_write_only_their_solver_fields(source_files):
     base = build(source_files)
     override = build(source_files, profile=DGBProfile(free_clearance_um=5, outer_fit_um=0,
@@ -187,9 +192,8 @@ def test_explicit_clearance_and_fits_write_only_their_solver_fields(source_files
 
 
 def test_sourced_grade_requires_its_own_id_and_preserves_legacy_records(source_files):
-    design = brief()
-    design.engineering.materials.ball_id.value = "material:100Cr6-IBC"
-    result = build(source_files, design=design)
+    point = default_point(ball_material_id="material:100Cr6-IBC")
+    result = build(source_files, point=point)
     assert value(result.payload, "rec 8.1", "elasticModules") == 208e9
     assert value(result.payload, "rec 8.2.1", "elasticModules") == 210e9
     sources = result.manifest["material_sources_by_record"]
@@ -199,25 +203,29 @@ def test_sourced_grade_requires_its_own_id_and_preserves_legacy_records(source_f
 
 
 def test_formal_material_policy_rejects_unverified_and_inherited_properties(source_files):
-    design = brief()
-    for part in ("ball_id", "inner_ring_id", "outer_ring_id"):
-        getattr(design.engineering.materials, part).value = "material:100Cr6-IBC"
-    replay = build(source_files, design=design)
+    point = default_point(
+        ball_material_id="material:100Cr6-IBC",
+        inner_ring_material_id="material:100Cr6-IBC",
+        outer_ring_material_id="material:100Cr6-IBC",
+    )
+    replay = build(source_files, point=point)
     assert replay.manifest["material_use"] == "REGRESSION_OR_EXPLORATION_ONLY"
     assert replay.manifest["material_sources_by_record"]["rec 8.3"]["status"] == "INHERITED_UNVERIFIED"
     with pytest.raises(RoBASInputError, match=r"rec 8\.5 \(LEGACY_UNVERIFIED\).*rec 8\.3 \(INHERITED_UNVERIFIED\)"):
-        build(source_files, design=design, profile=DGBProfile(require_sourced_materials=True))
+        build(source_files, point=point, profile=DGBProfile(require_sourced_materials=True))
 
 
 def test_sourced_research_materials_reach_each_data_record(source_files):
-    design = brief()
-    for part in ("ball_id", "inner_ring_id", "outer_ring_id"):
-        getattr(design.engineering.materials, part).value = "material:100Cr6-IBC"
     steel = "material:C45-OVAKO"
-    design.engineering.cage.material_id.value = steel
+    point = default_point(
+        ball_material_id="material:100Cr6-IBC",
+        inner_ring_material_id="material:100Cr6-IBC",
+        outer_ring_material_id="material:100Cr6-IBC",
+        cage_material_id=steel,
+    )
     profile = DGBProfile(shaft_material_id=steel, housing_material_id=steel,
                          require_sourced_materials=True)
-    result = build(source_files, design=design, profile=profile)
+    result = build(source_files, point=point, profile=profile)
     for record in ("rec 8.3", "rec 8.4", "rec 8.5"):
         assert value(result.payload, record, "density") == 7800
         assert value(result.payload, record, "elasticModules") == 210e9
@@ -227,9 +235,8 @@ def test_sourced_research_materials_reach_each_data_record(source_files):
     assert result.manifest["material_use"] == "SOURCED_NOMINAL_ONLY"
     assert result.manifest["material_provenance_scope"] == "bulk_properties_only"
     assert result.manifest["inherited_material_records"] == []
-    design.engineering.materials.ball_id.value = steel
     with pytest.raises(RoBASInputError, match="C45-OVAKO has no sourced configuration for rec 8.1"):
-        build(source_files, design=design, profile=profile)
+        build(source_files, point=replace(point, ball_material_id=steel), profile=profile)
 
 
 def test_builder_maps_original_fields_and_never_mutates_reference(source_files, tmp_path):
@@ -255,8 +262,6 @@ def test_builder_maps_original_fields_and_never_mutates_reference(source_files, 
     assert value(result.payload, "rec 9.1.1", "appLoadX") == 1000
     assert value(result.payload, "rec 9.1.1", "appLoadY") == 0
     assert value(result.payload, "rec 9.1.1", "appLoadZ") == 5000
-    assert value(result.payload, "rec 9.1.2", "rpm2") == 6000
-    assert value(result.payload, "rec 9.2", "rpmRange12") == 6000
     assert value(result.payload, "rec 9.0", "roomTemp") == pytest.approx(298.15)
     assert value(result.payload, "rec 9.1.3", "raceTemp2") == pytest.approx(353.15)
     assert value(result.payload, "rec 8.1", "density") == 7800
@@ -293,9 +298,7 @@ def test_only_ball_count_and_plot_indices_change(source_files):
 
 def test_inactive_cage_options_preserve_template_on_oil_change(source_files):
     first = build(source_files)
-    second_brief = brief()
-    second_brief.engineering.lubrication.lubricant_id = fact("lubricant:VG46")
-    second = build(source_files, design=second_brief)
+    second = build(source_files, point=default_point(lubricant_id="lubricant:VG46"))
     assert first.payload == second.payload
     assert second.manifest["lubricant_catalog_record"] == "VG46"
     a = first.manifest["lubricant_properties_at_work_temperature"]
@@ -313,9 +316,7 @@ def test_catalog_viscosity_only_reaches_enabled_cage_interfaces(source_files, po
         csv.writer(stream).writerows(rows)
     data = []
     for oil in ("VG32", "VG46"):
-        design = brief()
-        design.engineering.lubrication.lubricant_id = fact(f"lubricant:{oil}")
-        result = build(source_files, design)
+        result = build(source_files, default_point(lubricant_id=f"lubricant:{oil}"))
         props = result.manifest["lubricant_properties_at_work_temperature"]
         fields = []
         for option, field in ((pocket, "pocVis"), (guide, "gsVis")):
@@ -331,13 +332,10 @@ def test_catalog_viscosity_only_reaches_enabled_cage_interfaces(source_files, po
 
 
 def test_groove_bottoms_match_recorded_shoulders_and_effective_dimensions(source_files):
-    design = brief()
-    design.dimensions.d_mm = fact(80, "mm")
-    design.dimensions.D_mm = fact(158.42, "mm")
-    design.dimensions.B_mm = fact(41.05, "mm")
     choice = {"Dw_mm": 36.392, "Z": 7, "Dpw_mm": 119.1,
               "fi": 0.5007813538264748, "fo": 0.5283780430195237}
-    prepared = build(source_files, design, choice)
+    point = default_point(dimensions={"d_mm": 80, "D_mm": 158.42, "B_mm": 41.05}, choice=choice)
+    prepared = build(source_files, point)
     assert prepared.manifest["geometry_clearance_mm"] == .024
     assert prepared.manifest["inner_groove_diameter_mm"] == 82.71
     assert prepared.manifest["outer_groove_diameter_mm"] == 155.52
@@ -367,42 +365,10 @@ def test_invalid_candidate_blocks_before_solver(source_files, mutation, message)
         build(source_files, choice=choice)
 
 
-def test_missing_required_user_fact_is_not_defaulted(source_files):
-    draft = brief()
-    draft.operating.axial_load_n = None
-    with pytest.raises(RoBASInputError, match="axial_load_n"):
-        build(source_files, design=draft)
-
-
 def test_reference_wrong_record_count_is_rejected(source_files):
     source_files[0].write_bytes(reference_bytes() + b"rec extra,0\r\n")
     with pytest.raises(RoBASInputError, match="Expected 43 records"):
         build(source_files)
-
-
-def test_optional_unmapped_moments_must_not_be_silently_ignored(source_files):
-    draft = brief()
-    draft.operating.moments = fact("user specified moment")
-    with pytest.raises(RoBASInputError, match="moments"):
-        build(source_files, design=draft)
-
-
-def test_locked_and_bounded_candidate_requirements_are_respected(source_files):
-    design = brief()
-    design.optimization_slots.Z = OptimizationSlot(mode="locked", value=12)
-    build(source_files, design=design)
-    different = candidate()
-    different["Z"] = 10
-    with pytest.raises(RoBASInputError, match="locked"):
-        build(source_files, design=design, choice=different)
-
-    design = brief()
-    design.optimization_slots.Dw_mm = OptimizationSlot(mode="bounded", bounds=(14.0, 16.0))
-    build(source_files, design=design)
-    outside_bounds = candidate()
-    outside_bounds["Dw_mm"] = 17.0
-    with pytest.raises(RoBASInputError, match="bounds"):
-        build(source_files, design=design, choice=outside_bounds)
 
 
 def test_uploaded_real_source_reference_when_supplied():
@@ -428,32 +394,6 @@ def test_uploaded_real_source_reference_when_supplied():
     assert rows[30][8] == "20000"
     assert rows[32][4] == "0"
 
-
-def test_cli_writes_original_verified_artifacts(source_files, tmp_path):
-    design = tmp_path / "brief.json"
-    design.write_text(brief().model_dump_json(), encoding="utf-8")
-    choice = tmp_path / "candidate.json"
-    choice.write_text(json.dumps(candidate()), encoding="utf-8")
-    out = tmp_path / "output"
-    result = run_cli([
-        "--brief", str(design),
-        "--candidate", str(choice),
-        "--reference-data", str(source_files[0]),
-        "--resources", str(tmp_path),
-        "--reference-sha256", hashlib.sha256(reference_bytes()).hexdigest(),
-        "--out", str(out),
-    ])
-    assert result == 0
-    assert (out / "DATA.txt").is_file()
-    assert (out / "input_manifest.json").is_file()
-    assert (out / "field_diff.json").is_file()
-    payload = json.loads((out / "input_manifest.json").read_text(encoding="utf-8"))
-    diff = json.loads((out / "field_diff.json").read_text(encoding="utf-8"))
-    assert payload["field_count"] == 292
-    assert payload["record_count"] == 39
-    assert payload["life_mode"] == "builtin_default"
-    assert payload["changed_fields"] == diff
-    assert diff
 
 def test_default_life_record_layout(source_files):
     result = build(source_files)
@@ -483,7 +423,7 @@ def test_builder_serializes_rounded_groove_before_shoulder(source_files):
 
 def test_candidates_use_one_fixed_exe_and_one_data_per_run(source_files, tmp_path, monkeypatch):
     from bearing_agent_system import robas_solver
-    from bearing_agent_system.robas_solve import evaluate_dgb_candidate
+    from bearing_agent_system.robas_solve import evaluate_dgb_point
 
     reference, materials, lubricant = source_files
     resources = tmp_path / "local_resources" / "RoBAS_Resources"
@@ -503,15 +443,26 @@ def test_candidates_use_one_fixed_exe_and_one_data_per_run(source_files, tmp_pat
         return subprocess.CompletedProcess([program], 408)
     monkeypatch.setattr(robas_solver, "_launch", launch)
     output = tmp_path / "runs"
-    profile = DGBProfile(reference_sha256=hashlib.sha256(reference.read_bytes()).hexdigest())
+    steel = "material:C45-OVAKO"
+    profile = DGBProfile(
+        reference_sha256=hashlib.sha256(reference.read_bytes()).hexdigest(),
+        shaft_material_id=steel, housing_material_id=steel, require_sourced_materials=True,
+    )
     for z in (11, 12):
-        result = evaluate_dgb_candidate(brief=brief(), candidate=dict(candidate(), Z=z),
-                                        resources=resources, reference_data=reference,
-                                        output_dir=output, profile=profile)
+        point = default_point(
+            choice=dict(candidate(), Z=z),
+            ball_material_id="material:100Cr6-IBC",
+            inner_ring_material_id="material:100Cr6-IBC",
+            outer_ring_material_id="material:100Cr6-IBC",
+            cage_material_id=steel,
+            profile=profile,
+        )
+        result = evaluate_dgb_point(point=point, resources=resources, reference_data=reference,
+                                    output_dir=output)
         folder = Path(result["run_directory"])
         assert folder.parent == output
-        assert json.loads((folder / "candidate.json").read_bytes())["Z"] == z
-        assert (folder / "input_manifest.json").is_file() and (folder / "brief.json").is_file()
+        assert json.loads((folder / "physical_point.json").read_bytes())["candidate"]["Z"] == z
+        assert (folder / "input_manifest.json").is_file()
         receipt = json.loads((folder / "solver_probe_report.json").read_bytes())
         assert receipt["exe"]["path"] == str(exe)
         assert result["process_exit_code"] == 408 and result["metrics"] is None

@@ -60,7 +60,7 @@ GitHub 的 Python 3.11 首次检查暴露了 Unicode 数值库对「两」的版
 
 - `requirement_models.py` 保存用户层需求、来源回合和原文。安装尺寸分当前要求和绝对安装边界。外部工况保存用户给出的固定值、闭区间或单侧限、近似名义值、未知项和多场景标签。记录用户明确指定的专业参数、路线选择权限、自然语言优化偏好及定量门槛。
 - `requirement_agent.py` 通过 `make_deepseek_model()` 构造的客户端使用 DeepSeek JSON 模式。LLM 判断意图、上下文指代、语义范围和最值得澄清的缺项。程序按条目校验类型、数值证据、单位、物理取值和权限，保留未获修改授权的原值。冲突尺寸回滚并阻塞交接，独立有效更正仍可保存。合法增量增加需求版本，无实际变化时维持版本。
-- 两种模式共用业务逻辑。当安装边界、外部转速和单轴承载荷、自然语言优化方向足够且没有未决冲突时，当前回合就绪。默认每轮最多两个澄清问题。专业参数可由设计阶段决定。保留 `respond(..., clarification_hint=...)` 供未来工作流传入有针对性的澄清提示，提示本身不产生用户权限。
+- 当前版本由模型在 `reply` 中组织追问，相关缺项可合并询问，不限问题数量。材料目录只提供牌号和部件适用范围。外部澄清和软边界审批通过 `external_question` 传入，提问本身不产生用户授权。
 - `requirement_cli.py` 提供独立入口。已有聊天及工作流入口沿用原实现。PR-05 接收就绪的 `RequirementTurn.brief` 及来源；数学目标、内部搜索域、技术路线、计算代表工况和 `DesignTaskBrief` 由 PR-05 构建。
 - 环境温度、进油温度、轴承工作温度、位置未指明的温度，以及用户明确指定的固体参考条件各自保留。参考温度建模委托只记录权限。现阶段交接没有新建 `PRESCRIBED_SOLID` 工况，整体稳态热平衡仍待验证。
 
@@ -113,12 +113,7 @@ git diff --cached --check
 
 ## 本机交互
 
-```powershell
-Set-Location 'D:/RotorStudio/bearing_agent_system'
-.\.venv\Scripts\python.exe -m bearing_agent_system.requirement_cli --mode collaborative --out 'D:/RotorStudio/bearing_mvp_acceptance/pr04_requirement/manual.json'
-```
-
-未配置 `DEEPSEEK_API_KEY` 时，CLI 会提示隐藏输入。可通过 `DEEPSEEK_MODEL` 或 `--model` 切换模型，弱交互模式用 `--mode autonomous`。输入 `/brief` 查看当前需求，`/status` 查看缺项，`/new` 新建本次进程内会话，`/exit` 退出。输出文件保留最近一次就绪的需求书。
+当前版本已统一需求对话方式。请通过 Web 工作台使用需求 Agent，启动方式见 [README](../README.md)。
 
 如需独立复跑在线矩阵，请先给当前进程配置有效凭据，再执行以下命令。
 

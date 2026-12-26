@@ -36,6 +36,11 @@ def adjacent_ball_spacing_mm(pitch_mm: float, count: int) -> float:
     return pitch_mm * math.sin(math.pi / count)
 
 
+def filling_angle_deg(ball_mm: float, pitch_mm: float, count: int) -> float:
+    """Span between the first and last centres with all balls touching."""
+    return 2 * (count - 1) * math.degrees(math.asin(ball_mm / pitch_mm))
+
+
 def source_precision_ticks(lower: float, upper: float, scale: int) -> tuple[int, int]:
     """Inclusive integer ticks, comparing in original units at both endpoints."""
     first, last = math.floor(lower * scale), math.ceil(upper * scale)
@@ -93,6 +98,15 @@ class DerivedDGBGeometry:
     adjacent_ball_center_distance_mm: float
     plot_element_indices: tuple[int, int, int, int, int, int]
     cage: DerivedCageGeometry
+
+    # Source diameters are on a 0.01 mm grid, radial walls on a 0.005 mm grid.
+    @property
+    def inner_wall_mm(self) -> float:
+        return round((self.inner_groove_diameter_mm - self.bore_d_mm) / 2, 3)
+
+    @property
+    def outer_wall_mm(self) -> float:
+        return round((self.outside_d_mm - self.outer_groove_diameter_mm) / 2, 3)
 
 
 def _finite_positive(mapping: Mapping[str, object], key: str) -> float:

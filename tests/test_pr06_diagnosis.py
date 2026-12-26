@@ -22,6 +22,7 @@ from bearing_agent_system.engineering_evaluation import (
     evaluate_candidate,
 )
 from bearing_agent_system.optimization_engine import DGBBaselineEngine, StageLimits
+from examples.pr02_engineering_acceptance import gearbox_task, route_problem
 from examples.pr03_engineering_acceptance import expansion_problem
 from examples.pr05_design_acceptance import loaded_brief
 from examples.pr06_diagnosis_acceptance import _geometry_control, _revision_outcome
@@ -107,7 +108,7 @@ def test_reject_evidence_before_model(setup, bad):
     assert not model.requests
 
 
-def test_route_and_stage_rank_only_worst_complete_case_per_candidate(setup):
+def test_route_and_stage_rank_only_measured_violations(setup):
     problem, settings, stage = setup
     first = stage.candidates[0]
     alternate = evaluate_candidate(problem, first.candidate.model_copy(update={"D_mm": 107.29}), settings)
@@ -119,9 +120,9 @@ def test_route_and_stage_rank_only_worst_complete_case_per_candidate(setup):
         ),)}) for c, value in zip(row.cases, readings, strict=False))
         return row.model_copy(update={"cases": cases, "check_states": {key: "FAIL"}, "qualification": "INFEASIBLE"})
 
-    current = failed(first, (3001, 3300))
-    historical = failed(alternate, (3100, 3050))
-    incomplete = failed(first, (3001,))
+    current = failed(first, (3300,))
+    historical = failed(alternate, (3100,))
+    incomplete = first.model_copy(update={"check_states": {key: "FAIL"}})
     counted = constraint_summary(problem.task, (incomplete, historical, historical))[key]
     assert counted["decided"] == counted["failed"] == 2
     assert counted["nearest_failure"] == {"candidate_id": historical.candidate_id,
@@ -156,9 +157,9 @@ def test_probe_keeps_original_route_and_records_actual_changes(setup):
     assert [item.status for item in report.probes] == ["EVALUATED", "REJECTED"]
     assert report.probes[0].changes == {"D_mm": (110, 107.29)}
     changes = [x for x in report.probes[0].comparisons if x["metric"] == "envelope_volume_mm3"]
-    assert [x["case_id"] for x in changes] == ["nominal", "part-load"]
+    assert [x["case_id"] for x in changes] == ["nominal"]
     assert all(x["delta"] == x["after"] - x["before"] < 0 for x in changes)
-    assert (report.probe_evaluations, report.solver_launches, report.cache_hits) == (1, 0, 2)
+    assert (report.probe_evaluations, report.solver_launches, report.cache_hits) == (1, 0, 1)
     feedback = report.to_design_feedback(0)
     assert feedback.evidence[0] is original and feedback.evidence[1] is stage
     assert feedback.evidence[-1] is report.probes[0].candidate
@@ -167,55 +168,16 @@ def test_probe_keeps_original_route_and_records_actual_changes(setup):
     assert model.requests[1]["probe_budget"] == 0
 
 
-@pytest.mark.parametrize("missing", ["SKIPPED", "INVALID", "ABSENT"])
-def test_full_evidence_counts_one_call_and_already_complete_point_is_reused(setup, missing):
-    problem, settings, stage = setup
-    candidate = stage.candidates[0].candidate
-    complete = evaluate_candidate(problem, candidate, settings)
-    cases = complete.cases[:1]
-    if missing != "ABSENT":
-        cases += (complete.cases[1].model_copy(update={"state": missing}),)
-    incomplete = complete.model_copy(update={"cases": cases})
-    probes = [{"baseline_id": "case-1", "changes": {}, "purpose": "Compare both cases", "full_evidence": True}] * 2
-    model = _Model(lambda data: _analysis("case-1", probes=probes), lambda data: _analysis("probe-2"))
-    report = DiagnosisAgent(model).diagnose(problem, (incomplete,), settings=settings, max_probes=2)
-    assert [item.status for item in report.probes] == ["EVALUATED", "REUSED"]
-    assert report.probe_evaluations == 1 and report.cache_hits == 1
-    assert [c.cache_status for c in report.probes[0].candidate.cases] == ["REUSED", "HIT"]
-    other = candidate.model_copy(update={"D_mm": 107.29})
-    with pytest.raises(ValueError, match="same candidate"):
-        evaluate_candidate(problem, other, settings, full_evidence=True, prior=incomplete)
-
-
 def test_normal_probe_reuses_a_known_short_circuited_failure(setup):
     problem, settings, stage = setup
     base = stage.candidates[0]
     other = evaluate_candidate(problem, base.candidate.model_copy(update={"D_mm": 107.29}), settings)
-    skipped = other.cases[1].model_copy(update={"state": "SKIPPED"})
-    known = other.model_copy(update={"qualification": "INFEASIBLE", "cases": (other.cases[0], skipped)})
+    known = other.model_copy(update={"qualification": "INFEASIBLE"})
     probes = [{"baseline_id": "case-1", "changes": {"D_mm": 107.29}, "purpose": "Check smaller diameter"}]
     model = _Model(lambda data: _analysis("case-1", probes=probes))
     report = DiagnosisAgent(model).diagnose(problem, (base, known), settings=settings, max_probes=1)
     assert report.probes[0].status == "REUSED" and report.probes[0].candidate is known
     assert report.probe_evaluations == report.solver_launches == report.cache_hits == 0
-
-
-def test_probe_completion_reuses_original_id_and_case_after_input_rounding(setup):
-    base, settings, stage = setup
-    data = base.task.model_dump()
-    data["internal_specs"]["Dpw_mm"].update(lower=74, upper=75, authority="USER_BOUNDED")
-    problem = build_route_problem(DesignTaskBrief.model_validate(data), base.route, omega_llm=base.omega_llm,
-                                  recommendation_source="test", stage_control=base.stage_control)
-    original = evaluate_candidate(problem, stage.candidates[0].candidate, settings)
-    incomplete = original.model_copy(update={"cases": original.cases[:1]})
-    probes = [{"baseline_id": "case-1", "changes": {"Dpw_mm": 74.221},
-               "purpose": "Complete missing case", "full_evidence": True}]
-    model = _Model(lambda data: _analysis("case-1", probes=probes), lambda data: _analysis("probe-1"))
-    report = DiagnosisAgent(model).diagnose(problem, incomplete, settings=settings, max_probes=1)
-    trial = report.probes[0]
-    assert trial.changes == {} and trial.candidate.candidate_id == original.candidate_id
-    assert [c.cache_status for c in trial.candidate.cases] == ["REUSED", "HIT"]
-    assert report.cache_hits == 1
 
 
 def test_only_rejected_probe_needs_no_second_model_call(setup):
@@ -238,7 +200,7 @@ def test_probe_closeout_failure_blocks_provisional_design_feedback(setup):
     report = DiagnosisAgent(model).diagnose(problem, stage, settings=settings, max_probes=1)
     assert report.status == "PROBE_ANALYSIS_FAILED" and "model unavailable" in report.analysis_error
     assert not report.suggestions
-    assert report.probe_evaluations == 1 and report.cache_hits == 2
+    assert report.probe_evaluations == 1 and report.cache_hits == 1
     assert report.probes[0].candidate is not None and "probe-1" in report.facts
     with pytest.raises(ValueError, match="completed diagnosis"):
         report.to_design_feedback(0)
@@ -271,7 +233,10 @@ def test_saved_route_switch_advice_cannot_be_dispatched_as_continue_search(setup
     problem, settings, stage = setup
     path = Path(__file__).resolve().parents[1] / "docs" / "pr06" / "model_decisions.json"
     turns = json.loads(path.read_bytes())["live2"]["responses"]
-    raw = json.loads(turns[7]["response"])
+    # Replay the saved advice against the single available case, not the archived two-case findings.
+    raw = _analysis("case-1")
+    raw["suggestions"] = [dict(s, evidence_ids=["case-1"]) for s in json.loads(turns[7]["response"])["suggestions"]
+                          if s["intent"] == "CONTINUE_SEARCH"]
     model = _Model(lambda data: raw)
     historical = DiagnosisAgent(model).diagnose(problem, stage.candidates[0], settings=settings)
     assert historical.findings and not historical.suggestions
@@ -299,7 +264,7 @@ def test_geometry_search_explains_certain_recommendation_conflict(tmp_path, setu
         bound = fact["initial_ball_spacing"]
         assert bound["overlap_throughout_box"]
         assert bound["minimum_Z"] == 40
-        assert bound["maximum_adjacent_spacing_mm"] == pytest.approx(5.884, abs=0.001)
+        assert bound["maximum_adjacent_spacing_mm"] == pytest.approx(6.120, abs=0.001)
         assert bound["minimum_Dw_mm"] == 22 and "Z" in fact["geometry_rejection_example"]
         result = _analysis("stage-1")
         result["suggestions"][0]["affected_fields"] = ["Z"]
@@ -311,6 +276,20 @@ def test_geometry_search_explains_certain_recommendation_conflict(tmp_path, setu
     saved = json.loads((tmp_path / "geometry-diagnosis.json").read_bytes())
     assert [item["intent"] for item in saved["suggestions"]] == ["REVISE_ROUTE"]
     assert "contradictory recommendation box" in saved["analysis_warnings"][0]
+
+
+def test_filling_conflict_without_overlap_is_not_ball_interference(setup):
+    _, settings, _ = setup
+    base = route_problem(gearbox_task(), "m50")
+    problem = build_route_problem(base.task, base.route, omega_llm={"Z": Interval(lower=8, upper=8)},
+                                  recommendation_source="angle only", stage_control=base.stage_control)
+    engine = DGBBaselineEngine(settings)
+    stage, _ = engine.run_stage(problem, engine.start(problem, 4), StageLimits(max_proposals=1, max_evaluations=1))
+    model = _Model(lambda data: _analysis("stage-1"))
+    report = DiagnosisAgent(model).diagnose(problem, stage, settings=settings)
+    facts = report.facts["stage-1"]["initial_ball_spacing"]
+    assert not facts["overlap_throughout_box"] and facts["outside_filling_study_throughout_box"]
+    assert stage.rejected == {"FILLING_ANGLE_BOX_CONFLICT": 1} and not stage.evaluations
 
 
 def test_malformed_information_request_does_not_block_a_valid_probe(setup):
@@ -369,6 +348,28 @@ def test_zero_budget_and_invented_evidence_never_run_probes(setup):
         assert len(model.requests) == 1
 
 
+def test_probe_accepts_real_candidate_id_and_includes_ranges_and_prior_probes(setup):
+    problem, settings, stage = setup
+    base = stage.candidates[0]
+    invalid_case = base.cases[0].model_copy(update={"state": "INVALID", "reason": "HG1S_ARRAY_BOUNDS"})
+    invalid = evaluate_candidate(problem, base.candidate.model_copy(update={"D_mm": 107.29}), settings).model_copy(
+        update={"cases": (invalid_case,), "qualification": "CALCULATION_INVALID"},
+    )
+    probe_req = [{"baseline_id": base.candidate_id, "changes": {"D_mm": 107.29}, "purpose": "Compare real ID"}]
+    prior = ({"diagnosis_id": 1, "changes": {"free_clearance_um": [15, 20]}, "qualification": "FULLY_VERIFIED_FEASIBLE"},)
+    model = _Model(lambda data: _analysis("case-1", probes=probe_req), lambda data: _analysis("probe-1"))
+    report = DiagnosisAgent(model).diagnose(
+        problem, (base, invalid), settings=settings, max_probes=1, prior_probes=prior,
+    )
+    assert report.status == "COMPLETE" and report.probes[0].status == "REUSED"
+    assert report.probes[0].changes == {"D_mm": (110, 107.29)}
+    assert report.probes[0].candidate is invalid
+    payload = model.requests[0]
+    assert payload["prior_probes"] == list(prior)
+    assert payload["parameter_ranges"]["FEASIBLE"]["count"] == 1
+    assert payload["parameter_ranges"]["CALCULATION_INVALID"]["D_mm"] == [107.29, 107.29]
+
+
 def test_model_cannot_promote_a_reading_to_a_constraint_violation(setup):
     problem, settings, stage = setup
 
@@ -424,4 +425,7 @@ def test_corrupt_optional_detail_falls_back_to_verified_metrics(setup, tmp_path)
     row = row.model_copy(update={"cases": (case, *row.cases[1:])})
     result = DiagnosisAgent(_Model(lambda data: _analysis("case-1"))).diagnose(problem, row, settings=settings)
     assert result.facts["case-1"]["detail"]["limitation"]
-    assert result.facts["case-1"]["case"]["metrics"] == case.model_dump(mode="json")["metrics"]
+    expected_metrics = case.model_dump(
+        mode="json", exclude={"metrics": {"__all__": {"role", "aggregation", "limitation"}}},
+    )["metrics"]
+    assert result.facts["case-1"]["case"]["metrics"] == expected_metrics

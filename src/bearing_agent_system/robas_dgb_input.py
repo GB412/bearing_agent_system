@@ -1,8 +1,8 @@
-"""Build a single-row DGB RoBAS quasi-static DATA.txt from DesignBrief/v2.
+"""Build a single-row DGB RoBAS quasi-static DATA.txt from a resolved DGBPoint.
 
-Compatibility-first: preserve original model defaults, overwrite only user facts,
-five candidate variables, original material CSV properties and source-backed DGB
-geometry. This module does not evaluate engineering fitness or run RoBAS_v2.exe.
+Build one operating point, including stiffness at that point, from the original
+template, material data and DGB geometry. This module does not evaluate engineering
+fitness or run RoBAS_v2.exe.
 
 Source layout: RoBAS/Core/BallBearing/BallBearingAnalysis.cs;
 geometry: RoBAS DGBGeometry/SingleRowDeepGroove*Race/StraightPocketCage.
@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .dgb_geometry import DerivedDGBGeometry, DGBGeometryError, derive_dgb_geometry
-from .models import DesignBrief
 
 # Original d=40/D=68/B=15 DATA template.
 ORIGINAL_DGB_SHA256 = "b6610d150b0b8b05f0d024fe0c6fb90c1d4b270d5ef20f95398d48a6aa165a0f"
@@ -96,17 +95,6 @@ def _number(value: object, name: str) -> float:
     if type(value) not in (float, int) or not math.isfinite(value):
         raise RoBASInputError(f"{name}: expected a finite number")
     return float(value)
-
-
-def _confirmed(brief: DesignBrief, path: str, unit: str | None = None) -> object:
-    obj: object = brief
-    for segment in path.split("."):
-        obj = getattr(obj, segment)
-    if obj is None or not obj.confirmed:  # type: ignore[attr-defined]
-        raise RoBASInputError(f"DesignBrief.{path}: missing or not confirmed")
-    if unit and obj.unit not in (None, unit):  # type: ignore[attr-defined]
-        raise RoBASInputError(f"DesignBrief.{path}: expected unit {unit}")
-    return obj.value  # type: ignore[attr-defined]
 
 
 def _parse_rows(raw: bytes, layout: tuple) -> list[list[str]]:
@@ -326,61 +314,9 @@ def supports_dgb_data_geometry(geom: DerivedDGBGeometry) -> bool:
     return geom.ball_count >= 3 and geom.cage.width_mm < geom.bearing_width_mm
 
 
-def build_dgb_data(
-    *, brief: DesignBrief, candidate: Mapping[str, float | int],
-    reference_data: str | Path, material_csv: str | Path,
-    lubricant_csv: str | Path, profile: DGBProfile | None = None,
-) -> PreparedData:
-    """Produce isolated DATA bytes; never edit the reference DATA or RoBAS resources."""
-    profile = profile or DGBProfile()
-    if brief.schema_version != "DGBDesignBrief/v2" or brief.bearing.type != "DGB":
-        raise RoBASInputError("Only DGBDesignBrief/v2 is supported")
-    for name in ("axial_load_direction", "rotation_direction", "misalignment",
-                 "moments", "mounting_orientation"):
-        if getattr(brief.operating, name) is not None:
-            raise RoBASInputError(f"Additional operating field {name} needs an explicit mapping")
-    if set(candidate) != {"Dw_mm", "Z", "Dpw_mm", "fi", "fo"}:
-        raise RoBASInputError("Candidate must supply exactly Dw_mm, Z, Dpw_mm, fi, fo")
-    # Candidate values are chosen by a future optimizer, but must respect any
-    # explicit user locks and bounds already present in DesignBrief/v2.
-    for name, raw in candidate.items():
-        value = _number(raw, f"candidate.{name}")
-        slot = getattr(brief.optimization_slots, name)
-        if slot.mode == "locked" and value != float(slot.value):
-            raise RoBASInputError(f"Candidate {name} conflicts with locked user value")
-        if slot.mode == "bounded":
-            lower, upper = slot.bounds
-            if not lower <= value <= upper:
-                raise RoBASInputError(f"Candidate {name} outside user bounds")
-
-    dimensions = {name: _confirmed(brief, f"dimensions.{name}", "mm")
-                  for name in ("d_mm", "D_mm", "B_mm")}
-    radial = _confirmed(brief, "operating.radial_load_n", "N")
-    axial = _confirmed(brief, "operating.axial_load_n", "N")
-    rpm_outer = _confirmed(brief, "operating.outer_speed_rpm", "rpm")
-    rpm_inner = _confirmed(brief, "operating.inner_speed_rpm", "rpm")
-    temp = _confirmed(brief, "operating.temperature_c", "degC")
-    if _confirmed(brief, "engineering.lubrication.mode") != "oil":
-        raise RoBASInputError("V1 original profile supports oil lubrication only")
-    point = DGBPoint(
-        dimensions=dimensions, candidate=candidate, radial_load_n=radial, axial_load_n=axial,
-        outer_speed_rpm=rpm_outer, inner_speed_rpm=rpm_inner, work_temperature_c=temp,
-        ball_material_id=_confirmed(brief, "engineering.materials.ball_id"),
-        outer_ring_material_id=_confirmed(brief, "engineering.materials.outer_ring_id"),
-        inner_ring_material_id=_confirmed(brief, "engineering.materials.inner_ring_id"),
-        cage_material_id=_confirmed(brief, "engineering.cage.material_id"),
-        lubricant_id=_confirmed(brief, "engineering.lubrication.lubricant_id"),
-        profile=profile,
-    )
-    return build_dgb_point_data(
-        point=point, reference_data=reference_data, material_csv=material_csv,
-        lubricant_csv=lubricant_csv, input_origin="design_brief",
-    )
-
-
 def build_dgb_point_data(
     *, point: DGBPoint, reference_data: str | Path, material_csv: str | Path,
-    lubricant_csv: str | Path, input_origin: str = "resolved_point",
+    lubricant_csv: str | Path,
 ) -> PreparedData:
     """Serialize a resolved physical point using the sole DATA production path."""
     profile = point.profile
@@ -440,7 +376,7 @@ def build_dgb_point_data(
         ("rec 9.1.2", "rpm2"): rpm_inner,
     }
     for (label, key), value in direct.items():
-        set_field(label, key, value, input_origin)
+        set_field(label, key, value, "resolved_point")
     cand_updates = {
         ("rec 3.2", "nRe"): geom.ball_count,
         ("rec 5A", "bReDia"): geom.ball_diameter_mm / 1000,
@@ -452,6 +388,8 @@ def build_dgb_point_data(
         set_field(label, key, value, "candidate")
     derived = {
         ("rec 3.2", "kBrg"): 1,
+        # One physical point per DATA file. Skip the template's extra stiffness sweep.
+        ("rec 3.3", "kStif"): 1,
         ("rec 4", "shftID"): d / 5000,
         ("rec 4", "hsngOD"): outside * 1.14 / 1000,
         ("rec 5A", "freeConAngDeg"): 0,
@@ -464,8 +402,10 @@ def build_dgb_point_data(
         ("rec 7.1", "cageCls1"): cage.outer_guide_clearance_mm / 1000,
         ("rec 7.1", "cageCls2"): cage.inner_guide_clearance_mm / 1000,
         ("rec 7.1", "bPocCls1"): cage.pocket_radial_clearance_mm / 1000,
+        ("rec 9.2", "rpmRange11"): rpm_outer,
         ("rec 9.2", "rpmRange21"): rpm_outer,
         ("rec 9.2", "rpmRange12"): rpm_inner,
+        ("rec 9.2", "rpmRange22"): rpm_inner,
     }
     for (label, key), value in derived.items():
         set_field(label, key, value, "original_derived")

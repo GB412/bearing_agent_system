@@ -7,16 +7,19 @@ import os
 from dataclasses import asdict, dataclass
 from getpass import getpass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from math import isfinite
 from pathlib import Path
 from threading import Condition, Thread
 from time import perf_counter, time
 from uuid import uuid4
 
+from .bearing_design_agent import PROMPT_VERSION, screening_objectives
 from .bearing_design_task import brief_identity
-from .engineering_evaluation import PhysicalRunSettings
+from .design_space import MAX_SEARCH_ANGLE_DEG, MIN_SEARCH_KW
+from .diagnosis_agent import diagnostic_ids
+from .engineering_evaluation import PhysicalRunSettings, case_checks
 from .llm_client import make_deepseek_model
 from .mas_cli import add_run_arguments, build_workflow, run_controls
-from .mas_workflow import _case_checks
 from .physical_metrics import SUPPORT_METRICS
 
 _ASSETS = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
@@ -25,6 +28,7 @@ _COUNTS = ("evaluations", "solver_launches", "cache_hits")
 _RESULT_EVENTS = {"design_completed", "design_blocked", "search_completed", "diagnosis_completed",
                   "route_activated", "waiting", "finished", "task_superseded"}
 _METRICS = {"power_loss_w", "working_clearance_m", "peak_contact_stress_mpa",
+            "ball_diameter_ratio", "filling_angle_deg", "cage_inner_bridge_mm", "cage_radial_thickness_mm",
             "peak_local_film_temperature_c", "steady_bearing_temperature_c", "inner_groove_wall_mm",
             "outer_groove_wall_mm", "inner_groove_wall_ratio", "outer_groove_wall_ratio", *SUPPORT_METRICS}
 
@@ -68,9 +72,15 @@ def _presentation(workflow, report=None):
             key = screen.problem.route.route_id
             if key in routes:
                 report["routes"][key]["route_basis"] = screen.problem.route.source
+                rows = screen.evidence.candidates
                 report["routes"][key]["screening"] = screen.evidence.model_dump(
                     mode="json", include={"qualifications", "failed_checks", "solver_launches", "cache_hits"},
-                ) | {"evaluations": len(screen.evidence.candidates)}
+                ) | {"evaluations": len(rows), "sample_target": screen.problem.stage_control.sample_count,
+                     "feasible_objectives": screening_objectives(rows, "FULLY_VERIFIED_FEASIBLE"),
+                     "conditional_objectives": screening_objectives(rows, "CONDITIONALLY_FEASIBLE"),
+                     "min_kw": MIN_SEARCH_KW,
+                     "max_filling_angle_deg": MAX_SEARCH_ANGLE_DEG,
+                     **screen.samples.model_dump(mode="json", include={"space_used", "rejected", "notes", "proposals"})}
     report["route_recommendation"] = recommendation
     points = []
     for run in routes.values():
@@ -94,10 +104,57 @@ def _presentation(workflow, report=None):
                 "candidate_id", "evaluation_id", "route_id", "task_signature", "candidate", "qualification",
                 "engineering_feasibility", "check_states", "objectives_complete",
             }) | {
-                "cases": cases, "constraint_details": _case_checks(row, task), "objectives": objectives,
+                "cases": cases, "constraint_details": case_checks(row, task), "objectives": objectives,
             })
     report["candidate_points"] = points
     return report
+
+
+def _ball_contacts(case):
+    """Read once on a live stage event. Imported reports never supply file paths to the server."""
+    if case.output_validity != "VALID_CORE" or not case.run_directory or not case.input_sha256:
+        return []
+    try:
+        parsed = json.loads((Path(case.run_directory) / "parsed_results.json").read_bytes())
+        if (parsed["source_binding"]["status"] != "HASH_VERIFIED"
+                or parsed["files"]["DATA.txt"]["sha256"] != case.input_sha256):
+            return []
+        contacts = []
+        for row in parsed["contacts"]:
+            ball = {"ball": row["rolling_element"]}
+            for side in ("inner", "outer"):
+                for field, unit in (("stress", "MPa"), ("load", "N")):
+                    item = row[side].get(field) or {}
+                    value = item.get("value")
+                    if (item.get("status") == "VALID" and item.get("unit") == unit
+                            and type(value) in (int, float) and isfinite(value)):
+                        ball[f"{side}_{field}"] = value
+            contacts.append(ball)
+        return contacts
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        return []
+
+
+def _stage_view(run):
+    """Snapshot a real representative of this batch, independent of later route revisions."""
+    rows = tuple(row for row in run.stage.candidates if any(c.state == "EVALUATED" for c in row.cases))
+    if not rows:
+        return None
+    task = run.problem.task
+    cid = diagnostic_ids(task, rows)[0]
+    point = next(row for row in rows if row.candidate_id == cid)
+    perf = task.performance_requirements
+    life = next((term.metric for term in (*perf.constraints, *perf.objectives)
+                 if term.metric.startswith("life_")), None)
+    names = ("peak_contact_stress_mpa", "power_loss_w", life, "working_clearance_m")
+    cases = []
+    for case in point.cases:
+        valid = case.state == "EVALUATED"
+        metrics = {name: case.metrics[name].model_dump(mode="json", include={"value", "unit", "status"})
+                   for name in names if valid and name in case.metrics}
+        cases.append({"case_id": case.case_id, "state": case.state, "metrics": metrics,
+                      "contacts": _ball_contacts(case) if valid else []})
+    return {"candidate_id": cid, "qualification": point.qualification, "life_metric": life, "cases": cases}
 
 
 def _encode(data):
@@ -208,6 +265,7 @@ class WebTask:
                 event["recommendation"] = self._report["route_recommendation"]
             if event["event"] == "search_completed" and route in self._report["routes"]:
                 event["stage"] = self._report["routes"][route]["stage"]
+                event["stage_view"] = _stage_view(self._workflow.session.routes[route])
         self._publish()
 
     def _run(self, message, start):
@@ -224,8 +282,9 @@ class WebTask:
             report = self._workflow.submit(message, start=start)
             self._update_report(report)
             if not report["terminal"] and not report["pending"]:
-                self._messages.extend({"role": "assistant", "text": text}
-                                      for text in report["notices"] if text)
+                reply = "\n".join(filter(None, report["notices"]))
+                if reply:
+                    self._messages.append({"role": "assistant", "text": reply})
             elif report["pending"]:
                 if message is not None and report.get("latest_clarification"):
                     self._messages.extend({"role": "assistant", "text": text}
@@ -233,6 +292,7 @@ class WebTask:
                 self._messages.append({"role": "assistant", "text": report["pending"]})
             saved = self._report | {"web": {"task_id": self.task_id, "events": self._events,
                                             "messages": self._messages, "totals": self._totals,
+                                            "options": asdict(self.options), "design_prompt": PROMPT_VERSION,
                                             "elapsed_seconds": self._elapsed + perf_counter() - started}}
             temp = folder / "result.tmp"
             temp.write_bytes(_encode(saved))

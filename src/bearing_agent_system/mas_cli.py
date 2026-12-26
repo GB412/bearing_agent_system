@@ -37,8 +37,8 @@ def _progress(event):
     print(f"{names[name]}{route} · 外层第 {event['iteration']} 轮 {counts}", flush=True)
 
 
-def build_workflow(model, settings, *, control, limits, mode="autonomous", max_probes=0, progress=None):
-    return MASWorkflow(RequirementAgent(model, mode=mode), BearingDesignAgent(model), DGBBaselineEngine(settings),
+def build_workflow(model, settings, *, control, limits, max_probes=0, progress=None):
+    return MASWorkflow(RequirementAgent(model), BearingDesignAgent(model), DGBBaselineEngine(settings),
                        DiagnosisAgent(model), SupervisorAgent(model), settings=settings, stage_control=control,
                        limits=limits, max_probes=max_probes, on_progress=progress)
 
@@ -49,7 +49,7 @@ def add_run_arguments(parser, *, require_physics=True):
     parser.add_argument("--out", type=Path, default=Path(".bearing_agent/mas_runs"))
     parser.add_argument("--model")
     parser.add_argument("--seed", type=int, default=208)
-    parser.add_argument("--samples-per-route", type=int, default=20)
+    parser.add_argument("--samples-per-route", type=int, default=30)
     parser.add_argument("--stage-proposals", type=int, default=200)
     parser.add_argument("--stage-evaluations", type=int, default=20)
     parser.add_argument("--max-probes", type=int, choices=(0, 1, 2), default=1)

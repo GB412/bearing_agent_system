@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 from bearing_agent_system.bearing_design_agent import BearingDesignResult, RouteScreen
 from bearing_agent_system.bearing_design_task import (
-    DesignProposal,
     brief_identity,
     compile_task,
     route_config,
@@ -26,11 +25,11 @@ from bearing_agent_system.mas_workflow import MASWorkflow
 from bearing_agent_system.optimization_engine import DGBBaselineEngine, StageLimits
 from bearing_agent_system.robas_dgb_input import _catalog_rows
 from examples.pr05_design_acceptance import Recorder, _limit, _source, _write, gearbox_brief
-from examples.pr06_diagnosis_acceptance import GEARBOX
+from examples.pr06_diagnosis_acceptance import GEARBOX, _archived_plan
 
 A = (
     "帮我自主设计一只深沟球轴承，用于齿轮箱中间轴。开算。孔径50毫米固定，宽度26到29毫米，"
-    "外径希望不超过108毫米，绝对不能超过112毫米。内圈转速6000到12000转每分钟，外圈固定不转，"
+    "外径希望不超过108毫米，绝对不能超过112毫米。内圈转速9000转每分钟，外圈固定不转，"
     "每只承受径向5000牛和轴向1000牛。环境50摄氏度，进油60摄氏度。"
     "套圈必须100Cr6，钢球可在100Cr6和轴承级氮化硅之间选择，油润滑可用VG32或VG46。"
     "内部结构由你定，希望功耗低、结构紧凑。基本寿命至少5小时，整体稳态温度不超过95摄氏度。"
@@ -53,9 +52,7 @@ def _seed_b(workflow):
             *brief.quantitative_requirements, _limit("working_clearance_mm", -0.047, "mm", basis, lower=True),
         ),
     })
-    records = Path(__file__).resolve().parents[1] / "docs" / "pr05" / "closeout_model_decisions.json"
-    archived = json.loads(records.read_bytes())["regression_v5"]["."][0]["response"]
-    draft = DesignProposal.model_validate_json(archived)
+    draft = _archived_plan(0)
     oils = _catalog_rows(s.settings.resources / "Resource" / "lubricantDB.csv", "oilName", "Invalid catalog")
     task = compile_task(brief, draft, oils)
     screens = []

@@ -1,6 +1,5 @@
 """Shared catalog spellings. These functions do not infer user intent or authority."""
 
-import re
 import unicodedata
 
 from .robas_dgb_input import _SOURCED_MATERIALS
@@ -88,12 +87,3 @@ def material_catalog_hint() -> str:
         part for part in MATERIAL_PARTS if name in applicable_materials(part)
     ) for name, family in MATERIAL_FAMILIES.items()]
     return "\n".join(rows) + "\n可用类别：" + "、".join(MATERIAL_CATEGORIES)
-
-
-def material_tokens(quote: str) -> list[str]:
-    return re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", unicodedata.normalize("NFKC", quote))
-
-
-def explicit_material_codes(quote: str) -> dict[str, str]:
-    """Recognize catalog codes for contradiction checks, without requiring one in a quote."""
-    return {code: record[0] for code in material_tokens(quote) if (record := material_record(code, allow_alias=True))}
